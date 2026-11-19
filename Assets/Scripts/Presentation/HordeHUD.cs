@@ -31,6 +31,8 @@ namespace HordeSimulator.Presentation
         private bool _paused;
         private bool _showUpgrades;
         private float _scale = 1f;
+        private MapSelectPanel _mapPanel;
+        private GUIStyle _attribution;
 
         // ------------------------------------------------------------------ input (Update)
 
@@ -114,6 +116,7 @@ namespace HordeSimulator.Presentation
             if (!HordeBridge.IsReady)
             {
                 CenterLabel(new Rect(0, h * 0.45f, w, 40), "SubScene yükleniyor…", _title);
+                DrawAttribution(w, h);
                 return;
             }
             HordeBridge.Sync();
@@ -124,15 +127,44 @@ namespace HordeSimulator.Presentation
 
             switch (game.Phase)
             {
-                case GamePhase.MapSelect: DrawMapSelectPlaceholder(w, h); break;
+                case GamePhase.MapSelect: DrawMapSelect(w, h); break;
                 case GamePhase.Preparation: DrawPreparation(game, w, h); break;
                 case GamePhase.Battle: DrawBattle(game, w, h); break;
                 case GamePhase.Victory:
                 case GamePhase.Defeat: DrawResult(game, w, h); break;
             }
 
+            DrawChangeMap(game);
             DrawLog(w, h, game);
+            DrawAttribution(w, h);
             HandleGroundClick(game);
+        }
+
+        /// <summary>OSM licence: the attribution stays visible in a corner in every phase.</summary>
+        private void DrawAttribution(float w, float h)
+        {
+            if (_attribution == null)
+                _attribution = new GUIStyle(_small) { alignment = TextAnchor.LowerRight, wordWrap = false };
+            var r = new Rect(w - 316, h - 26, 300, 20);
+            var old = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.45f);
+            GUI.DrawTexture(new Rect(w - 232, h - 26, 220, 20), _white);
+            GUI.color = old;
+            GUI.Label(r, MapSelectPanel.Attribution, _attribution);
+        }
+
+        /// <summary>"Harita değiştir": back to the selection screen (Preparation / Victory / Defeat).</summary>
+        private void DrawChangeMap(in GameState game)
+        {
+            if (game.Phase != GamePhase.Preparation && game.Phase != GamePhase.Victory && game.Phase != GamePhase.Defeat)
+                return;
+            var r = new Rect(16, 64, 190, 36);
+            _panels.Add(r);
+            if (GUI.Button(r, "Harita değiştir", _button))
+            {
+                _showUpgrades = false;
+                HordeBridge.ChangeMap();
+            }
         }
 
         private void DrawTopBar(in GameState game, float w)
@@ -167,8 +199,9 @@ namespace HordeSimulator.Presentation
             GUI.Label(new Rect(r.x + 14, r.y + 74, 440, 24), "Haritaya tıklayıp çıkış noktasını seç", _label);
             GUI.Label(new Rect(r.x + 14, r.y + 102, 440, 24),
                 game.SpawnChosen == 1
-                    ? $"Çıkış noktası: ({game.SpawnPoint.x:0}, {game.SpawnPoint.y:0})"
-                    : "Çıkış noktası: varsayılan (kaleye en uzak yer)", _small);
+                    ? $"Çıkış noktası: seçildi ({game.SpawnPoint.x:0}, {game.SpawnPoint.y:0})"
+                    : $"Çıkış noktası: varsayılan, kaleye en uzak yer ({game.SpawnPoint.x:0}, {game.SpawnPoint.y:0})", _small);
+            GUI.Label(new Rect(r.x + 14, r.y + 122, 440, 22), "Yeşil: çıkılabilir · Kırmızı: yasak · Sarı direk: sürünün yeri", _small);
 
             float y = r.y + 146;
             var cfg = HordeBridge.Config;
@@ -205,6 +238,12 @@ namespace HordeSimulator.Presentation
                 HordeMeta.Save();
                 HordeBridge.SetCorpseRamps(next);
             }
+
+            var edge = new Rect(w * 0.5f - 170, h - 164, 380, 28);
+            _panels.Add(edge);
+            bool edgeOn = cfg.SpawnRule == SpawnRule.Edge;
+            bool edgeNext = GUI.Toggle(edge, edgeOn, " Deneysel: sadece harita kenarından çıkış");
+            if (edgeNext != edgeOn) HordeBridge.SetSpawnRule(edgeNext ? SpawnRule.Edge : SpawnRule.FreePoint);
         }
 
         private void DrawCastleIntel(Rect r, bool showLog)
@@ -289,10 +328,18 @@ namespace HordeSimulator.Presentation
                 CenterLabel(new Rect(0, h * 0.42f, w, 50), "DURAKLATILDI", _big);
         }
 
-        /// <summary>Until the map selection panel exists: keeps the game playable on the empty field.</summary>
-        private void DrawMapSelectPlaceholder(float w, float h)
+        /// <summary>MapSelect phase: the selection screen (own component, see <see cref="MapSelectPanel"/>).</summary>
+        private void DrawMapSelect(float w, float h)
         {
+            if (_mapPanel == null) _mapPanel = GetComponent<MapSelectPanel>();
+            if (_mapPanel != null)
+            {
+                _panels.Add(_mapPanel.Draw(w, h));
+                return;
+            }
+            // no panel component (HUD used without HordeGameRoot): keep the game playable
             var r = new Rect(w * 0.5f - 200, h * 0.5f - 40, 400, 80);
+            _panels.Add(r);
             if (GUI.Button(r, "Boş arazide oyna", _big)) HordeBridge.LoadEmptyMap();
         }
 

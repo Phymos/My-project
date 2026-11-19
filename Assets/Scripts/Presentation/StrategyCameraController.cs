@@ -1,3 +1,4 @@
+using HordeSimulator.ECS;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -6,6 +7,8 @@ namespace HordeSimulator.Presentation
     /// <summary>
     /// Watch-the-siege camera: WASD / arrows pan, mouse wheel zoom, right mouse drag pan,
     /// Q/E rotate, F to frame the castle. Uses unscaled time so it works while paused.
+    /// Frames the castle by itself when a wave's preparation begins and when a map is loaded
+    /// (the castle moves to the city's defense site; grid == world coordinates).
     /// </summary>
     public class StrategyCameraController : MonoBehaviour
     {
@@ -20,8 +23,14 @@ namespace HordeSimulator.Presentation
         public Vector2 boundsMin = new Vector2(-10f, -10f);
         public Vector2 boundsMax = new Vector2(110f, 110f);
 
+        [Tooltip("Framing: focus sits this far south of the citadel so the pitched camera shows the approach.")]
+        public float frameOffsetZ = 18f;
+
         private Vector3 _homeFocus;
         private float _homeDistance;
+        private int _seenMapVersion = -1;
+        private GamePhase _seenPhase = GamePhase.Boot;
+        private int _seenWave = -1;
 
         private void Start()
         {
@@ -32,6 +41,7 @@ namespace HordeSimulator.Presentation
 
         private void LateUpdate()
         {
+            AutoFrame();
             float dt = Time.unscaledDeltaTime;
             var kb = Keyboard.current;
             var mouse = Mouse.current;
@@ -68,6 +78,54 @@ namespace HordeSimulator.Presentation
             distance = Mathf.Clamp(distance, minDistance, maxDistance);
             focus.x = Mathf.Clamp(focus.x, boundsMin.x, boundsMax.x);
             focus.z = Mathf.Clamp(focus.z, boundsMin.y, boundsMax.y);
+            Apply();
+        }
+
+        /// <summary>Re-frames the castle at the start of each wave and whenever the map / window changes.</summary>
+        private void AutoFrame()
+        {
+            if (!HordeBridge.IsReady) return;
+            HordeBridge.Sync();
+            var game = HordeBridge.Game;
+            var map = HordeBridge.MapState;
+            bool waveStart = game.Phase == GamePhase.Preparation &&
+                             (_seenPhase != GamePhase.Preparation || game.Wave != _seenWave);
+            bool mapChanged = map.Version != _seenMapVersion;
+            _seenPhase = game.Phase;
+            _seenWave = game.Wave;
+            _seenMapVersion = map.Version;
+            if (waveStart || mapChanged) FrameCastle();
+        }
+
+        /// <summary>Points the camera at the citadel and fits the pan bounds / zoom range to the map.</summary>
+        public void FrameCastle()
+        {
+            if (!HordeBridge.IsReady) return;
+            var map = HordeBridge.MapState;
+            var grid = HordeBridge.Grid;
+            Vector2 citadel = new Vector2(CastleLayout.CenterX + 0.5f + map.CastleOffset.x,
+                                          CastleLayout.CenterZ + 0.5f + map.CastleOffset.y);
+
+            float window = Mathf.Max(grid.GridWidth, grid.GridHeight);
+            var city = HordeBridge.CurrentCity;
+            if (map.HasCity == 1 && city != null)
+            {
+                // the whole city is drawn (outside the window darkened): allow looking at all of it
+                boundsMin = new Vector2(-map.WindowMin.x - 10f, -map.WindowMin.y - 10f);
+                boundsMax = new Vector2(city.Size - map.WindowMin.x + 10f, city.Size - map.WindowMin.y + 10f);
+            }
+            else
+            {
+                boundsMin = new Vector2(-10f, -10f);
+                boundsMax = new Vector2(window + 10f, window + 10f);
+            }
+            maxDistance = Mathf.Max(140f, window * 1.2f);
+
+            _homeFocus = new Vector3(citadel.x, 0f, citadel.y - frameOffsetZ);
+            _homeDistance = 80f;
+            focus = _homeFocus;
+            distance = _homeDistance;
+            yaw = 0f;
             Apply();
         }
 

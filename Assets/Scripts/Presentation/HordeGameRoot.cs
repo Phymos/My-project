@@ -1,4 +1,6 @@
+using System.IO;
 using HordeSimulator.ECS;
+using HordeSimulator.Map;
 using UnityEngine;
 
 namespace HordeSimulator.Presentation
@@ -16,6 +18,9 @@ namespace HordeSimulator.Presentation
 
         public static HordeGameRoot Instance { get; private set; }
 
+        /// <summary>Loads city maps for the selection screen: bundled → disk cache → Overpass.</summary>
+        public CityMapService MapService { get; private set; }
+
         private bool _upgradesPushed;
         private GamePhase _lastPhase = GamePhase.Boot;
 
@@ -32,9 +37,15 @@ namespace HordeSimulator.Presentation
             Instance = this;
             HordeMeta.Load();
 
+            MapService = new CityMapService(new OsmClient(),
+                new GeoCache(Path.Combine(Application.persistentDataPath, "maps")));
+
+            AddIfMissing<CityView>();
             AddIfMissing<CastleView>();
             AddIfMissing<FxView>();
             AddIfMissing<GroundOverlayView>();
+            AddIfMissing<MapSelectPanel>();
+            GetComponent<MapSelectPanel>().Init(MapService);
             AddIfMissing<HordeHUD>();
 
             var cam = Camera.main;

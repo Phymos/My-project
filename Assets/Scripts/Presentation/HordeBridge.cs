@@ -22,6 +22,7 @@ namespace HordeSimulator.Presentation
         private static EntityQuery _gridQuery;
         private static EntityQuery _mapDataQuery;
         private static EntityQuery _mapStateQuery;
+        private static EntityQuery _flowQuery;
         private static World _queryWorld;
 
         public static World World => World.DefaultGameObjectInjectionWorld;
@@ -58,6 +59,7 @@ namespace HordeSimulator.Presentation
             _gridQuery = em.CreateEntityQuery(typeof(GridSettingsComponent));
             _mapDataQuery = em.CreateEntityQuery(typeof(MapData));
             _mapStateQuery = em.CreateEntityQuery(typeof(MapState));
+            _flowQuery = em.CreateEntityQuery(typeof(FlowFieldTagComponent), typeof(FlowFieldCellComponent));
             _queryWorld = world;
             return true;
         }
@@ -75,6 +77,24 @@ namespace HordeSimulator.Presentation
         public static GridSettingsComponent Grid => _gridQuery.GetSingleton<GridSettingsComponent>();
         /// <summary>Current city window (WindowMin/WindowSize/CastleOffset/Version). Default before boot.</summary>
         public static MapState MapState => _mapStateQuery.IsEmpty ? default : _mapStateQuery.GetSingleton<MapState>();
+
+        /// <summary>
+        /// The managed city last handed to <see cref="LoadCity"/> (buildings, heights, kinds for the views);
+        /// null after <see cref="LoadEmptyMap"/>. Read-only for views; the simulation only sees MapData.
+        /// </summary>
+        public static CityMap CurrentCity { get; private set; }
+        /// <summary>Citadel center of <see cref="CurrentCity"/> in full-map cells.</summary>
+        public static Vector2Int CurrentSite { get; private set; }
+
+        /// <summary>Current flow field (grid sized) for read-only use this frame; false before it exists.</summary>
+        public static bool TryGetFlow(out NativeArray<FlowFieldCellComponent> flow)
+        {
+            flow = default;
+            if (!EnsureQueries() || _flowQuery.IsEmpty) return false;
+            var buffer = EntityManager.GetBuffer<FlowFieldCellComponent>(_flowQuery.GetSingletonEntity(), true);
+            flow = buffer.AsNativeArray();
+            return true;
+        }
 
         public static DynamicBuffer<WallSegment> Segments => EntityManager.GetBuffer<WallSegment>(CastleEntity, true);
         public static DynamicBuffer<TowerElement> Towers => EntityManager.GetBuffer<TowerElement>(CastleEntity, true);
@@ -113,13 +133,18 @@ namespace HordeSimulator.Presentation
         /// <summary>
         /// MapSelect only: hands the full city to the simulation (copied into a Persistent array)
         /// and starts a new run on it. <paramref name="site"/> is the citadel center in full-map cells.
+        /// Returns false (and logs why) when nothing was loaded.
         /// </summary>
-        public static void LoadCity(CityMap map, Vector2Int site)
+        public static bool LoadCity(CityMap map, Vector2Int site)
         {
-            if (map == null || map.Cells == null || map.Cells.Length != map.Size * map.Size) return;
-            if (!IsReady) return;
-            Sync();
-            if (Game.Phase != GamePhase.MapSelect) return;
+            if (map == null || map.Cells == null || map.Cells.Length != map.Size * map.Size)
+            {
+                Debug.LogWarning("HordeBridge.LoadCity: geçersiz harita.");
+                return false;
+            }
+            if (!CanLoadMap("LoadCity")) return false;
+            CurrentCity = map;
+            CurrentSite = site;
             ReplaceMapData(new MapData
             {
                 Cells = new NativeArray<byte>(map.Cells, Allocator.Persistent),
@@ -128,16 +153,34 @@ namespace HordeSimulator.Presentation
                 HasCity = 1
             });
             Send(GameCommandType.LoadMap);
+            return true;
         }
 
-        /// <summary>MapSelect only: plays on the old empty battlefield.</summary>
-        public static void LoadEmptyMap()
+        /// <summary>MapSelect only: plays on the old empty battlefield. Returns false (and logs why) otherwise.</summary>
+        public static bool LoadEmptyMap()
         {
-            if (!IsReady) return;
-            Sync();
-            if (Game.Phase != GamePhase.MapSelect) return;
+            if (!CanLoadMap("LoadEmptyMap")) return false;
+            CurrentCity = null;
             ReplaceMapData(new MapData());
             Send(GameCommandType.LoadMap);
+            return true;
+        }
+
+        private static bool CanLoadMap(string caller)
+        {
+            if (!IsReady)
+            {
+                Debug.LogWarning($"HordeBridge.{caller}: simülasyon hazır değil.");
+                return false;
+            }
+            Sync();
+            var phase = Game.Phase;
+            if (phase != GamePhase.MapSelect)
+            {
+                Debug.LogWarning($"HordeBridge.{caller}: yalnız harita seçiminde çağrılabilir (faz: {phase}).");
+                return false;
+            }
+            return true;
         }
 
         /// <summary>Back to the map selection (from Preparation / Victory / Defeat).</summary>
@@ -178,6 +221,16 @@ namespace HordeSimulator.Presentation
             Sync();
             var cfg = _configQuery.GetSingleton<GameConfig>();
             cfg.EnableCorpseRamps = (byte)(enabled ? 1 : 0);
+            _configQuery.SetSingleton(cfg);
+        }
+
+        /// <summary>Spawn rule for the next SetSpawnPoint (and the default point of the next spawn).</summary>
+        public static void SetSpawnRule(SpawnRule rule)
+        {
+            if (!EnsureQueries() || _configQuery.IsEmpty) return;
+            Sync();
+            var cfg = _configQuery.GetSingleton<GameConfig>();
+            cfg.SpawnRule = rule;
             _configQuery.SetSingleton(cfg);
         }
 

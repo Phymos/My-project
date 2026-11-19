@@ -1,13 +1,20 @@
 using HordeSimulator.ECS;
+using HordeSimulator.Map;
+using Unity.Collections;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 namespace HordeSimulator.Presentation
 {
     /// <summary>
-    /// A grid-sized texture laid on the ground showing the corpse pile (always) and the
-    /// pressure heatmap (toggle with H). Corpses stay readable from far away, which the
-    /// design note asked for ("yığın seviyesi göstergesi").
+    /// Ground layers:
+    ///  * terrain: the whole city (CityMap cells, castle plaza cleared) painted by cell type, shifted by
+    ///    −WindowMin like the city buildings; hidden on the empty battlefield;
+    ///  * overlay (grid sized, rebuilt when the grid resizes): corpse piles (always), pressure heatmap
+    ///    (toggle with H) and, in Preparation, the spawn mask (allowed = green, forbidden walkable = red)
+    ///    plus the outline of the horde area under the cursor (<see cref="SpawnRules.CollectSpawnCells"/>);
+    ///  * a beacon on the point the horde actually stands on during Preparation.
     /// </summary>
     public class GroundOverlayView : MonoBehaviour
     {
@@ -15,30 +22,113 @@ namespace HordeSimulator.Presentation
         public bool showHeatmap;
         public int corpseFullAt = 40;
 
+        public static readonly Color32 GroundColor = new Color32(146, 138, 116, 255);
+        public static readonly Color32 RoadColor = new Color32(62, 63, 68, 255);
+        public static readonly Color32 GreenColor = new Color32(82, 140, 66, 255);
+        public static readonly Color32 WaterColor = new Color32(0x2E, 0x6F, 0xD8, 255);
+        public static readonly Color32 BridgeColor = new Color32(118, 82, 50, 255);
+        public static readonly Color32 BuildingBaseColor = new Color32(48, 45, 44, 255);
+
+        private static readonly Color32 MaskAllowed = new Color32(60, 210, 90, 70);
+        private static readonly Color32 MaskForbidden = new Color32(225, 55, 45, 70);
+        private static readonly Color32 PreviewOk = new Color32(255, 255, 255, 230);
+        private static readonly Color32 PreviewBad = new Color32(255, 90, 60, 230);
+
+        // overlay (window sized)
         private Texture2D _texture;
+        private Material _material;
         private Color32[] _pixels;
+        private Color32[] _basePixels; // last full paint, without the cursor outline
         private GameObject _quad;
         private float _timer;
+        private int2 _lastCursorCell = new int2(int.MinValue);
+
+        // terrain (full city)
+        private Texture2D _terrainTexture;
+        private Material _terrainMaterial;
+        private GameObject _terrainQuad;
+        private CityMap _terrainCity;
+        private Vector2Int _terrainSite;
+
+        // spawn beacon
+        private Transform _beacon;
 
         private void LateUpdate()
         {
             if (Keyboard.current != null && Keyboard.current.hKey.wasPressedThisFrame)
+            {
                 showHeatmap = !showHeatmap;
+                _timer = 0f;
+            }
 
-            if (!HordeBridge.IsReady) return;
-            _timer -= Time.unscaledDeltaTime;
-            if (_timer > 0f) return;
-            _timer = refreshInterval;
-
+            if (!HordeBridge.IsReady)
+            {
+                SetBeacon(false, default);
+                return;
+            }
             HordeBridge.Sync();
+            var game = HordeBridge.Game;
+            UpdateTerrain();
+            UpdateBeacon(game);
+
             var data = HordeBridge.Battlefield;
             if (!data.IsCreated) return;
-            EnsureTexture(data.Width, data.Height);
 
-            int n = data.Width * data.Height;
+            // in Preparation the cursor outline follows the mouse cell, not the slow refresh timer
+            bool prep = game.Phase == GamePhase.Preparation;
+            int2 cursor = prep ? CursorCell(data.Width, data.Height) : new int2(int.MinValue);
+            bool cursorMoved = math.any(cursor != _lastCursorCell);
+
+            _timer -= Time.unscaledDeltaTime;
+            bool full = _timer <= 0f || _texture == null || _texture.width != data.Width || _texture.height != data.Height;
+            if (!full && !cursorMoved) return;
+            _lastCursorCell = cursor;
+
+            EnsureTexture(data.Width, data.Height);
+            if (full)
+            {
+                _timer = refreshInterval;
+                Paint(data, prep);
+                System.Array.Copy(_pixels, _basePixels, _pixels.Length);
+            }
+            else
+            {
+                System.Array.Copy(_basePixels, _pixels, _pixels.Length); // cursor moved: only the outline changes
+            }
+            if (prep && cursor.x >= 0 && HordeBridge.TryGetFlow(out var flow) && flow.Length == data.Width * data.Height)
+                PaintCursorArea(cursor, data.Width, data.Height, game, HordeBridge.Config, HordeBridge.Grid, flow);
+            _texture.SetPixels32(_pixels);
+            _texture.Apply(false);
+        }
+
+        // ------------------------------------------------------------------ overlay
+
+        private void Paint(in BattlefieldData data, bool prep)
+        {
+            int width = data.Width, height = data.Height;
+            int n = width * height;
+            var cfg = HordeBridge.Config;
+            var grid = HordeBridge.Grid;
+            bool haveFlow = HordeBridge.TryGetFlow(out var flow) && flow.Length == n;
+            bool mask = prep && haveFlow;
+
             for (int i = 0; i < n; i++)
             {
                 Color32 c = new Color32(0, 0, 0, 0);
+                if (mask)
+                {
+                    var f = flow[i];
+                    if (f.IsWalkable == 1 && f.Distance < float.MaxValue)
+                    {
+                        var cell = new int2(i % width, i / width);
+                        c = SpawnRules.IsAllowed(cell, width, height, grid.TargetCell, cfg, flow) ? MaskAllowed : MaskForbidden;
+                    }
+                    else if (f.IsWalkable == 1)
+                    {
+                        c = MaskForbidden; // walkable but cut off from the castle
+                    }
+                }
+
                 int corpses = data.Corpses[i];
                 if (corpses > 0)
                 {
@@ -58,20 +148,85 @@ namespace HordeSimulator.Presentation
                 }
                 _pixels[i] = c;
             }
-            _texture.SetPixels32(_pixels);
-            _texture.Apply(false);
+        }
+
+        /// <summary>Outline of the cells the horde would stand on if the player clicked here.</summary>
+        private void PaintCursorArea(int2 cursor, int width, int height, in GameState game, in GameConfig cfg,
+            in GridSettingsComponent grid, NativeArray<FlowFieldCellComponent> flow)
+        {
+            int perCell = math.max(1, cfg.UnitsPerSpawnCell);
+            int units = math.max(1, game.UnitsSpawned);
+            int cellCount = (units + perCell - 1) / perCell;
+            bool allowed = SpawnRules.IsAllowed(cursor, width, height, grid.TargetCell, cfg, flow);
+            var color = allowed ? PreviewOk : PreviewBad;
+
+            var cells = new NativeList<int>(cellCount, Allocator.Temp);
+            SpawnRules.CollectSpawnCells(cursor, cellCount, width, height, flow, cells);
+            if (cells.Length == 0)
+            {
+                // not even a walkable start: mark the cursor cell and an approximate circle
+                // radius ≈ √(units / UnitsPerSpawnCell / π)
+                float r = math.sqrt(cellCount / math.PI);
+                PaintRing(cursor, r, width, height, color);
+                cells.Dispose();
+                return;
+            }
+
+            var inSet = new NativeHashSet<int>(cells.Length, Allocator.Temp);
+            for (int i = 0; i < cells.Length; i++) inSet.Add(cells[i]);
+            for (int i = 0; i < cells.Length; i++)
+            {
+                int idx = cells[i];
+                int x = idx % width, z = idx / width;
+                bool edge = x == 0 || z == 0 || x == width - 1 || z == height - 1 ||
+                            !inSet.Contains(idx - 1) || !inSet.Contains(idx + 1) ||
+                            !inSet.Contains(idx - width) || !inSet.Contains(idx + width);
+                if (edge) _pixels[idx] = color;
+            }
+            inSet.Dispose();
+            cells.Dispose();
+        }
+
+        private void PaintRing(int2 center, float radius, int width, int height, Color32 color)
+        {
+            int steps = math.max(12, (int)(radius * 8f));
+            for (int s = 0; s < steps; s++)
+            {
+                float a = s * 2f * math.PI / steps;
+                int x = center.x + (int)math.round(math.cos(a) * radius);
+                int z = center.y + (int)math.round(math.sin(a) * radius);
+                if (x >= 0 && z >= 0 && x < width && z < height) _pixels[z * width + x] = color;
+            }
+            if (center.x >= 0 && center.y >= 0 && center.x < width && center.y < height)
+                _pixels[center.y * width + center.x] = color;
+        }
+
+        private static int2 CursorCell(int width, int height)
+        {
+            if (!StrategyCameraController.MouseGroundPoint(Camera.main, out var p)) return new int2(int.MinValue);
+            var grid = HordeBridge.Grid;
+            float cs = grid.CellSize > 0f ? grid.CellSize : 1f;
+            var cell = new int2((int)math.floor((p.x - grid.GridOrigin.x) / cs), (int)math.floor((p.z - grid.GridOrigin.z) / cs));
+            if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) return new int2(int.MinValue);
+            return cell;
         }
 
         private void EnsureTexture(int width, int height)
         {
             if (_texture != null && _texture.width == width && _texture.height == height) return;
 
+            // grid resizes every wave on a city: free the old texture / material before replacing them
+            if (_texture != null) Destroy(_texture);
+            if (_material != null) Destroy(_material);
+
             _texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
             {
                 filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
+                wrapMode = TextureWrapMode.Clamp,
+                name = "GroundOverlay"
             };
             _pixels = new Color32[width * height];
+            _basePixels = new Color32[width * height];
 
             if (_quad == null)
             {
@@ -84,20 +239,142 @@ namespace HordeSimulator.Presentation
             var grid = HordeBridge.Grid;
             float w = width * grid.CellSize;
             float h = height * grid.CellSize;
-            _quad.transform.position = new Vector3(grid.GridOrigin.x + w * 0.5f, 0.02f, grid.GridOrigin.z + h * 0.5f);
+            _quad.transform.position = new Vector3(grid.GridOrigin.x + w * 0.5f, 0.03f, grid.GridOrigin.z + h * 0.5f);
             _quad.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             _quad.transform.localScale = new Vector3(w, h, 1f);
 
-            var mat = MaterialFactory.Instance(MaterialFactory.Transparent(Color.white));
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", _texture);
-            mat.mainTexture = _texture;
-            _quad.GetComponent<Renderer>().sharedMaterial = mat;
+            _material = MaterialFactory.Instance(MaterialFactory.Transparent(Color.white));
+            _material.name = "GroundOverlay";
+            SetTexture(_material, _texture);
+            _quad.GetComponent<Renderer>().sharedMaterial = _material;
+        }
+
+        // ------------------------------------------------------------------ terrain
+
+        private void UpdateTerrain()
+        {
+            var map = HordeBridge.MapState;
+            var city = HordeBridge.CurrentCity;
+            bool show = map.HasCity == 1 && city != null && city.Cells != null;
+            if (!show)
+            {
+                if (_terrainQuad != null) _terrainQuad.SetActive(false);
+                return;
+            }
+
+            if (_terrainCity != city || _terrainSite != HordeBridge.CurrentSite || _terrainTexture == null)
+                BuildTerrain(city, HordeBridge.CurrentSite);
+
+            _terrainQuad.SetActive(true);
+            float s = city.Size;
+            _terrainQuad.transform.position = new Vector3(s * 0.5f - map.WindowMin.x, 0.01f, s * 0.5f - map.WindowMin.y);
+        }
+
+        private void BuildTerrain(CityMap city, Vector2Int site)
+        {
+            _terrainCity = city;
+            _terrainSite = site;
+            int size = city.Size;
+
+            if (_terrainTexture != null) Destroy(_terrainTexture);
+            _terrainTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                name = "CityTerrain"
+            };
+
+            var plaza = PlazaRect(site);
+            var pixels = new Color32[size * size];
+            for (int z = 0; z < size; z++)
+            for (int x = 0; x < size; x++)
+            {
+                int i = z * size + x;
+                var t = (CellType)city.Cells[i];
+                if (plaza.Contains(new Vector2Int(x, z))) t = CellType.Ground;
+                pixels[i] = ColorOf(t);
+            }
+            _terrainTexture.SetPixels32(pixels);
+            _terrainTexture.Apply(false, true);
+
+            if (_terrainQuad == null)
+            {
+                _terrainQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                _terrainQuad.name = "CityTerrain";
+                Destroy(_terrainQuad.GetComponent<Collider>());
+                var r = _terrainQuad.GetComponent<Renderer>();
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = true;
+                _terrainQuad.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                _terrainMaterial = MaterialFactory.Instance(MaterialFactory.Unlit(Color.white));
+                _terrainMaterial.name = "CityTerrain";
+                r.sharedMaterial = _terrainMaterial;
+            }
+            _terrainQuad.transform.localScale = new Vector3(size, size, 1f);
+            SetTexture(_terrainMaterial, _terrainTexture);
+        }
+
+        /// <summary>Castle footprint + plaza margin around the site (full-map cells, max exclusive): cleared to Ground.</summary>
+        public static RectInt PlazaRect(Vector2Int site)
+        {
+            var rel = CastleLayout.FootprintRelative;
+            int m = MapSuitability.PlazaMargin;
+            return new RectInt(site.x + rel.xMin - m, site.y + rel.yMin - m, rel.width + 2 * m, rel.height + 2 * m);
+        }
+
+        public static Color32 ColorOf(CellType t) => t switch
+        {
+            CellType.Road => RoadColor,
+            CellType.Green => GreenColor,
+            CellType.Water => WaterColor,
+            CellType.Bridge => BridgeColor,
+            CellType.Building => BuildingBaseColor,
+            _ => GroundColor
+        };
+
+        private static void SetTexture(Material m, Texture t)
+        {
+            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", t);
+            m.mainTexture = t;
+        }
+
+        // ------------------------------------------------------------------ spawn beacon
+
+        private void UpdateBeacon(in GameState game)
+        {
+            bool show = game.Phase == GamePhase.Preparation && game.UnitsSpawned > 0 && game.RequestSpawn == 0;
+            SetBeacon(show, game.SpawnPoint);
+        }
+
+        private void SetBeacon(bool show, float2 point)
+        {
+            if (_beacon == null)
+            {
+                if (!show) return;
+                var go = MaterialFactory.Primitive(PrimitiveType.Cylinder, "SpawnBeacon", null,
+                    MaterialFactory.Transparent(new Color(1f, 0.85f, 0.2f, 0.45f), additive: true));
+                _beacon = go.transform;
+                var ring = MaterialFactory.Primitive(PrimitiveType.Cylinder, "SpawnBeaconRing", _beacon,
+                    MaterialFactory.Transparent(new Color(1f, 0.85f, 0.2f, 0.35f), additive: true));
+                // child of a (0.8, 7, 0.8) pillar: a flat 6 m wide disc at the foot
+                ring.transform.localScale = new Vector3(6f / 0.8f, 0.02f / 7f, 6f / 0.8f);
+                ring.transform.localPosition = new Vector3(0f, -1f, 0f);
+            }
+            _beacon.gameObject.SetActive(show);
+            if (!show) return;
+            _beacon.localScale = new Vector3(0.8f, 7f, 0.8f);
+            _beacon.position = new Vector3(point.x, 7f, point.y);
         }
 
         private void OnDestroy()
         {
             if (_quad != null) Destroy(_quad);
             if (_texture != null) Destroy(_texture);
+            if (_material != null) Destroy(_material);
+            if (_terrainQuad != null) Destroy(_terrainQuad);
+            if (_terrainTexture != null) Destroy(_terrainTexture);
+            if (_terrainMaterial != null) Destroy(_terrainMaterial);
+            if (_beacon != null) Destroy(_beacon.gameObject);
         }
     }
 }
