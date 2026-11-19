@@ -1,0 +1,6 @@
+[
+  { "id": "kadikoy", "nameTr": "İstanbul – Kadıköy", "lat": 40.9905, "lon": 29.0270 },
+  { "id": "paris-cite", "nameTr": "Paris – Île de la Cité", "lat": 48.8546, "lon": 2.3477 },
+  { "id": "manhattan", "nameTr": "New York – Greenwich Village", "lat": 40.7336, "lon": -73.9990 },
+  { "id": "rothenburg", "nameTr": "Rothenburg ob der Tauber", "lat": 49.3772, "lon": 10.1793 }
+]
