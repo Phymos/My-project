@@ -65,7 +65,7 @@ namespace HordeSimulator.Map
             v = 0f;
             if (string.IsNullOrEmpty(s)) return false;
             s = s.Trim();
-            if (s.EndsWith("m")) s = s.Substring(0, s.Length - 1).Trim();
+            if (s.EndsWith("m", System.StringComparison.Ordinal)) s = s.Substring(0, s.Length - 1).Trim();
             s = s.Replace(',', '.');
             return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)
                 && !float.IsNaN(v) && !float.IsInfinity(v);

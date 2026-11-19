@@ -104,6 +104,39 @@ namespace HordeSimulator.Tests
             var r = m.Buildings[0].NearestRoadCell;
             Assert.AreNotEqual(-1, r.x);
             Assert.AreEqual(CellType.Road, m.Get(r.x, r.y));
+            // Yol z=23 civarında (iki hücre geniş); x bina kapsamında (28..35) ± yol yarı genişliği.
+            Assert.That(r.y, Is.InRange(21, 24));
+            Assert.That(r.x, Is.InRange(26, 37));
+        }
+
+        [Test]
+        public void NearestRoad_BeyondRadius_IsMinusOne()
+        {
+            // 128 hücre, merkez 64; bina güney kenarı z=60, yol z~13-14 (>40 hücre uzakta).
+            var d = Data(
+                Way(Square(0, 0, 10), "building=yes"),
+                Way(Line(-100, -127.5, 100, -127.5), "highway=residential"));
+            var m = MapRasterizer.Rasterize(d, CenterLat, CenterLon, 128, 2.5f);
+            Assert.AreEqual(1, m.Buildings.Count);
+            Assert.AreEqual(-1, m.Buildings[0].NearestRoadCell.x);
+            Assert.AreEqual(-1, m.Buildings[0].NearestRoadCell.y);
+        }
+
+        [Test]
+        public void NearestRoad_AfterDroppedBuilding_StaysAligned()
+        {
+            // İlk bina tamamen yolla ezilip elenir; ikinci bina kendi konumuna göre en yakın yolu bulmalı.
+            var m = Raster(Data(
+                Way(Square(0, 0, 2), "building=yes"),
+                Way(Square(40, 0, 5), "building=yes"),
+                Way(Line(-20, 0, 5, 0), "highway=primary")));
+            Assert.AreEqual(1, m.Buildings.Count);
+            var b = m.Buildings[0];
+            Assert.Greater(b.Bounds.xMin, 40);
+            var r = b.NearestRoadCell;
+            Assert.AreEqual(CellType.Road, m.Get(r.x, r.y));
+            Assert.That(r.y, Is.InRange(30, 34));
+            Assert.That(r.x, Is.InRange(33, 40)); // yolun doğu ucu, ilk binanın değil ikincinin yakını
         }
 
         [Test]
