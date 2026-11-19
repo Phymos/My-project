@@ -1,0 +1,338 @@
+using System.Collections.Generic;
+using HordeSimulator.ECS;
+using UnityEngine;
+
+namespace HordeSimulator.Presentation
+{
+    /// <summary>
+    /// Draws the castle from ECS data: one cube per wall segment (height = health), towers,
+    /// citadel, falling rubble, sortie knights, commander telegraphs and active damage zones.
+    /// Pure view: never writes to the simulation.
+    /// </summary>
+    public class CastleView : MonoBehaviour
+    {
+        [Header("Heights")]
+        public float wallHeight = 4f;
+        public float towerHeight = 7f;
+        public float citadelHeight = 9f;
+
+        [Header("Colors")]
+        public Color wallColor = new Color(0.36f, 0.38f, 0.43f);
+        public Color gateColor = new Color(0.42f, 0.30f, 0.20f);
+        public Color towerColor = new Color(0.30f, 0.32f, 0.37f);
+        public Color citadelColor = new Color(0.45f, 0.40f, 0.52f);
+        public Color damagedColor = new Color(0.55f, 0.22f, 0.18f);
+        public Color acidColor = new Color(0.55f, 0.9f, 0.15f);
+        public Color repairColor = new Color(0.3f, 1f, 0.45f);
+        public Color rampColor = new Color(0.35f, 0.12f, 0.12f);
+
+        private class SegmentVisual
+        {
+            public GameObject Root;
+            public Transform Body;
+            public Renderer Renderer;
+            public Material Material;
+            public float BaseHeight;
+            public Color BaseColor;
+            public bool WasDestroyed;
+            public bool WasRamp;
+            public Vector3 Size;
+        }
+
+        private readonly List<SegmentVisual> _segments = new List<SegmentVisual>();
+        private readonly List<GameObject> _archers = new List<GameObject>();
+        private readonly List<Transform> _knights = new List<Transform>();
+        private readonly List<Transform> _telegraphOuter = new List<Transform>();
+        private readonly List<Transform> _telegraphInner = new List<Transform>();
+        private readonly List<Transform> _zoneDiscs = new List<Transform>();
+        private Transform _decoyMarker;
+        private Transform _root;
+        private int _layoutVersion = -1;
+
+        private void Start()
+        {
+            _root = new GameObject("CastleView").transform;
+        }
+
+        private void LateUpdate()
+        {
+            if (!HordeBridge.IsReady || _root == null) return;
+            HordeBridge.Sync();
+
+            var castle = HordeBridge.Castle;
+            if (castle.LayoutVersion != _layoutVersion)
+            {
+                Rebuild();
+                _layoutVersion = castle.LayoutVersion;
+            }
+
+            UpdateSegments();
+            UpdateKnights();
+            UpdateTelegraphs();
+            UpdateZones();
+            UpdateDecoy();
+        }
+
+        // ------------------------------------------------------------------ build
+
+        private void Rebuild()
+        {
+            foreach (var s in _segments) if (s.Root != null) Destroy(s.Root);
+            foreach (var a in _archers) if (a != null) Destroy(a);
+            _segments.Clear();
+            _archers.Clear();
+
+            var segments = HordeBridge.Segments;
+            for (int i = 0; i < segments.Length; i++)
+            {
+                var seg = segments[i];
+                var v = new SegmentVisual();
+                float w = seg.Max.x - seg.Min.x + 1;
+                float d = seg.Max.y - seg.Min.y + 1;
+
+                switch (seg.Kind)
+                {
+                    case SegmentKind.Gate: v.BaseHeight = wallHeight * 0.85f; v.BaseColor = gateColor; break;
+                    case SegmentKind.Tower: v.BaseHeight = towerHeight; v.BaseColor = towerColor; break;
+                    case SegmentKind.Citadel: v.BaseHeight = citadelHeight; v.BaseColor = citadelColor; break;
+                    default: v.BaseHeight = seg.Side == 4 ? wallHeight * 0.6f : wallHeight; v.BaseColor = wallColor; break;
+                }
+
+                v.Root = new GameObject($"Segment_{i}_{seg.Kind}");
+                v.Root.transform.SetParent(_root, false);
+                var c = seg.Center;
+                v.Root.transform.position = new Vector3(c.x, 0f, c.y);
+
+                var body = MaterialFactory.Primitive(PrimitiveType.Cube, "Body", v.Root.transform, MaterialFactory.Lit(v.BaseColor));
+                v.Body = body.transform;
+                v.Renderer = body.GetComponent<Renderer>();
+                v.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                v.Material = MaterialFactory.Instance(v.Renderer.sharedMaterial);
+                v.Renderer.sharedMaterial = v.Material;
+                v.Size = new Vector3(w - 0.05f, v.BaseHeight, d - 0.05f);
+                v.Body.localScale = v.Size;
+                v.Body.localPosition = new Vector3(0f, v.BaseHeight * 0.5f, 0f);
+
+                if (seg.Kind == SegmentKind.Citadel)
+                {
+                    var roof = MaterialFactory.Primitive(PrimitiveType.Cube, "Roof", v.Body, MaterialFactory.Lit(new Color(0.55f, 0.2f, 0.25f)));
+                    roof.transform.localScale = new Vector3(0.75f, 0.18f, 0.75f);
+                    roof.transform.localPosition = new Vector3(0f, 0.58f, 0f);
+                }
+                if (seg.Kind == SegmentKind.Tower)
+                {
+                    var crown = MaterialFactory.Primitive(PrimitiveType.Cube, "Crown", v.Body, MaterialFactory.Lit(towerColor * 0.8f));
+                    crown.transform.localScale = new Vector3(1.15f, 0.1f, 1.15f);
+                    crown.transform.localPosition = new Vector3(0f, 0.5f, 0f);
+                }
+
+                _segments.Add(v);
+            }
+
+            // archer markers on towers that shoot this wave
+            var towers = HordeBridge.Towers;
+            for (int t = 0; t < towers.Length; t++)
+            {
+                var tw = towers[t];
+                if (tw.Segment < 0 || tw.Segment >= _segments.Count) continue;
+                var parent = _segments[tw.Segment];
+                var archer = MaterialFactory.Primitive(PrimitiveType.Cylinder, "Archers", parent.Root.transform,
+                    MaterialFactory.Unlit(new Color(1f, 0.75f, 0.3f)));
+                archer.transform.localScale = new Vector3(1.2f, 0.4f, 1.2f);
+                archer.transform.localPosition = new Vector3(0f, parent.BaseHeight + 0.6f, 0f);
+                _archers.Add(archer);
+            }
+        }
+
+        // ------------------------------------------------------------------ update
+
+        private void UpdateSegments()
+        {
+            var segments = HordeBridge.Segments;
+            int count = Mathf.Min(segments.Length, _segments.Count);
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 10f);
+
+            for (int i = 0; i < count; i++)
+            {
+                var seg = segments[i];
+                var v = _segments[i];
+
+                if (seg.Destroyed == 1)
+                {
+                    if (!v.WasDestroyed)
+                    {
+                        v.WasDestroyed = true;
+                        SpawnRubble(v);
+                        v.Body.gameObject.SetActive(false);
+                        // a low broken stump stays behind
+                        var stump = MaterialFactory.Primitive(PrimitiveType.Cube, "Stump", v.Root.transform, MaterialFactory.Lit(v.BaseColor * 0.6f));
+                        stump.transform.localScale = new Vector3(v.Size.x, 0.35f, v.Size.z);
+                        stump.transform.localPosition = new Vector3(0f, 0.17f, 0f);
+                    }
+                    continue;
+                }
+
+                float frac = seg.HealthFraction;
+                float h = v.BaseHeight * (0.35f + 0.65f * frac);
+                if (seg.IsRamp == 1) h = v.BaseHeight * 0.3f;
+                v.Body.localScale = new Vector3(v.Size.x, h, v.Size.z);
+                v.Body.localPosition = new Vector3(0f, h * 0.5f, 0f);
+
+                Color col = Color.Lerp(damagedColor, v.BaseColor, frac);
+                if (seg.IsRamp == 1) col = rampColor;
+                if (seg.AcidTime > 0f) col = Color.Lerp(col, acidColor, 0.5f + 0.3f * pulse);
+                if (seg.RepairTime > 0f) col = Color.Lerp(col, repairColor, 0.4f + 0.3f * pulse);
+                if (seg.HitFlash > 0f) col = Color.Lerp(col, Color.white, 0.25f);
+                MaterialFactory.SetColor(v.Material, col);
+            }
+        }
+
+        private void SpawnRubble(SegmentVisual v)
+        {
+            var mat = MaterialFactory.Lit(v.BaseColor * 0.8f);
+            int pieces = Mathf.Clamp(Mathf.RoundToInt(v.Size.x * v.Size.z * 0.6f), 4, 10);
+            for (int p = 0; p < pieces; p++)
+            {
+                var piece = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                piece.name = "Rubble";
+                piece.GetComponent<Renderer>().sharedMaterial = mat;
+                float s = Random.Range(0.5f, 1.2f);
+                piece.transform.localScale = new Vector3(s, s * 0.7f, s);
+                piece.transform.position = v.Root.transform.position +
+                    new Vector3(Random.Range(-v.Size.x, v.Size.x) * 0.4f, v.BaseHeight * Random.Range(0.3f, 0.9f), Random.Range(-v.Size.z, v.Size.z) * 0.4f);
+                piece.transform.rotation = Random.rotation;
+                var rb = piece.AddComponent<Rigidbody>();
+                rb.mass = s * 3f;
+                rb.linearVelocity = new Vector3(Random.Range(-3f, 3f), Random.Range(1f, 4f), Random.Range(-3f, 3f));
+                rb.angularVelocity = Random.insideUnitSphere * 5f;
+                Destroy(piece, 8f);
+            }
+        }
+
+        private void UpdateKnights()
+        {
+            var defenders = HordeBridge.Defenders;
+            EnsurePool(_knights, defenders.Length, () =>
+            {
+                var k = MaterialFactory.Primitive(PrimitiveType.Capsule, "Knight", _root, MaterialFactory.Lit(new Color(0.85f, 0.85f, 0.95f), 0.6f));
+                k.transform.localScale = new Vector3(0.9f, 0.9f, 0.9f);
+                var plume = MaterialFactory.Primitive(PrimitiveType.Cube, "Plume", k.transform, MaterialFactory.Unlit(new Color(0.9f, 0.15f, 0.15f)));
+                plume.transform.localScale = new Vector3(0.25f, 0.5f, 0.6f);
+                plume.transform.localPosition = new Vector3(0f, 1.1f, 0f);
+                return k.transform;
+            });
+
+            for (int i = 0; i < _knights.Count; i++)
+            {
+                bool active = i < defenders.Length;
+                _knights[i].gameObject.SetActive(active);
+                if (!active) continue;
+                var d = defenders[i];
+                _knights[i].position = new Vector3(d.Position.x, 0.9f, d.Position.y);
+                var to = d.Target - d.Position;
+                if (to.x * to.x + to.y * to.y > 0.01f)
+                    _knights[i].rotation = Quaternion.LookRotation(new Vector3(to.x, 0f, to.y));
+            }
+        }
+
+        private void UpdateTelegraphs()
+        {
+            var strikes = HordeBridge.Strikes;
+            EnsurePool(_telegraphOuter, strikes.Length, () => Disc("TelegraphOuter", new Color(1f, 0.15f, 0.1f, 0.25f)));
+            EnsurePool(_telegraphInner, strikes.Length, () => Disc("TelegraphInner", new Color(1f, 0.3f, 0.1f, 0.45f)));
+
+            for (int i = 0; i < _telegraphOuter.Count; i++)
+            {
+                bool active = i < strikes.Length;
+                _telegraphOuter[i].gameObject.SetActive(active);
+                _telegraphInner[i].gameObject.SetActive(active);
+                if (!active) continue;
+
+                var s = strikes[i];
+                Color tint = StrikeColor(s.Type);
+                float progress = s.TotalDelay > 0f ? 1f - Mathf.Clamp01(s.Delay / s.TotalDelay) : 1f;
+                var pos = new Vector3(s.Center.x, 0.06f, s.Center.y);
+
+                _telegraphOuter[i].position = pos;
+                _telegraphOuter[i].localScale = new Vector3(s.Radius * 2f, 0.01f, s.Radius * 2f);
+                SetDiscColor(_telegraphOuter[i], new Color(tint.r, tint.g, tint.b, 0.22f));
+
+                _telegraphInner[i].position = pos + Vector3.up * 0.01f;
+                float r = s.Radius * 2f * progress;
+                _telegraphInner[i].localScale = new Vector3(r, 0.01f, r);
+                SetDiscColor(_telegraphInner[i], new Color(tint.r, tint.g, tint.b, 0.5f));
+            }
+        }
+
+        private void UpdateZones()
+        {
+            var zones = HordeBridge.Zones;
+            int persistent = 0;
+            for (int i = 0; i < zones.Length; i++) if (zones[i].Duration > 0f) persistent++;
+            EnsurePool(_zoneDiscs, persistent, () => Disc("OilZone", new Color(0.08f, 0.06f, 0.04f, 0.75f)));
+
+            int n = 0;
+            for (int i = 0; i < zones.Length && n < _zoneDiscs.Count; i++)
+            {
+                var z = zones[i];
+                if (z.Duration <= 0f) continue;
+                var t = _zoneDiscs[n++];
+                t.gameObject.SetActive(true);
+                t.position = new Vector3(z.Center.x, 0.04f, z.Center.y);
+                t.localScale = new Vector3(z.Radius * 2f, 0.01f, z.Radius * 2f);
+            }
+            for (; n < _zoneDiscs.Count; n++) _zoneDiscs[n].gameObject.SetActive(false);
+        }
+
+        private void UpdateDecoy()
+        {
+            var game = HordeBridge.Game;
+            if (_decoyMarker == null)
+            {
+                var go = MaterialFactory.Primitive(PrimitiveType.Cylinder, "DecoyMarker", _root,
+                    MaterialFactory.Transparent(new Color(0.75f, 0.3f, 1f, 0.5f), additive: true));
+                _decoyMarker = go.transform;
+            }
+            bool active = game.Phase == GamePhase.Battle && game.DecoyTimeLeft > 0f;
+            _decoyMarker.gameObject.SetActive(active);
+            if (!active) return;
+            float pulse = 1f + 0.15f * Mathf.Sin(Time.time * 6f);
+            _decoyMarker.position = new Vector3(game.DecoyTarget.x, 3f, game.DecoyTarget.y);
+            _decoyMarker.localScale = new Vector3(1.5f * pulse, 3f, 1.5f * pulse);
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        private static Color StrikeColor(DefenseAbilityType type) => type switch
+        {
+            DefenseAbilityType.Catapult => new Color(1f, 0.15f, 0.1f),
+            DefenseAbilityType.BoilingOil => new Color(1f, 0.55f, 0.05f),
+            DefenseAbilityType.FieldRepair => new Color(0.3f, 1f, 0.4f),
+            DefenseAbilityType.Sortie => new Color(1f, 0.9f, 0.2f),
+            _ => Color.white
+        };
+
+        private Transform Disc(string name, Color color)
+        {
+            var go = MaterialFactory.Primitive(PrimitiveType.Cylinder, name, _root,
+                MaterialFactory.Instance(MaterialFactory.Transparent(color)));
+            return go.transform;
+        }
+
+        private static void SetDiscColor(Transform disc, Color color)
+        {
+            var r = disc.GetComponent<Renderer>();
+            MaterialFactory.SetColor(r.sharedMaterial, color);
+        }
+
+        private static void EnsurePool(List<Transform> pool, int count, System.Func<Transform> create)
+        {
+            while (pool.Count < count) pool.Add(create());
+        }
+
+        private void OnDestroy()
+        {
+            if (_root != null) Destroy(_root.gameObject);
+        }
+    }
+}

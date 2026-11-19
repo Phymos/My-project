@@ -1,0 +1,496 @@
+using System.Collections.Generic;
+using HordeSimulator.ECS;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace HordeSimulator.Presentation
+{
+    /// <summary>
+    /// Prototype HUD (IMGUI, same approach as PerformanceHUD). All game logic goes through
+    /// <see cref="HordeBridge"/> commands, so this can be swapped for uGUI / UI Toolkit later
+    /// without touching the simulation.
+    ///
+    /// Keys: Space pause · 1/2/3 speed (1x/2x/4x) · Z X C V B abilities · H heatmap ·
+    ///       Esc cancel targeting · F frame castle · WASD/QE/wheel camera
+    /// </summary>
+    public class HordeHUD : MonoBehaviour
+    {
+        private static readonly AbilityType[] AbilityOrder =
+        {
+            AbilityType.AcidSpit, AbilityType.FrenzyRush, AbilityType.DecoySwarm,
+            AbilityType.Carapace, AbilityType.CorpseDetonation
+        };
+        private static readonly Key[] AbilityKeys = { Key.Z, Key.X, Key.C, Key.V, Key.B };
+
+        private GUIStyle _label, _title, _small, _button, _box, _big;
+        private Texture2D _white;
+        private readonly List<Rect> _panels = new List<Rect>();
+        private AbilityType _targeting = AbilityType.None;
+        private Transform _targetPreview;
+        private float _speed = 1f;
+        private bool _paused;
+        private bool _showUpgrades;
+        private float _scale = 1f;
+
+        // ------------------------------------------------------------------ input (Update)
+
+        private void Update()
+        {
+            if (!HordeBridge.IsReady) return;
+            HordeBridge.Sync();
+            var game = HordeBridge.Game;
+            var kb = Keyboard.current;
+
+            if (game.Phase == GamePhase.Battle && kb != null)
+            {
+                if (kb.spaceKey.wasPressedThisFrame) SetPaused(!_paused);
+                if (kb.digit1Key.wasPressedThisFrame) SetSpeed(1f);
+                if (kb.digit2Key.wasPressedThisFrame) SetSpeed(2f);
+                if (kb.digit3Key.wasPressedThisFrame) SetSpeed(4f);
+                for (int i = 0; i < AbilityKeys.Length; i++)
+                    if (kb[AbilityKeys[i]].wasPressedThisFrame) BeginTargeting(AbilityOrder[i]);
+                if (kb.escapeKey.wasPressedThisFrame) _targeting = AbilityType.None;
+            }
+            else
+            {
+                _targeting = AbilityType.None;
+                _paused = false;
+                _speed = 1f;
+            }
+
+            UpdateTargetPreview(game);
+        }
+
+        private void SetSpeed(float speed)
+        {
+            _speed = speed;
+            _paused = false;
+            Time.timeScale = speed;
+        }
+
+        private void SetPaused(bool paused)
+        {
+            _paused = paused;
+            Time.timeScale = paused ? 0f : _speed;
+        }
+
+        private void BeginTargeting(AbilityType type)
+        {
+            if (HordeBridge.GetCharge(type).Charges <= 0) return;
+            _targeting = _targeting == type ? AbilityType.None : type;
+        }
+
+        private void UpdateTargetPreview(in GameState game)
+        {
+            if (_targetPreview == null)
+            {
+                var go = MaterialFactory.Primitive(PrimitiveType.Cylinder, "TargetPreview", null,
+                    MaterialFactory.Transparent(new Color(0.3f, 1f, 0.6f, 0.25f), additive: true));
+                _targetPreview = go.transform;
+            }
+
+            bool show = _targeting != AbilityType.None && game.Phase == GamePhase.Battle &&
+                        StrategyCameraController.MouseGroundPoint(Camera.main, out _);
+            _targetPreview.gameObject.SetActive(show);
+            if (!show) return;
+
+            StrategyCameraController.MouseGroundPoint(Camera.main, out var p);
+            float r = AbilityCatalog.Radius(_targeting);
+            _targetPreview.position = new Vector3(p.x, 0.1f, p.z);
+            _targetPreview.localScale = new Vector3(r * 2f, 0.01f, r * 2f);
+        }
+
+        // ------------------------------------------------------------------ drawing
+
+        private void OnGUI()
+        {
+            EnsureStyles();
+            _scale = Mathf.Max(0.75f, Screen.height / 1080f);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(_scale, _scale, 1f));
+            float w = Screen.width / _scale;
+            float h = Screen.height / _scale;
+            _panels.Clear();
+
+            if (!HordeBridge.IsReady)
+            {
+                CenterLabel(new Rect(0, h * 0.45f, w, 40), "SubScene yükleniyor…", _title);
+                return;
+            }
+            HordeBridge.Sync();
+            var game = HordeBridge.Game;
+
+            DrawTopBar(game, w);
+            DrawSegmentBars(game);
+
+            switch (game.Phase)
+            {
+                case GamePhase.Preparation: DrawPreparation(game, w, h); break;
+                case GamePhase.Battle: DrawBattle(game, w, h); break;
+                case GamePhase.Victory:
+                case GamePhase.Defeat: DrawResult(game, w, h); break;
+            }
+
+            DrawLog(w, h, game);
+            HandleGroundClick(game);
+        }
+
+        private void DrawTopBar(in GameState game, float w)
+        {
+            var r = new Rect(w * 0.5f - 420, 8, 840, 46);
+            Panel(r);
+            string phase = game.Phase switch
+            {
+                GamePhase.Preparation => "HAZIRLIK",
+                GamePhase.Battle => "KUŞATMA",
+                GamePhase.Victory => "ZAFER",
+                GamePhase.Defeat => "YENİLGİ",
+                _ => "…"
+            };
+            var cfg = HordeBridge.Config;
+            float remain = Mathf.Max(0f, cfg.BattleTimeLimit - game.BattleTime);
+            string text = $"Run {game.Run}  ·  Dalga {game.Wave}  ·  {phase}  ·  Sürü {game.UnitsAlive:N0}/{game.UnitsSpawned:N0}" +
+                          (game.Phase == GamePhase.Battle ? $"  ·  Kalan süre {remain:0}s" : "") +
+                          $"  ·  Biyokütle {HordeMeta.Data.Biomass:0}";
+            CenterLabel(new Rect(r.x, r.y + 10, r.width, 28), text, _label);
+        }
+
+        private void DrawPreparation(in GameState game, float w, float h)
+        {
+            // ---- left: horde setup ----
+            var r = new Rect(16, h - 430, 470, 414);
+            Panel(r);
+            GUI.Label(new Rect(r.x + 14, r.y + 10, 400, 30), "Sürü Hazırlığı", _title);
+            GUI.Label(new Rect(r.x + 14, r.y + 44, 440, 24), $"Akın Puanı: {game.RaidPoints}   (tur başına hak satın al, bekleme süresi yok)", _small);
+
+            GUI.Label(new Rect(r.x + 14, r.y + 74, 200, 24), "Toplanma koridoru:", _label);
+            string[] corridors = { "Merkez", "Sol", "Sağ", "Yayılmış" };
+            for (int i = 0; i < corridors.Length; i++)
+            {
+                bool on = (int)game.Corridor == i;
+                var b = new Rect(r.x + 14 + i * 110, r.y + 102, 104, 30);
+                if (Toggle(b, on, corridors[i]) && !on) HordeBridge.Send(GameCommandType.SetCorridor, i);
+            }
+
+            float y = r.y + 146;
+            var cfg = HordeBridge.Config;
+            foreach (var type in AbilityOrder)
+            {
+                var c = HordeBridge.GetCharge(type);
+                GUI.Label(new Rect(r.x + 14, y + 4, 230, 24), $"{AbilityName(type)}  ({c.Cost} AP)", _label);
+                GUI.Label(new Rect(r.x + 14, y + 26, 300, 20), AbilityHint(type), _small);
+                GUI.enabled = c.Bought > 0;
+                if (GUI.Button(new Rect(r.x + 300, y + 6, 36, 30), "–", _button)) HordeBridge.Send(GameCommandType.SellCharge, (int)type);
+                GUI.enabled = true;
+                CenterLabel(new Rect(r.x + 338, y + 8, 50, 26), $"{c.Charges}/{cfg.MaxChargesPerAbility}", _label);
+                GUI.enabled = game.RaidPoints >= c.Cost && c.Charges < cfg.MaxChargesPerAbility;
+                if (GUI.Button(new Rect(r.x + 392, y + 6, 36, 30), "+", _button)) HordeBridge.Send(GameCommandType.BuyCharge, (int)type);
+                GUI.enabled = true;
+                y += 52;
+            }
+
+            // ---- right: castle intel ----
+            DrawCastleIntel(new Rect(w - 396, 70, 380, 250), showLog: false);
+
+            // ---- start button ----
+            var start = new Rect(w * 0.5f - 170, h - 96, 340, 64);
+            _panels.Add(start);
+            if (GUI.Button(start, "KUŞATMAYI BAŞLAT", _big)) HordeBridge.Send(GameCommandType.StartBattle);
+
+            var ramps = new Rect(w * 0.5f - 170, h - 132, 340, 28);
+            _panels.Add(ramps);
+            bool on2 = HordeMeta.Data.CorpseRamps;
+            bool next = GUI.Toggle(ramps, on2, " Deneysel: ceset yığını rampa olsun");
+            if (next != on2)
+            {
+                HordeMeta.Data.CorpseRamps = next;
+                HordeMeta.Save();
+                HordeBridge.SetCorpseRamps(next);
+            }
+        }
+
+        private void DrawCastleIntel(Rect r, bool showLog)
+        {
+            Panel(r);
+            GUI.Label(new Rect(r.x + 14, r.y + 10, 340, 30), "Kale Komutanı", _title);
+
+            var charges = HordeBridge.DefenseCharges;
+            float y = r.y + 46;
+            for (int i = 0; i < charges.Length; i++)
+            {
+                var c = charges[i];
+                string pips = new string('●', Mathf.Max(0, c.Charges)) + new string('○', Mathf.Max(0, c.Used));
+                GUI.Label(new Rect(r.x + 14, y, 220, 24), DefenseName(c.Type), _label);
+                GUI.Label(new Rect(r.x + 230, y, 140, 24), pips.Length > 0 ? pips : "—", _label);
+                y += 26;
+            }
+
+            var towers = HordeBridge.Towers;
+            int active = 0;
+            for (int i = 0; i < towers.Length; i++) if (towers[i].Active == 1) active++;
+            GUI.Label(new Rect(r.x + 14, y + 4, 350, 24), $"Okçu kuleleri: {active}/{towers.Length}", _label);
+
+            var segments = HordeBridge.Segments;
+            int citadel = HordeBridge.Castle.CitadelSegment;
+            if (citadel >= 0 && citadel < segments.Length)
+            {
+                var cs = segments[citadel];
+                GUI.Label(new Rect(r.x + 14, y + 30, 120, 24), "Citadel", _label);
+                Bar(new Rect(r.x + 110, y + 36, 250, 14), cs.HealthFraction, new Color(0.75f, 0.45f, 0.95f));
+            }
+
+            var mem = HordeBridge.CastleMemory.BreachesBySide;
+            if (mem.x + mem.y + mem.z + mem.w > 0)
+                GUI.Label(new Rect(r.x + 14, y + 56, 360, 22),
+                    $"Hafıza (güçlendirilen yönler): Ön {mem.x} · Sol {mem.y} · Sağ {mem.z} · Arka {mem.w}", _small);
+        }
+
+        private void DrawBattle(in GameState game, float w, float h)
+        {
+            // ---- speed controls ----
+            var sp = new Rect(w - 300, 64, 284, 44);
+            Panel(sp);
+            if (Toggle(new Rect(sp.x + 8, sp.y + 7, 60, 30), _paused, "||")) SetPaused(!_paused);
+            if (Toggle(new Rect(sp.x + 74, sp.y + 7, 60, 30), !_paused && _speed == 1f, "1x")) SetSpeed(1f);
+            if (Toggle(new Rect(sp.x + 140, sp.y + 7, 60, 30), !_paused && _speed == 2f, "2x")) SetSpeed(2f);
+            if (Toggle(new Rect(sp.x + 206, sp.y + 7, 70, 30), !_paused && _speed == 4f, "4x")) SetSpeed(4f);
+
+            DrawCastleIntel(new Rect(w - 396, 116, 380, 250), showLog: true);
+
+            // ---- ability cards ----
+            float cardW = 150, cardH = 92, gap = 10;
+            float total = AbilityOrder.Length * cardW + (AbilityOrder.Length - 1) * gap;
+            float x = w * 0.5f - total * 0.5f;
+            float y = h - cardH - 16;
+            for (int i = 0; i < AbilityOrder.Length; i++)
+            {
+                var type = AbilityOrder[i];
+                var c = HordeBridge.GetCharge(type);
+                var rect = new Rect(x + i * (cardW + gap), y, cardW, cardH);
+                _panels.Add(rect);
+
+                bool selected = _targeting == type;
+                GUI.enabled = c.Charges > 0;
+                if (GUI.Button(rect, "", _button)) BeginTargeting(type);
+                GUI.enabled = true;
+                if (selected) Outline(rect, new Color(0.3f, 1f, 0.6f));
+
+                GUI.Label(new Rect(rect.x + 8, rect.y + 6, cardW - 16, 24), $"[{AbilityKeys[i]}] {AbilityName(type)}", _label);
+                GUI.Label(new Rect(rect.x + 8, rect.y + 34, cardW - 16, 40), AbilityHint(type), _small);
+                CenterLabel(new Rect(rect.x, rect.y + cardH - 26, cardW, 22),
+                    c.Charges > 0 ? $"{c.Charges} hak" : "tükendi", _label);
+            }
+
+            var sur = new Rect(16, h - 52, 150, 36);
+            _panels.Add(sur);
+            if (GUI.Button(sur, "Geri çekil", _button)) HordeBridge.Send(GameCommandType.Surrender);
+
+            if (_targeting != AbilityType.None)
+                CenterLabel(new Rect(0, y - 34, w, 26), $"{AbilityName(_targeting)}: hedef için zemine tıkla · Esc iptal", _label);
+            if (_paused)
+                CenterLabel(new Rect(0, h * 0.42f, w, 50), "DURAKLATILDI", _big);
+        }
+
+        private void DrawResult(in GameState game, float w, float h)
+        {
+            bool victory = game.Phase == GamePhase.Victory;
+            var r = new Rect(w * 0.5f - 330, h * 0.5f - 270, 660, _showUpgrades ? 560 : 330);
+            Panel(r);
+            CenterLabel(new Rect(r.x, r.y + 16, r.width, 50), victory ? "CITADEL DÜŞTÜ!" : "KALE DAYANDI", _big);
+
+            var castle = HordeBridge.Castle;
+            string stats =
+                $"Süre: {game.BattleTime:0}s     Kaybedilen birim: {game.UnitsKilled:N0}/{game.UnitsSpawned:N0}\n" +
+                $"Yıkılan sur parçası: {castle.SegmentsDestroyed}     Kazanılan biyokütle: +{game.BiomassEarned:0}\n" +
+                (victory ? "Kale bir sonraki dalga için kendini yeniden kuruyor ve güçleniyor." :
+                           "Run bitti. Biyokütle kalıcıdır: sürüyü geliştir ve yeniden dene.");
+            GUI.Label(new Rect(r.x + 30, r.y + 80, r.width - 60, 90), stats, _label);
+
+            if (GUI.Button(new Rect(r.x + 30, r.y + 186, 290, 50), victory ? $"Dalga {game.Wave + 1} →" : "Yeni Run", _big))
+            {
+                HordeGameRoot.Instance?.RefreshUpgrades();
+                _showUpgrades = false;
+                HordeBridge.Send(GameCommandType.Continue);
+            }
+            if (GUI.Button(new Rect(r.x + 340, r.y + 186, 290, 50), _showUpgrades ? "Geliştirmeleri gizle" : "Sürüyü geliştir", _big))
+                _showUpgrades = !_showUpgrades;
+
+            GUI.Label(new Rect(r.x + 30, r.y + 250, r.width - 60, 26),
+                $"Biyokütle: {HordeMeta.Data.Biomass:0}     En iyi dalga: {HordeMeta.Data.BestWave}", _label);
+
+            if (!_showUpgrades) return;
+
+            float y = r.y + 290;
+            for (int i = 0; i < HordeMeta.UpgradeCount; i++)
+            {
+                var id = (UpgradeId)i;
+                int lvl = HordeMeta.Level(id);
+                GUI.Label(new Rect(r.x + 30, y, 260, 24), $"{HordeMeta.Name(id)}  Sv {lvl}/{HordeMeta.MaxLevel}", _label);
+                GUI.Label(new Rect(r.x + 30, y + 22, 300, 20), HordeMeta.Describe(id), _small);
+                GUI.enabled = HordeMeta.CanBuy(id);
+                string label = lvl >= HordeMeta.MaxLevel ? "MAKS" : $"Al ({HordeMeta.Cost(id)})";
+                if (GUI.Button(new Rect(r.x + 470, y + 4, 160, 34), label, _button))
+                {
+                    HordeMeta.Buy(id);
+                    HordeGameRoot.Instance?.RefreshUpgrades();
+                }
+                GUI.enabled = true;
+                y += 50;
+            }
+        }
+
+        private void DrawLog(float w, float h, in GameState game)
+        {
+            if (FxView.Log.Count == 0 || game.Phase == GamePhase.Preparation) return;
+            float y = 380;
+            foreach (var line in FxView.Log)
+            {
+                float age = Time.unscaledTime - line.Time;
+                if (age > 8f) continue;
+                var c = line.Color;
+                c.a = Mathf.Clamp01(1.5f - age / 6f);
+                var old = GUI.color;
+                GUI.color = c;
+                GUI.Label(new Rect(w - 396, y, 380, 24), line.Text, _label);
+                GUI.color = old;
+                y += 24;
+            }
+        }
+
+        /// <summary>Small health bars above damaged / attacked segments (readability).</summary>
+        private void DrawSegmentBars(in GameState game)
+        {
+            if (game.Phase != GamePhase.Battle) return;
+            var cam = Camera.main;
+            if (cam == null) return;
+            var segments = HordeBridge.Segments;
+            for (int i = 0; i < segments.Length; i++)
+            {
+                var s = segments[i];
+                if (!s.Blocks) continue;
+                float frac = s.HealthFraction;
+                if (frac > 0.995f && s.AttackersNow == 0) continue;
+
+                var c = s.Center;
+                float height = s.Kind == SegmentKind.Citadel ? 11f : s.Kind == SegmentKind.Tower ? 8.5f : 5.5f;
+                Vector3 sp = cam.WorldToScreenPoint(new Vector3(c.x, height, c.y));
+                if (sp.z <= 0f) continue;
+                float gx = sp.x / _scale;
+                float gy = (Screen.height - sp.y) / _scale;
+                float bw = s.Kind == SegmentKind.Citadel ? 90 : 40;
+                Bar(new Rect(gx - bw * 0.5f, gy, bw, 6), frac,
+                    Color.Lerp(new Color(1f, 0.25f, 0.2f), new Color(0.4f, 1f, 0.4f), frac));
+            }
+        }
+
+        private void HandleGroundClick(in GameState game)
+        {
+            var e = Event.current;
+            if (e.type != EventType.MouseDown) return;
+            if (_targeting == AbilityType.None || game.Phase != GamePhase.Battle) return;
+
+            if (e.button == 1) { _targeting = AbilityType.None; e.Use(); return; }
+            if (e.button != 0) return;
+
+            Vector2 guiPos = e.mousePosition;
+            foreach (var p in _panels) if (p.Contains(guiPos)) return;
+
+            if (StrategyCameraController.MouseGroundPoint(Camera.main, out var point))
+            {
+                HordeBridge.Send(GameCommandType.UseAbility, (int)_targeting, point);
+                var remaining = HordeBridge.GetCharge(_targeting).Charges - 1;
+                if (remaining <= 0) _targeting = AbilityType.None;
+                e.Use();
+            }
+        }
+
+        // ------------------------------------------------------------------ text
+
+        public static string AbilityName(AbilityType t) => t switch
+        {
+            AbilityType.AcidSpit => "Asit Tükürüğü",
+            AbilityType.FrenzyRush => "Kuduz Hücum",
+            AbilityType.DecoySwarm => "Sahte Akın",
+            AbilityType.Carapace => "Zırh Kabuğu",
+            AbilityType.CorpseDetonation => "Ceset Patlatma",
+            _ => t.ToString()
+        };
+
+        public static string AbilityHint(AbilityType t) => t switch
+        {
+            AbilityType.AcidSpit => "Duvarı 4 sn eritir",
+            AbilityType.FrenzyRush => "Alandakiler 4 sn 2x hız",
+            AbilityType.DecoySwarm => "Sürünün %30'u 8 sn oraya akar",
+            AbilityType.Carapace => "Alandakilere kalkan",
+            AbilityType.CorpseDetonation => "Cesetleri patlatıp surlara vurur",
+            _ => ""
+        };
+
+        public static string DefenseName(DefenseAbilityType t) => t switch
+        {
+            DefenseAbilityType.Catapult => "Mancınık Salvosu",
+            DefenseAbilityType.BoilingOil => "Kaynar Katran",
+            DefenseAbilityType.FieldRepair => "Acil Tamirat",
+            DefenseAbilityType.Sortie => "Hurra Saldırısı",
+            _ => t.ToString()
+        };
+
+        // ------------------------------------------------------------------ IMGUI helpers
+
+        private void EnsureStyles()
+        {
+            if (_label != null) return;
+            _white = Texture2D.whiteTexture;
+            _label = new GUIStyle(GUI.skin.label) { fontSize = 17, normal = { textColor = Color.white }, wordWrap = false };
+            _small = new GUIStyle(_label) { fontSize = 13, normal = { textColor = new Color(0.8f, 0.82f, 0.88f) }, wordWrap = true };
+            _title = new GUIStyle(_label) { fontSize = 22, fontStyle = FontStyle.Bold };
+            _big = new GUIStyle(GUI.skin.button) { fontSize = 22, fontStyle = FontStyle.Bold };
+            _button = new GUIStyle(GUI.skin.button) { fontSize = 16 };
+            _box = new GUIStyle(GUI.skin.box);
+        }
+
+        private void Panel(Rect r)
+        {
+            _panels.Add(r);
+            var old = GUI.color;
+            GUI.color = new Color(0.05f, 0.06f, 0.09f, 0.82f);
+            GUI.DrawTexture(r, _white);
+            GUI.color = old;
+        }
+
+        private void Outline(Rect r, Color c)
+        {
+            var old = GUI.color;
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, 3), _white);
+            GUI.DrawTexture(new Rect(r.x, r.yMax - 3, r.width, 3), _white);
+            GUI.DrawTexture(new Rect(r.x, r.y, 3, r.height), _white);
+            GUI.DrawTexture(new Rect(r.xMax - 3, r.y, 3, r.height), _white);
+            GUI.color = old;
+        }
+
+        private void Bar(Rect r, float fraction, Color color)
+        {
+            var old = GUI.color;
+            GUI.color = new Color(0f, 0f, 0f, 0.7f);
+            GUI.DrawTexture(r, _white);
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(r.x + 1, r.y + 1, (r.width - 2) * Mathf.Clamp01(fraction), r.height - 2), _white);
+            GUI.color = old;
+        }
+
+        private bool Toggle(Rect r, bool on, string text)
+        {
+            var old = GUI.backgroundColor;
+            GUI.backgroundColor = on ? new Color(0.4f, 1f, 0.6f) : Color.white;
+            bool clicked = GUI.Button(r, text, _button);
+            GUI.backgroundColor = old;
+            return clicked;
+        }
+
+        private static void CenterLabel(Rect r, string text, GUIStyle style)
+        {
+            var s = new GUIStyle(style) { alignment = TextAnchor.MiddleCenter };
+            GUI.Label(r, text, s);
+        }
+    }
+}
