@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq;
 using HordeSimulator.ECS;
 using HordeSimulator.Map;
@@ -125,6 +126,94 @@ namespace HordeSimulator.Tests
             Assert.GreaterOrEqual(r.Site.x, 200);
         }
 
+        static CityMap GridMap()
+        {
+            var m = NewMap(CellType.Ground);
+            for (int z = 0; z < Size; z++)
+                for (int x = 0; x < Size; x++)
+                    if (x % 8 < 3 || z % 8 < 3) m.Cells[m.Index(x, z)] = (byte)CellType.Road;
+            return m;
+        }
+
+        [Test]
+        public void Suitability_CountsBuildingsInWindowOnly()
+        {
+            var m = GridMap();
+            for (int i = 0; i < 29; i++) AddBuilding(m, 100 + i * 4, 100, 2, 2);          // pencere ici (80..239)
+            for (int i = 0; i < 60; i++) AddBuilding(m, 5 + (i % 10) * 4, 5 + (i / 10) * 4, 2, 2); // pencere disi
+            var r = MapSuitability.Check(m, Window);
+            Assert.IsFalse(r.Ok);
+            StringAssert.Contains("yeterli bina", r.ReasonTr);
+
+            AddBuilding(m, 100 + 29 * 4, 100, 2, 2); // tam 30 ici
+            r = MapSuitability.Check(m, Window);
+            Assert.IsTrue(r.Ok, r.ReasonTr);
+        }
+
+        // Tek aday (160,160): her yer su, yalniz ayak izi kadar kara. Kuzey ve guney yol parcalari (3 hucre)
+        // ayak izine d hucre uzakliktadir (d=1 hemen bitisik hucre).
+        static CityMap IslandMap(int roadDistance)
+        {
+            var m = NewMap(CellType.Water);
+            var f = Footprint(new Vector2Int(160, 160));
+            Fill(m, f.xMin, f.yMin, f.xMax - 1, f.yMax - 1, CellType.Ground);
+            Fill(m, 158, f.yMin - roadDistance, 160, f.yMin - roadDistance, CellType.Road);
+            Fill(m, 158, f.yMax - 1 + roadDistance, 160, f.yMax - 1 + roadDistance, CellType.Road);
+            return m;
+        }
+
+        [Test]
+        public void Site_RoadStripBounds()
+        {
+            Assert.IsFalse(DefenseSiteSelector.Select(IslandMap(2), Window).HasValue, "2 hucre uzak yol sayilmaz");
+            Assert.IsFalse(DefenseSiteSelector.Select(IslandMap(9), Window).HasValue, "9 hucre uzak yol sayilmaz");
+            Assert.IsTrue(DefenseSiteSelector.Select(IslandMap(3), Window).HasValue, "3 hucre uzak yol sayilir");
+            Assert.IsTrue(DefenseSiteSelector.Select(IslandMap(8), Window).HasValue, "8 hucre uzak yol sayilir");
+        }
+
+        [Test]
+        public void Suitability_EightConnectivity()
+        {
+            // Dama tahtasi: yurunebilir (yol) hucreler yalniz capraz komsu. 4-komsulukla ulasilamazdi.
+            var m = NewMap(CellType.Building);
+            for (int z = 0; z < Size; z++)
+                for (int x = 0; x < Size; x++)
+                    if ((x + z) % 2 == 0) m.Cells[m.Index(x, z)] = (byte)CellType.Road;
+            for (int i = 0; i < 30; i++) AddBuilding(m, 100 + i * 4, 100, 2, 2);
+            var r = MapSuitability.Check(m, Window);
+            Assert.IsTrue(r.Ok, r.ReasonTr);
+            Assert.Greater(r.Reachable, 0.9f);
+        }
+
+        // Ada dogu tarafta, ayak izinin dogu kenarindan gap hucre su ile ayrilir. Kale meydani (ayak izi + 3)
+        // ayak izine 3 hucre icindeki suyu Ground'a cevirir; daha genis bosluk asilamaz.
+        static SuitabilityResult CheckWithGap(int gap)
+        {
+            var m = IslandMap(3);
+            var f = Footprint(new Vector2Int(160, 160));
+            Fill(m, f.xMax - 1 + gap + 1, 80, 239, 239, CellType.Ground);
+            for (int i = 0; i < 30; i++) AddBuilding(m, 100 + i * 4, 100, 2, 2);
+            return MapSuitability.Check(m, Window);
+        }
+
+        [Test]
+        public void Suitability_PlazaBridgesGapUpToThreeCells()
+        {
+            var r = CheckWithGap(3);
+            Assert.AreEqual(new Vector2Int(160, 160), r.Site);
+            Assert.IsTrue(r.Ok, r.ReasonTr);
+            Assert.Greater(r.Reachable, 0.9f);
+        }
+
+        [Test]
+        public void Suitability_PlazaDoesNotBridgeFiveCellGap()
+        {
+            var r = CheckWithGap(5);
+            Assert.AreEqual(new Vector2Int(160, 160), r.Site);
+            Assert.IsFalse(r.Ok);
+            StringAssert.Contains("yürüyerek", r.ReasonTr);
+        }
+
         [Test]
         public void Suitability_Kadikoy_Ok()
         {
@@ -137,8 +226,9 @@ namespace HordeSimulator.Tests
             for (int z = f.yMin; z < f.yMax; z++)
                 for (int x = f.xMin; x < f.xMax; x++)
                     if (map.Get(x, z) == CellType.Water) water++;
-            Debug.Log("[MapReport] KADIKOY_SITE reachable=" + r.Reachable + " " + r.Site + " ok=" + r.Ok + " reason=" + r.ReasonTr + " water=" + water + "/" + f.width * f.height);
+            Debug.Log("[MapReport] KADIKOY_SITE reachable=" + r.Reachable.ToString(CultureInfo.InvariantCulture) + " " + r.Site + " ok=" + r.Ok + " reason=" + r.ReasonTr + " water=" + water + "/" + f.width * f.height);
             Assert.IsTrue(r.Ok, r.ReasonTr);
+            Assert.AreEqual(0, water, "ayak izinde su olmamali");
             Assert.AreNotEqual(CellType.Water, map.Get(r.Site.x, r.Site.y));
         }
     }

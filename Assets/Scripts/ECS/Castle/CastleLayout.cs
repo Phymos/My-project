@@ -28,6 +28,7 @@ namespace HordeSimulator.ECS
         /// Castle bounding box (corner towers overhang by 1 cell) relative to the citadel center (49,70).
         /// Inclusive cells X0-1..X1 x Z0-1..Z1; RectInt max is exclusive.
         /// </summary>
+        // 49/70 are the integer citadel center cell (true geometric center is 49.5/70.5).
         public static UnityEngine.RectInt FootprintRelative => new UnityEngine.RectInt(
             X0 - 1 - 49, Z0 - 1 - 70, X1 - (X0 - 1) + 1, Z1 - (Z0 - 1) + 1);
 
