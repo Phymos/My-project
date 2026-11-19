@@ -99,11 +99,24 @@ namespace HordeSimulator.ECS
                         }
                         break;
 
-                    case GameCommandType.SetCorridor:
-                        if (game.Phase == GamePhase.Preparation && (SpawnCorridor)cmd.Arg != game.Corridor)
+                    case GameCommandType.SetSpawnPoint:
+                        if (game.Phase == GamePhase.Preparation)
                         {
-                            game.Corridor = (SpawnCorridor)cmd.Arg;
-                            game.RequestSpawn = 1;
+                            if (IsSpawnAllowed(ref state, cmd.Position, config))
+                            {
+                                game.SpawnPoint = cmd.Position;
+                                game.SpawnChosen = 1;
+                                game.RequestClearUnits = 1;
+                                game.RequestSpawn = 1;
+                            }
+                            else
+                            {
+                                var p = new float3(cmd.Position.x, 0f, cmd.Position.y);
+                                SystemAPI.GetBuffer<FxEvent>(gameEntity).Add(new FxEvent
+                                {
+                                    Type = FxType.SpawnRejected, From = p, To = p, Radius = 2f
+                                });
+                            }
                         }
                         break;
 
@@ -210,6 +223,7 @@ namespace HordeSimulator.ECS
             game.DecoyTimeLeft = 0f;
             game.RequestCastleBuild = 1;
             game.RequestSpawn = 1;
+            game.SpawnChosen = 0; // the window (and grid coords) may change: default point until the player picks
             if (newRun) game.NewRun = 1;
             game.RaidPoints = config.BaseRaidPoints + config.RaidPointsPerWave * (game.Wave - 1) + upgrades.BonusRaidPoints;
 
@@ -220,6 +234,22 @@ namespace HordeSimulator.ECS
                 c.Bought = 0;
                 charges[i] = c;
             }
+        }
+
+        /// <summary>
+        /// Validates a clicked spawn point against the current flow field (Preparation: the field was
+        /// solved when the wave began, so Distance is valid).
+        /// </summary>
+        private bool IsSpawnAllowed(ref SystemState state, float2 position, in GameConfig config)
+        {
+            if (!SystemAPI.HasSingleton<GridSettingsComponent>() || !SystemAPI.HasSingleton<FlowFieldTagComponent>())
+                return false;
+            var grid = SystemAPI.GetSingleton<GridSettingsComponent>();
+            var flow = SystemAPI.GetBuffer<FlowFieldCellComponent>(SystemAPI.GetSingletonEntity<FlowFieldTagComponent>());
+            if (flow.Length != grid.GridWidth * grid.GridHeight) return false;
+            int2 cell = GridUtils.WorldToGrid(new float3(position.x, 0f, position.y), grid.GridOrigin,
+                grid.CellSize > 0f ? grid.CellSize : 1f);
+            return SpawnRules.IsAllowed(cell, grid.GridWidth, grid.GridHeight, grid.TargetCell, config, flow.AsNativeArray());
         }
 
         private static void EndBattle(ref GameState game, in GameConfig config, bool victory)

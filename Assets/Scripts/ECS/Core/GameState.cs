@@ -10,7 +10,9 @@ namespace HordeSimulator.ECS
         public int Wave;                 // 1-based wave inside the current run
         public int Run;                  // how many runs started this session
         public float BattleTime;
-        public SpawnCorridor Corridor;
+        /// <summary>Chosen spawn point (world xz == grid cell coords). Valid only if SpawnChosen == 1.</summary>
+        public float2 SpawnPoint;
+        public byte SpawnChosen;         // 0 → UnitSpawnSystem uses SpawnRules.DefaultPoint
 
         public int RaidPoints;           // spent on ability charges, reset each wave
         public int UnitsSpawned;

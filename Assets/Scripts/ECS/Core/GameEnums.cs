@@ -4,7 +4,7 @@ namespace HordeSimulator.ECS
     public enum GamePhase : byte
     {
         Boot = 0,        // waiting for SubScene / singletons
-        Preparation = 1, // time frozen for the horde, player buys charges and picks corridor
+        Preparation = 1, // time frozen for the horde, player buys charges and picks the spawn point
         Battle = 2,      // horde flows, castle AI reacts
         Victory = 3,     // citadel destroyed
         Defeat = 4,      // horde wiped out or time limit reached
@@ -34,15 +34,6 @@ namespace HordeSimulator.ECS
         Count = 5
     }
 
-    /// <summary>Where the horde gathers before the siege starts.</summary>
-    public enum SpawnCorridor : byte
-    {
-        Center = 0,
-        Left = 1,
-        Right = 2,
-        Spread = 3
-    }
-
     public enum SegmentKind : byte
     {
         Wall = 0,
@@ -58,13 +49,13 @@ namespace HordeSimulator.ECS
         StartBattle = 1,
         BuyCharge = 2,      // Arg = AbilityType
         SellCharge = 3,     // Arg = AbilityType
-        SetCorridor = 4,    // Arg = SpawnCorridor
+        // 4 was SetCorridor (removed: the player now picks a spawn point)
         UseAbility = 5,     // Arg = AbilityType, Position = target
         Continue = 6,       // after Victory/Defeat
         Surrender = 7,
         RestartRun = 8,
         LoadMap = 9,        // MapSelect only: MapData is ready, start a new run on it
-        SetSpawnPoint = 10, // Position = chosen spawn point (handled from Task 7 on)
+        SetSpawnPoint = 10, // Preparation only: Position = chosen spawn point (world xz), see SpawnRules
         ChangeMap = 11      // back to MapSelect from Preparation / Victory / Defeat
     }
 
@@ -90,6 +81,7 @@ namespace HordeSimulator.ECS
         Decoy = 9,
         Carapace = 10,
         SortieHorn = 11,
-        RampFormed = 12
+        RampFormed = 12,
+        SpawnRejected = 13   // From = rejected spawn point (log: "Buradan çıkılamaz")
     }
 }

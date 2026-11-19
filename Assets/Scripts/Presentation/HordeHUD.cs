@@ -164,14 +164,11 @@ namespace HordeSimulator.Presentation
             GUI.Label(new Rect(r.x + 14, r.y + 10, 400, 30), "Sürü Hazırlığı", _title);
             GUI.Label(new Rect(r.x + 14, r.y + 44, 440, 24), $"Akın Puanı: {game.RaidPoints}   (tur başına hak satın al, bekleme süresi yok)", _small);
 
-            GUI.Label(new Rect(r.x + 14, r.y + 74, 200, 24), "Toplanma koridoru:", _label);
-            string[] corridors = { "Merkez", "Sol", "Sağ", "Yayılmış" };
-            for (int i = 0; i < corridors.Length; i++)
-            {
-                bool on = (int)game.Corridor == i;
-                var b = new Rect(r.x + 14 + i * 110, r.y + 102, 104, 30);
-                if (Toggle(b, on, corridors[i]) && !on) HordeBridge.Send(GameCommandType.SetCorridor, i);
-            }
+            GUI.Label(new Rect(r.x + 14, r.y + 74, 440, 24), "Haritaya tıklayıp çıkış noktasını seç", _label);
+            GUI.Label(new Rect(r.x + 14, r.y + 102, 440, 24),
+                game.SpawnChosen == 1
+                    ? $"Çıkış noktası: ({game.SpawnPoint.x:0}, {game.SpawnPoint.y:0})"
+                    : "Çıkış noktası: varsayılan (kaleye en uzak yer)", _small);
 
             float y = r.y + 146;
             var cfg = HordeBridge.Config;
@@ -349,7 +346,7 @@ namespace HordeSimulator.Presentation
 
         private void DrawLog(float w, float h, in GameState game)
         {
-            if (FxView.Log.Count == 0 || game.Phase == GamePhase.Preparation) return;
+            if (FxView.Log.Count == 0) return;
             float y = 380;
             foreach (var line in FxView.Log)
             {
@@ -395,6 +392,20 @@ namespace HordeSimulator.Presentation
         {
             var e = Event.current;
             if (e.type != EventType.MouseDown) return;
+
+            // Preparation: left click on the ground picks where the horde emerges (validated by the simulation)
+            if (game.Phase == GamePhase.Preparation)
+            {
+                if (e.button != 0) return;
+                foreach (var p in _panels) if (p.Contains(e.mousePosition)) return;
+                if (StrategyCameraController.MouseGroundPoint(Camera.main, out var spawnPoint))
+                {
+                    HordeBridge.Send(GameCommandType.SetSpawnPoint, 0, spawnPoint);
+                    e.Use();
+                }
+                return;
+            }
+
             if (_targeting == AbilityType.None || game.Phase != GamePhase.Battle) return;
 
             if (e.button == 1) { _targeting = AbilityType.None; e.Use(); return; }

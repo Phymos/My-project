@@ -138,6 +138,10 @@ namespace HordeSimulator.Presentation
                     SpawnRing(at, new Color(0.7f, 0.2f, 0.25f, 0.8f), 0.5f, 5f, 0.9f);
                     AddLog("Ceset yığını rampa oldu — sur aşılıyor!", new Color(1f, 0.4f, 0.45f));
                     break;
+                case FxType.SpawnRejected:
+                    SpawnRing(at, new Color(1f, 0.25f, 0.2f, 0.8f), 0.5f, e.Radius * 1.5f, 0.6f);
+                    AddLog("Buradan çıkılamaz", new Color(1f, 0.4f, 0.35f));
+                    break;
             }
         }
 

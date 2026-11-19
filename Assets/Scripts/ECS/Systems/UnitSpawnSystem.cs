@@ -8,7 +8,7 @@ namespace HordeSimulator.ECS
 {
     /// <summary>
     /// Spawns / clears the horde on request from <see cref="GameFlowSystem"/>.
-    /// The horde stands in its staging area (chosen corridor) during Preparation and
+    /// The horde stands around its spawn point (chosen by the player, see SpawnRules) during Preparation and
     /// starts flowing when the battle begins.
     /// </summary>
     [BurstCompile]
@@ -43,8 +43,15 @@ namespace HordeSimulator.ECS
 
             bool doSpawn = game.RequestSpawn == 1;
             int spawned = game.UnitsSpawned;
+            bool canSpawn = doSpawn && spawn.UnitPrefab != Entity.Null && em.Exists(spawn.UnitPrefab);
 
-            // clearing always precedes spawning (respawn on corridor change)
+            // pick the cells first (reads the flow field); structural changes come after
+            int count = math.max(1, (spawn.UnitCount > 0 ? spawn.UnitCount : config.BaseUnitCount) + upgrades.ExtraUnits);
+            var cells = new NativeList<int>(Allocator.Temp);
+            int2 startCell = int2.zero;
+            if (canSpawn) startCell = CollectCells(ref state, game, config, grid, count, cells);
+
+            // clearing always precedes spawning (respawn on spawn point change)
             if (game.RequestClearUnits == 1 || doSpawn)
             {
                 state.CompleteDependency();
@@ -52,21 +59,36 @@ namespace HordeSimulator.ECS
                 spawned = 0;
             }
 
-            if (doSpawn && spawn.UnitPrefab != Entity.Null && em.Exists(spawn.UnitPrefab))
+            if (canSpawn)
             {
                 EnsurePrefabComponents(em, spawn.UnitPrefab);
-
-                int count = math.max(1, (spawn.UnitCount > 0 ? spawn.UnitCount : config.BaseUnitCount) + upgrades.ExtraUnits);
                 var entities = em.Instantiate(spawn.UnitPrefab, count, Allocator.Temp);
 
-                GetCorridorArea(game.Corridor, spawn, grid, out float2 min, out float2 max);
-                var random = Random.CreateFromIndex((uint)(game.Wave * 7919 + game.Run * 104729 + (int)game.Corridor + 1));
+                var random = Random.CreateFromIndex((uint)(game.Wave * 7919 + game.Run * 104729 +
+                                                           startCell.x * 31 + startCell.y * 1031 + 1));
                 float hp = config.UnitBaseHealth * upgrades.HealthMul;
+                float cellSize = grid.CellSize > 0f ? grid.CellSize : 1f;
+                int width = math.max(1, grid.GridWidth);
 
                 for (int i = 0; i < entities.Length; i++)
                 {
                     var e = entities[i];
-                    float3 pos = new float3(random.NextFloat(min.x, max.x), 0.25f, random.NextFloat(min.y, max.y));
+                    float3 pos;
+                    if (cells.Length > 0)
+                    {
+                        // round robin: every cell holds at most UnitsPerSpawnCell units (unless the area is too small)
+                        int2 c = GridUtils.GridPos(cells[i % cells.Length], width);
+                        pos = grid.GridOrigin + new float3(
+                            (c.x + random.NextFloat(0.1f, 0.9f)) * cellSize, 0f,
+                            (c.y + random.NextFloat(0.1f, 0.9f)) * cellSize);
+                    }
+                    else
+                    {
+                        // no reachable cell at all (degenerate map): old staging rectangle
+                        pos = new float3(random.NextFloat(spawn.SpawnAreaMin.x, spawn.SpawnAreaMax.x), 0f,
+                            random.NextFloat(spawn.SpawnAreaMin.z, spawn.SpawnAreaMax.z));
+                    }
+                    pos.y = 0.25f;
                     em.SetComponentData(e, LocalTransform.FromPositionRotationScale(pos, quaternion.identity, config.UnitScale));
                     em.SetComponentData(e, new UnitComponent
                     {
@@ -81,6 +103,7 @@ namespace HordeSimulator.ECS
                 spawned = entities.Length;
                 entities.Dispose();
             }
+            cells.Dispose();
 
             var gs = em.GetComponentData<GameState>(gameEntity);
             gs.RequestClearUnits = 0;
@@ -97,23 +120,43 @@ namespace HordeSimulator.ECS
             if (!em.HasComponent<UnitState>(prefab)) em.AddComponent<UnitState>(prefab);
         }
 
-        public static void GetCorridorArea(SpawnCorridor corridor, in SpawnSettingsComponent spawn,
-            in GridSettingsComponent grid, out float2 min, out float2 max)
+        /// <summary>
+        /// Cells the horde stands on: BFS from the chosen spawn point (or <see cref="SpawnRules.DefaultPoint"/>)
+        /// over walkable, reachable cells, ceil(count / UnitsPerSpawnCell) of them. Runs after the flow
+        /// field, so Distance is valid. Returns the start cell.
+        /// </summary>
+        private int2 CollectCells(ref SystemState state, in GameState game, in GameConfig config,
+            in GridSettingsComponent grid, int count, NativeList<int> cells)
         {
-            float w = grid.GridWidth * grid.CellSize;
-            float zMin = math.max(1f, spawn.SpawnAreaMin.z);
-            float zMax = math.max(zMin + 4f, spawn.SpawnAreaMax.z);
-            switch (corridor)
+            if (!SystemAPI.HasSingleton<FlowFieldTagComponent>()) return int2.zero;
+            var buffer = SystemAPI.GetBuffer<FlowFieldCellComponent>(SystemAPI.GetSingletonEntity<FlowFieldTagComponent>());
+            int width = grid.GridWidth, height = grid.GridHeight;
+            if (buffer.Length != width * height) return int2.zero;
+            var flow = buffer.AsNativeArray();
+
+            int perCell = math.max(1, config.UnitsPerSpawnCell);
+            int cellCount = (count + perCell - 1) / perCell;
+            if (game.SpawnChosen == 1)
             {
-                case SpawnCorridor.Left:
-                    min = new float2(w * 0.02f, zMin); max = new float2(w * 0.35f, zMax + 6f); break;
-                case SpawnCorridor.Right:
-                    min = new float2(w * 0.65f, zMin); max = new float2(w * 0.98f, zMax + 6f); break;
-                case SpawnCorridor.Spread:
-                    min = new float2(w * 0.03f, zMin); max = new float2(w * 0.97f, zMax); break;
-                default:
-                    min = new float2(spawn.SpawnAreaMin.x, zMin); max = new float2(spawn.SpawnAreaMax.x, zMax); break;
+                int2 chosen = GridUtils.WorldToGrid(new float3(game.SpawnPoint.x, 0f, game.SpawnPoint.y), grid.GridOrigin,
+                    grid.CellSize > 0f ? grid.CellSize : 1f);
+                SpawnRules.CollectSpawnCells(chosen, cellCount, width, height, flow, cells);
+                if (cells.Length > 0) return chosen;
             }
+
+            int2 start = SpawnRules.DefaultPoint(width, height, grid.TargetCell, config, flow);
+            if (start.x < 0)
+            {
+                // nothing satisfies the rule (tiny grid): farthest reachable cell regardless of distance / edge
+                var relaxed = config;
+                relaxed.SpawnMinDistance = 0;
+                relaxed.SpawnRule = SpawnRule.FreePoint;
+                start = SpawnRules.DefaultPoint(width, height, grid.TargetCell, relaxed, flow);
+            }
+            if (start.x < 0) return int2.zero;
+
+            SpawnRules.CollectSpawnCells(start, cellCount, width, height, flow, cells);
+            return start;
         }
     }
 }

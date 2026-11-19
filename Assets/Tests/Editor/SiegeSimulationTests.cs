@@ -128,23 +128,49 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
-        public void Preparation_ShopAndCorridor_Work()
+        public void Preparation_ShopAndSpawnPoint_Work()
         {
             CreateSceneSingletons(500);
             Step(3);
+            Assert.AreEqual(0, Game.SpawnChosen, "no spawn point chosen yet: default point is used");
             int points = Game.RaidPoints;
+            var chosen = new float2(20.5f, 5.5f); // ~75 cells from the citadel center (50,74)
             Send(GameCommandType.BuyCharge, (int)AbilityType.FrenzyRush);
-            Send(GameCommandType.SetCorridor, (int)SpawnCorridor.Left);
+            Send(GameCommandType.SetSpawnPoint, 0, chosen);
             Step(2);
 
             var game = Game;
             Assert.AreEqual(points - AbilityCatalog.Cost(AbilityType.FrenzyRush), game.RaidPoints);
-            Assert.AreEqual(SpawnCorridor.Left, game.Corridor);
+            Assert.AreEqual(1, game.SpawnChosen);
+            Assert.AreEqual(chosen, game.SpawnPoint);
             Assert.AreEqual(500, game.UnitsAlive);
+            Assert.Less(math.distance(MeanUnitPosition(), chosen), 15f, "horde gathers around the chosen point");
+
+            // too close to the citadel: rejected, point unchanged, the log gets a message
+            Em.GetBuffer<FxEvent>(GameEntity).Clear();
+            Send(GameCommandType.SetSpawnPoint, 0, new float2(50.5f, 40.5f));
+            Step(1);
+            Assert.AreEqual(chosen, Game.SpawnPoint, "invalid point leaves the spawn point unchanged");
+            Assert.Less(math.distance(MeanUnitPosition(), chosen), 15f, "horde did not move");
+            var fx = Em.GetBuffer<FxEvent>(GameEntity);
+            bool rejected = false;
+            for (int i = 0; i < fx.Length; i++) rejected |= fx[i].Type == FxType.SpawnRejected;
+            Assert.IsTrue(rejected, "rejection is reported to the log");
 
             Send(GameCommandType.SellCharge, (int)AbilityType.FrenzyRush);
             Step(1);
             Assert.AreEqual(points, Game.RaidPoints);
+        }
+
+        private float2 MeanUnitPosition()
+        {
+            var query = Em.CreateEntityQuery(typeof(UnitComponent), typeof(LocalTransform));
+            var transforms = query.ToComponentDataArray<LocalTransform>(Allocator.Temp);
+            float2 sum = float2.zero;
+            for (int i = 0; i < transforms.Length; i++) sum += transforms[i].Position.xz;
+            float2 mean = transforms.Length > 0 ? sum / transforms.Length : new float2(-1000f);
+            transforms.Dispose();
+            return mean;
         }
 
         [Test]
