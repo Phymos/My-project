@@ -56,7 +56,8 @@ namespace HordeSimulator.ECS
         RestartRun = 8,
         LoadMap = 9,        // MapSelect only: MapData is ready, start a new run on it
         SetSpawnPoint = 10, // Preparation only: Position = chosen spawn point (world xz), see SpawnRules
-        ChangeMap = 11      // back to MapSelect from Preparation / Victory / Defeat
+        ChangeMap = 11,     // back to MapSelect from Preparation / Victory / Defeat
+        ResetSpawnPoint = 12 // Preparation only: drop the chosen point, respawn at SpawnRules.DefaultPoint (e.g. after a rule change)
     }
 
     /// <summary>Where the player may place the horde's spawn point on a city map.</summary>

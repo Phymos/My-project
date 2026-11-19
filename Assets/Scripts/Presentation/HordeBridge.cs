@@ -224,14 +224,19 @@ namespace HordeSimulator.Presentation
             _configQuery.SetSingleton(cfg);
         }
 
-        /// <summary>Spawn rule for the next SetSpawnPoint (and the default point of the next spawn).</summary>
+        /// <summary>
+        /// Spawn rule for SetSpawnPoint and the default point. A change during Preparation also drops the
+        /// chosen point and respawns the horde at the default point, so it never stands where the rule forbids.
+        /// </summary>
         public static void SetSpawnRule(SpawnRule rule)
         {
             if (!EnsureQueries() || _configQuery.IsEmpty) return;
             Sync();
             var cfg = _configQuery.GetSingleton<GameConfig>();
+            if (cfg.SpawnRule == rule) return;
             cfg.SpawnRule = rule;
             _configQuery.SetSingleton(cfg);
+            if (IsReady && Game.Phase == GamePhase.Preparation) Send(GameCommandType.ResetSpawnPoint);
         }
 
         public static Vector3 CellToWorld(float2 cell, float y = 0f) => new Vector3(cell.x, y, cell.y);

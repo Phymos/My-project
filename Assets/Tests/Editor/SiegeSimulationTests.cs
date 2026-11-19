@@ -187,6 +187,35 @@ namespace HordeSimulator.Tests
             Assert.Less(math.distance(MeanUnitPosition(), defaultPoint), 15f);
         }
 
+        [Test]
+        public void Spawn_RuleChange_ResetSpawnPoint_RespawnsWhereRuleAllows()
+        {
+            CreateSceneSingletons(300);
+            Step(3);
+            var interior = new float2(20.5f, 20.5f); // free point: allowed (far from citadel), not on the edge
+            Send(GameCommandType.SetSpawnPoint, 0, interior);
+            Step(2);
+            Assert.AreEqual(1, Game.SpawnChosen);
+
+            // what HordeBridge.SetSpawnRule does in Preparation: write the rule, then ResetSpawnPoint
+            var q = Em.CreateEntityQuery(typeof(GameConfig));
+            var cfg = q.GetSingleton<GameConfig>();
+            cfg.SpawnRule = SpawnRule.Edge;
+            q.SetSingleton(cfg);
+            Send(GameCommandType.ResetSpawnPoint);
+            Step(2);
+
+            var game = Game;
+            Assert.AreEqual(0, game.SpawnChosen, "rule change drops the chosen point");
+            Assert.AreEqual(300, game.UnitsAlive);
+            var grid = Em.CreateEntityQuery(typeof(GridSettingsComponent)).GetSingleton<GridSettingsComponent>();
+            var flow = Em.GetBuffer<FlowFieldCellComponent>(Em.CreateEntityQuery(typeof(FlowFieldTagComponent)).GetSingletonEntity());
+            var cell = new int2((int)math.floor(game.SpawnPoint.x), (int)math.floor(game.SpawnPoint.y));
+            Assert.IsTrue(SpawnRules.IsAllowed(cell, grid.GridWidth, grid.GridHeight, grid.TargetCell, cfg, flow.AsNativeArray()),
+                "the horde stands on a point the edge rule allows");
+            Assert.Less(math.distance(MeanUnitPosition(), game.SpawnPoint), 15f);
+        }
+
         private float2 MeanUnitPosition()
         {
             var query = Em.CreateEntityQuery(typeof(UnitComponent), typeof(LocalTransform));

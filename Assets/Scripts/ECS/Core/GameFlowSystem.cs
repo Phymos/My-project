@@ -120,6 +120,15 @@ namespace HordeSimulator.ECS
                         }
                         break;
 
+                    case GameCommandType.ResetSpawnPoint:
+                        if (game.Phase == GamePhase.Preparation)
+                        {
+                            game.SpawnChosen = 0;
+                            game.RequestClearUnits = 1;
+                            game.RequestSpawn = 1;
+                        }
+                        break;
+
                     case GameCommandType.UseAbility:
                         if (game.Phase == GamePhase.Battle)
                         {

@@ -47,7 +47,7 @@ namespace HordeSimulator.Presentation
         private bool _checked;
         private Texture2D _preview;
 
-        private GUIStyle _label, _small, _title, _button, _big, _warn, _ok, _field;
+        private GUIStyle _label, _small, _title, _button, _big, _warn, _ok, _field, _centerSmall;
         private Texture2D _white;
 
         /// <summary>Called by <see cref="HordeGameRoot"/>: the service (cache + Overpass client) to load maps with.</summary>
@@ -355,7 +355,7 @@ namespace HordeSimulator.Presentation
                 GUI.color = new Color(1f, 1f, 1f, 0.06f);
                 GUI.DrawTexture(pr, _white);
                 GUI.color = old;
-                CenterLabel(pr, _busy ? _progress : "Bir şehir seç ya da koordinat gir", _small);
+                GUI.Label(pr, _busy ? _progress : "Bir şehir seç ya da koordinat gir", _centerSmall);
             }
             py += ps + 8;
             GUI.Label(new Rect(px, py, ps + 100, 20), "Beyaz çerçeve: tüm alan · Sarı: 1. tur alanı · Kırmızı: kale", _small);
@@ -402,13 +402,9 @@ namespace HordeSimulator.Presentation
             _warn = new GUIStyle(_label) { fontSize = 15, wordWrap = true, normal = { textColor = new Color(1f, 0.38f, 0.32f) } };
             _ok = new GUIStyle(_label) { fontSize = 20, fontStyle = FontStyle.Bold, normal = { textColor = new Color(0.45f, 1f, 0.5f) } };
             _field = new GUIStyle(GUI.skin.textField) { fontSize = 16, alignment = TextAnchor.MiddleLeft };
+            _centerSmall = new GUIStyle(_small) { alignment = TextAnchor.MiddleCenter };
         }
 
-        private static void CenterLabel(Rect r, string text, GUIStyle style)
-        {
-            var s = new GUIStyle(style) { alignment = TextAnchor.MiddleCenter };
-            GUI.Label(r, text, s);
-        }
 
         private void OnDestroy()
         {

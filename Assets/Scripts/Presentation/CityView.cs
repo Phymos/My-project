@@ -11,8 +11,10 @@ namespace HordeSimulator.Presentation
     /// are merged into rectangles and every rectangle becomes a box HeightMeters / 2.5 cells tall.
     /// Meshes use 32-bit indices, one material per building kind, at most <see cref="MaxVerticesPerMesh"/>
     /// vertices each. The whole map is drawn in full-map cells under a root shifted by −WindowMin
-    /// (grid == world coordinates), and four translucent dark boxes cover everything outside the
-    /// current wave's window. Rebuilt when the city changes, re-placed when MapState.Version changes.
+    /// (grid == world coordinates). Runs are also cut at the window border, so every box is either inside
+    /// the current wave's window or outside it; outside boxes use a darkened material (the ground outside
+    /// is darkened flat by <see cref="GroundOverlayView"/>). No tall geometry: nothing darkens the window.
+    /// Rebuilt when the city changes or MapState.Version changes (once per wave).
     /// The castle plaza (footprint + margin) stays empty, matching the simulation's terrain.
     /// </summary>
     public class CityView : MonoBehaviour
@@ -21,19 +23,21 @@ namespace HordeSimulator.Presentation
         private const int VerticesPerBox = 20; // top + 4 sides, flat normals, no bottom
         private const float MinHeightCells = 0.6f;
 
+        /// <summary>Outside-window buildings: kind color times this.</summary>
+        public const float OutsideBrightness = 0.38f;
+
         private GameObject _root;
-        private readonly GameObject[] _shade = new GameObject[4];
         private readonly List<Mesh> _meshes = new List<Mesh>();
         private CityMap _builtCity;
         private Vector2Int _builtSite;
         private int _seenVersion = int.MinValue;
-        private float _maxHeight = 2f;
         private GameObject _sceneGround;
         private bool _sceneGroundLooked;
 
         private struct Box
         {
             public int Building;
+            public bool Inside;        // inside the current window
             public int X0, X1, Z0, Z1; // full-map cells, max exclusive
         }
 
@@ -52,44 +56,14 @@ namespace HordeSimulator.Presentation
                 return;
             }
 
-            if (_builtCity != city || _builtSite != HordeBridge.CurrentSite || _root == null)
+            if (_builtCity != city || _builtSite != HordeBridge.CurrentSite || _root == null || map.Version != _seenVersion)
             {
-                Build(city, HordeBridge.CurrentSite);
-                _seenVersion = int.MinValue;
+                var window = new RectInt(map.WindowMin.x, map.WindowMin.y, map.WindowSize, map.WindowSize);
+                Build(city, HordeBridge.CurrentSite, window);
+                _seenVersion = map.Version;
+                _root.transform.position = new Vector3(-map.WindowMin.x, 0f, -map.WindowMin.y);
             }
             _root.SetActive(true);
-
-            if (map.Version != _seenVersion)
-            {
-                _seenVersion = map.Version;
-                Place(city, map);
-            }
-        }
-
-        // ------------------------------------------------------------------ placement
-
-        private void Place(CityMap city, in MapState map)
-        {
-            _root.transform.position = new Vector3(-map.WindowMin.x, 0f, -map.WindowMin.y);
-
-            int s = city.Size;
-            int wx0 = Mathf.Clamp(map.WindowMin.x, 0, s), wz0 = Mathf.Clamp(map.WindowMin.y, 0, s);
-            int wx1 = Mathf.Clamp(map.WindowMin.x + map.WindowSize, 0, s), wz1 = Mathf.Clamp(map.WindowMin.y + map.WindowSize, 0, s);
-            float h = _maxHeight + 1f;
-            SetShade(0, 0, 0, wx0, s, h);        // west
-            SetShade(1, wx1, 0, s, s, h);        // east
-            SetShade(2, wx0, 0, wx1, wz0, h);    // south
-            SetShade(3, wx0, wz1, wx1, s, h);    // north
-        }
-
-        private void SetShade(int i, int x0, int z0, int x1, int z1, float height)
-        {
-            var go = _shade[i];
-            bool any = x1 > x0 && z1 > z0;
-            go.SetActive(any);
-            if (!any) return;
-            go.transform.localPosition = new Vector3((x0 + x1) * 0.5f, height * 0.5f, (z0 + z1) * 0.5f);
-            go.transform.localScale = new Vector3(x1 - x0, height, z1 - z0);
         }
 
         /// <summary>Hides the prototype scene's ground plane while a city (with its own terrain) is shown.</summary>
@@ -105,42 +79,38 @@ namespace HordeSimulator.Presentation
 
         // ------------------------------------------------------------------ build
 
-        private void Build(CityMap city, Vector2Int site)
+        private void Build(CityMap city, Vector2Int site, RectInt window)
         {
             Clear();
             _builtCity = city;
             _builtSite = site;
 
             _root = new GameObject("City");
-            var boxes = MergeBoxes(city, GroundOverlayView.PlazaRect(site));
+            var boxes = MergeBoxes(city, GroundOverlayView.PlazaRect(site), window);
 
             float metersPerCell = city.MetersPerCell > 0f ? city.MetersPerCell : CityMapService.MetersPerCell;
             int kinds = System.Enum.GetValues(typeof(BuildingKind)).Length;
-            var byKind = new List<Box>[kinds];
-            for (int k = 0; k < kinds; k++) byKind[k] = new List<Box>();
-            _maxHeight = 2f;
+            // groups[kind * 2 + (inside ? 0 : 1)]
+            var groups = new List<Box>[kinds * 2];
+            for (int g = 0; g < groups.Length; g++) groups[g] = new List<Box>();
             foreach (var b in boxes)
             {
                 var info = b.Building >= 0 && b.Building < city.Buildings.Count ? city.Buildings[b.Building] : null;
-                int kind = info != null ? (int)info.Kind : (int)BuildingKind.Other;
-                byKind[Mathf.Clamp(kind, 0, kinds - 1)].Add(b);
-                _maxHeight = Mathf.Max(_maxHeight, HeightCells(info, metersPerCell));
+                int kind = Mathf.Clamp(info != null ? (int)info.Kind : (int)BuildingKind.Other, 0, kinds - 1);
+                groups[kind * 2 + (b.Inside ? 0 : 1)].Add(b);
             }
 
-            for (int k = 0; k < kinds; k++)
-                if (byKind[k].Count > 0)
-                    BuildKind(city, (BuildingKind)k, byKind[k], metersPerCell);
-
-            var shadeMat = MaterialFactory.Transparent(new Color(0.02f, 0.03f, 0.06f, 0.6f));
-            for (int i = 0; i < 4; i++)
-                _shade[i] = MaterialFactory.Primitive(PrimitiveType.Cube, "OutsideWindow" + i, _root.transform, shadeMat);
+            for (int g = 0; g < groups.Length; g++)
+                if (groups[g].Count > 0)
+                    BuildGroup(city, (BuildingKind)(g / 2), g % 2 == 0, groups[g], metersPerCell);
         }
 
         /// <summary>
-        /// Row runs of the same building merged across consecutive rows into rectangles
-        /// (plaza cells are skipped). Dense cities have ~40k building cells, far fewer rectangles.
+        /// Row runs of the same building (and the same side of the window border) merged across
+        /// consecutive rows into rectangles; plaza cells are skipped. Dense cities have ~40k building
+        /// cells, far fewer rectangles.
         /// </summary>
-        private static List<Box> MergeBoxes(CityMap city, RectInt plaza)
+        private static List<Box> MergeBoxes(CityMap city, RectInt plaza, RectInt window)
         {
             int s = city.Size;
             var boxes = new List<Box>();
@@ -154,17 +124,20 @@ namespace HordeSimulator.Presentation
                 {
                     int b = BuildingAt(city, x, z, plaza, out bool isBuilding);
                     if (!isBuilding) { x++; continue; }
+                    bool inside = window.Contains(new Vector2Int(x, z));
                     int x0 = x;
                     x++;
                     while (x < s)
                     {
                         int nb = BuildingAt(city, x, z, plaza, out bool nIs);
-                        if (!nIs || nb != b) break;
+                        if (!nIs || nb != b || window.Contains(new Vector2Int(x, z)) != inside) break;
                         x++;
                     }
+                    // the key has no inside bit: a run can only change side across the window's z border,
+                    // where the Box.Inside comparison below starts a new box
 
                     long key = ((long)(b + 1) << 32) | ((long)x0 << 16) | (long)x;
-                    if (prev.TryGetValue(key, out int r) && boxes[r].Z1 == z)
+                    if (prev.TryGetValue(key, out int r) && boxes[r].Z1 == z && boxes[r].Inside == inside)
                     {
                         var box = boxes[r];
                         box.Z1 = z + 1;
@@ -173,7 +146,7 @@ namespace HordeSimulator.Presentation
                     }
                     else
                     {
-                        boxes.Add(new Box { Building = b, X0 = x0, X1 = x, Z0 = z, Z1 = z + 1 });
+                        boxes.Add(new Box { Building = b, Inside = inside, X0 = x0, X1 = x, Z0 = z, Z1 = z + 1 });
                         cur[key] = boxes.Count - 1;
                     }
                 }
@@ -198,9 +171,11 @@ namespace HordeSimulator.Presentation
             return Mathf.Max(MinHeightCells, meters / metersPerCell);
         }
 
-        private void BuildKind(CityMap city, BuildingKind kind, List<Box> boxes, float metersPerCell)
+        private void BuildGroup(CityMap city, BuildingKind kind, bool inside, List<Box> boxes, float metersPerCell)
         {
-            var material = MaterialFactory.Lit(KindColor(kind), 0.1f);
+            var color = KindColor(kind);
+            if (!inside) color = new Color(color.r * OutsideBrightness, color.g * OutsideBrightness, color.b * OutsideBrightness);
+            var material = MaterialFactory.Lit(color, 0.1f);
             int maxBoxes = MaxVerticesPerMesh / VerticesPerBox;
             int chunk = 0;
             for (int start = 0; start < boxes.Count; start += maxBoxes)
@@ -216,7 +191,7 @@ namespace HordeSimulator.Presentation
                     AddBox(verts, normals, indices, b.X0, b.Z0, b.X1, b.Z1, HeightCells(info, metersPerCell));
                 }
 
-                var mesh = new Mesh { name = $"City_{kind}_{chunk}", indexFormat = IndexFormat.UInt32 };
+                var mesh = new Mesh { name = $"City_{kind}_{(inside ? "in" : "out")}_{chunk}", indexFormat = IndexFormat.UInt32 };
                 mesh.SetVertices(verts);
                 mesh.SetNormals(normals);
                 mesh.SetIndices(indices, MeshTopology.Triangles, 0);
@@ -283,7 +258,6 @@ namespace HordeSimulator.Presentation
             _meshes.Clear();
             if (_root != null) Destroy(_root);
             _root = null;
-            for (int i = 0; i < 4; i++) _shade[i] = null;
             _builtCity = null;
         }
 

@@ -43,7 +43,7 @@ namespace HordeSimulator.Presentation
         {
             AutoFrame();
             float dt = Time.unscaledDeltaTime;
-            var kb = Keyboard.current;
+            var kb = HotkeysBlocked() ? null : Keyboard.current;
             var mouse = Mouse.current;
 
             Vector2 move = Vector2.zero;
@@ -79,6 +79,16 @@ namespace HordeSimulator.Presentation
             focus.x = Mathf.Clamp(focus.x, boundsMin.x, boundsMax.x);
             focus.z = Mathf.Clamp(focus.z, boundsMin.y, boundsMax.y);
             Apply();
+        }
+
+        /// <summary>
+        /// Keyboard hotkeys (camera WASD/Q/E/F, heatmap H) are off while an IMGUI text field has focus
+        /// and on the map selection screen, where the player types city names and coordinates.
+        /// </summary>
+        public static bool HotkeysBlocked()
+        {
+            if (GUIUtility.keyboardControl != 0) return true;
+            return HordeBridge.IsReady && HordeBridge.Game.Phase == GamePhase.MapSelect;
         }
 
         /// <summary>Re-frames the castle at the start of each wave and whenever the map / window changes.</summary>

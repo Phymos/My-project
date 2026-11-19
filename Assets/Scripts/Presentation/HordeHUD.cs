@@ -122,6 +122,9 @@ namespace HordeSimulator.Presentation
             HordeBridge.Sync();
             var game = HordeBridge.Game;
 
+            // text fields only exist on the selection screen: drop a stale focus so hotkeys work in play
+            if (game.Phase != GamePhase.MapSelect && GUIUtility.keyboardControl != 0) GUIUtility.keyboardControl = 0;
+
             DrawTopBar(game, w);
             DrawSegmentBars(game);
 
@@ -151,6 +154,7 @@ namespace HordeSimulator.Presentation
             GUI.DrawTexture(new Rect(w - 232, h - 26, 220, 20), _white);
             GUI.color = old;
             GUI.Label(r, MapSelectPanel.Attribution, _attribution);
+            _panels.Add(new Rect(w - 232, h - 26, 220, 20)); // clicking the credit never sets a spawn point
         }
 
         /// <summary>"Harita değiştir": back to the selection screen (Preparation / Victory / Defeat).</summary>

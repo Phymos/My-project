@@ -10,7 +10,8 @@ namespace HordeSimulator.Presentation
     /// <summary>
     /// Ground layers:
     ///  * terrain: the whole city (CityMap cells, castle plaza cleared) painted by cell type, shifted by
-    ///    −WindowMin like the city buildings; hidden on the empty battlefield;
+    ///    −WindowMin like the city buildings, cells outside the wave's window darkened (flat, so nothing
+    ///    darkens the window itself); repainted when MapState.Version changes; hidden on the empty battlefield;
     ///  * overlay (grid sized, rebuilt when the grid resizes): corpse piles (always), pressure heatmap
     ///    (toggle with H) and, in Preparation, the spawn mask (allowed = green, forbidden walkable = red)
     ///    plus the outline of the horde area under the cursor (<see cref="SpawnRules.CollectSpawnCells"/>);
@@ -49,13 +50,15 @@ namespace HordeSimulator.Presentation
         private GameObject _terrainQuad;
         private CityMap _terrainCity;
         private Vector2Int _terrainSite;
+        private int _terrainVersion = int.MinValue;
 
         // spawn beacon
         private Transform _beacon;
 
         private void LateUpdate()
         {
-            if (Keyboard.current != null && Keyboard.current.hKey.wasPressedThisFrame)
+            if (Keyboard.current != null && Keyboard.current.hKey.wasPressedThisFrame &&
+                !StrategyCameraController.HotkeysBlocked())
             {
                 showHeatmap = !showHeatmap;
                 _timer = 0f;
@@ -262,27 +265,35 @@ namespace HordeSimulator.Presentation
                 return;
             }
 
-            if (_terrainCity != city || _terrainSite != HordeBridge.CurrentSite || _terrainTexture == null)
-                BuildTerrain(city, HordeBridge.CurrentSite);
+            if (_terrainCity != city || _terrainSite != HordeBridge.CurrentSite || _terrainTexture == null ||
+                map.Version != _terrainVersion)
+            {
+                var window = new RectInt(map.WindowMin.x, map.WindowMin.y, map.WindowSize, map.WindowSize);
+                BuildTerrain(city, HordeBridge.CurrentSite, window);
+                _terrainVersion = map.Version;
+            }
 
             _terrainQuad.SetActive(true);
             float s = city.Size;
             _terrainQuad.transform.position = new Vector3(s * 0.5f - map.WindowMin.x, 0.01f, s * 0.5f - map.WindowMin.y);
         }
 
-        private void BuildTerrain(CityMap city, Vector2Int site)
+        private void BuildTerrain(CityMap city, Vector2Int site, RectInt window)
         {
             _terrainCity = city;
             _terrainSite = site;
             int size = city.Size;
 
-            if (_terrainTexture != null) Destroy(_terrainTexture);
-            _terrainTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            if (_terrainTexture == null || _terrainTexture.width != size || _terrainTexture.height != size)
             {
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp,
-                name = "CityTerrain"
-            };
+                if (_terrainTexture != null) Destroy(_terrainTexture);
+                _terrainTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                {
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp,
+                    name = "CityTerrain"
+                };
+            }
 
             var plaza = PlazaRect(site);
             var pixels = new Color32[size * size];
@@ -291,11 +302,13 @@ namespace HordeSimulator.Presentation
             {
                 int i = z * size + x;
                 var t = (CellType)city.Cells[i];
-                if (plaza.Contains(new Vector2Int(x, z))) t = CellType.Ground;
-                pixels[i] = ColorOf(t);
+                var cell = new Vector2Int(x, z);
+                if (plaza.Contains(cell)) t = CellType.Ground;
+                var c = ColorOf(t);
+                pixels[i] = window.Contains(cell) ? c : Darken(c, CityView.OutsideBrightness);
             }
             _terrainTexture.SetPixels32(pixels);
-            _terrainTexture.Apply(false, true);
+            _terrainTexture.Apply(false);
 
             if (_terrainQuad == null)
             {
@@ -321,6 +334,9 @@ namespace HordeSimulator.Presentation
             int m = MapSuitability.PlazaMargin;
             return new RectInt(site.x + rel.xMin - m, site.y + rel.yMin - m, rel.width + 2 * m, rel.height + 2 * m);
         }
+
+        public static Color32 Darken(Color32 c, float k) =>
+            new Color32((byte)(c.r * k), (byte)(c.g * k), (byte)(c.b * k), c.a);
 
         public static Color32 ColorOf(CellType t) => t switch
         {
