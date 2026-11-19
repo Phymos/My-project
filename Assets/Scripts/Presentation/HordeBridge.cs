@@ -1,4 +1,5 @@
 using HordeSimulator.ECS;
+using HordeSimulator.Map;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -19,6 +20,8 @@ namespace HordeSimulator.Presentation
         private static EntityQuery _configQuery;
         private static EntityQuery _upgradesQuery;
         private static EntityQuery _gridQuery;
+        private static EntityQuery _mapDataQuery;
+        private static EntityQuery _mapStateQuery;
         private static World _queryWorld;
 
         public static World World => World.DefaultGameObjectInjectionWorld;
@@ -53,6 +56,8 @@ namespace HordeSimulator.Presentation
             _configQuery = em.CreateEntityQuery(typeof(GameConfig));
             _upgradesQuery = em.CreateEntityQuery(typeof(HordeUpgrades));
             _gridQuery = em.CreateEntityQuery(typeof(GridSettingsComponent));
+            _mapDataQuery = em.CreateEntityQuery(typeof(MapData));
+            _mapStateQuery = em.CreateEntityQuery(typeof(MapState));
             _queryWorld = world;
             return true;
         }
@@ -68,6 +73,8 @@ namespace HordeSimulator.Presentation
         public static GameConfig Config => _configQuery.IsEmpty ? GameConfig.Default : _configQuery.GetSingleton<GameConfig>();
         public static BattlefieldData Battlefield => _battlefieldQuery.GetSingleton<BattlefieldData>();
         public static GridSettingsComponent Grid => _gridQuery.GetSingleton<GridSettingsComponent>();
+        /// <summary>Current city window (WindowMin/WindowSize/CastleOffset/Version). Default before boot.</summary>
+        public static MapState MapState => _mapStateQuery.IsEmpty ? default : _mapStateQuery.GetSingleton<MapState>();
 
         public static DynamicBuffer<WallSegment> Segments => EntityManager.GetBuffer<WallSegment>(CastleEntity, true);
         public static DynamicBuffer<TowerElement> Towers => EntityManager.GetBuffer<TowerElement>(CastleEntity, true);
@@ -101,6 +108,52 @@ namespace HordeSimulator.Presentation
             Sync();
             var buffer = EntityManager.GetBuffer<GameCommand>(GameEntity);
             buffer.Add(new GameCommand { Type = type, Arg = arg, Position = new float2(position.x, position.z) });
+        }
+
+        /// <summary>
+        /// MapSelect only: hands the full city to the simulation (copied into a Persistent array)
+        /// and starts a new run on it. <paramref name="site"/> is the citadel center in full-map cells.
+        /// </summary>
+        public static void LoadCity(CityMap map, Vector2Int site)
+        {
+            if (map == null || map.Cells == null || map.Cells.Length != map.Size * map.Size) return;
+            if (!IsReady) return;
+            Sync();
+            if (Game.Phase != GamePhase.MapSelect) return;
+            ReplaceMapData(new MapData
+            {
+                Cells = new NativeArray<byte>(map.Cells, Allocator.Persistent),
+                Size = map.Size,
+                SiteCenter = new int2(site.x, site.y),
+                HasCity = 1
+            });
+            Send(GameCommandType.LoadMap);
+        }
+
+        /// <summary>MapSelect only: plays on the old empty battlefield.</summary>
+        public static void LoadEmptyMap()
+        {
+            if (!IsReady) return;
+            Sync();
+            if (Game.Phase != GamePhase.MapSelect) return;
+            ReplaceMapData(new MapData());
+            Send(GameCommandType.LoadMap);
+        }
+
+        /// <summary>Back to the map selection (from Preparation / Victory / Defeat).</summary>
+        public static void ChangeMap() => Send(GameCommandType.ChangeMap);
+
+        private static void ReplaceMapData(MapData data)
+        {
+            var em = EntityManager;
+            if (_mapDataQuery.IsEmpty)
+            {
+                var e = em.CreateEntity(typeof(MapData));
+                em.SetName(e, "MapData");
+            }
+            var old = _mapDataQuery.GetSingleton<MapData>();
+            if (old.Cells.IsCreated) old.Cells.Dispose();
+            _mapDataQuery.SetSingleton(data);
         }
 
         public static void SetUpgrades(HordeUpgrades upgrades)

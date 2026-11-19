@@ -124,6 +124,7 @@ namespace HordeSimulator.Presentation
 
             switch (game.Phase)
             {
+                case GamePhase.MapSelect: DrawMapSelectPlaceholder(w, h); break;
                 case GamePhase.Preparation: DrawPreparation(game, w, h); break;
                 case GamePhase.Battle: DrawBattle(game, w, h); break;
                 case GamePhase.Victory:
@@ -140,6 +141,7 @@ namespace HordeSimulator.Presentation
             Panel(r);
             string phase = game.Phase switch
             {
+                GamePhase.MapSelect => "HARİTA SEÇİMİ",
                 GamePhase.Preparation => "HAZIRLIK",
                 GamePhase.Battle => "KUŞATMA",
                 GamePhase.Victory => "ZAFER",
@@ -288,6 +290,13 @@ namespace HordeSimulator.Presentation
                 CenterLabel(new Rect(0, y - 34, w, 26), $"{AbilityName(_targeting)}: hedef için zemine tıkla · Esc iptal", _label);
             if (_paused)
                 CenterLabel(new Rect(0, h * 0.42f, w, 50), "DURAKLATILDI", _big);
+        }
+
+        /// <summary>Until the map selection panel exists: keeps the game playable on the empty field.</summary>
+        private void DrawMapSelectPlaceholder(float w, float h)
+        {
+            var r = new Rect(w * 0.5f - 200, h * 0.5f - 40, 400, 80);
+            if (GUI.Button(r, "Boş arazide oyna", _big)) HordeBridge.LoadEmptyMap();
         }
 
         private void DrawResult(in GameState game, float w, float h)

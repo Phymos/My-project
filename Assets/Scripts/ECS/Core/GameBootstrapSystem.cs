@@ -58,6 +58,18 @@ namespace HordeSimulator.ECS
                 AbilityCatalog.FillDefaultCharges(charges);
             }
 
+            if (!SystemAPI.HasSingleton<MapState>())
+            {
+                var e = em.CreateEntity(typeof(MapState));
+                em.SetName(e, "MapState");
+                em.SetComponentData(e, new MapState
+                {
+                    WindowSize = grid.GridWidth,
+                    WindowMin = int2.zero,
+                    CastleOffset = int2.zero
+                });
+            }
+
             if (!SystemAPI.HasSingleton<CastleState>())
             {
                 var e = em.CreateEntity(typeof(CastleTag), typeof(CastleState), typeof(CastleMemory));

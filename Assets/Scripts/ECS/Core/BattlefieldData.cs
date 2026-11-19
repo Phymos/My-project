@@ -5,7 +5,8 @@ namespace HordeSimulator.ECS
 {
     /// <summary>
     /// Per-cell runtime grids shared by many systems. Arrays are Persistent and owned by
-    /// <see cref="GameBootstrapSystem"/>.
+    /// <see cref="GameBootstrapSystem"/>; <see cref="MapBuildSystem"/> reallocates them when the
+    /// city window changes size.
     ///
     /// Threading rule: the parallel unit jobs write with atomics (see <see cref="AtomicGrid"/>).
     /// Every system that touches these arrays must access this singleton with
@@ -29,6 +30,11 @@ namespace HordeSimulator.ECS
         public NativeArray<int> CellSegment;
         /// <summary>[0] deaths this frame, [1] corpses changed flag.</summary>
         public NativeArray<int> Counters;
+        /// <summary>
+        /// City cell type per window cell (<see cref="HordeSimulator.Map.CellType"/>), plaza already
+        /// cleared. All Ground (0) on the empty battlefield. Written by CastleBuildSystem.
+        /// </summary>
+        public NativeArray<byte> Terrain;
 
         public bool IsCreated => Density.IsCreated;
 
@@ -43,6 +49,7 @@ namespace HordeSimulator.ECS
             Corpses = new NativeArray<int>(n, Allocator.Persistent);
             CellSegment = new NativeArray<int>(n, Allocator.Persistent);
             Counters = new NativeArray<int>(4, Allocator.Persistent);
+            Terrain = new NativeArray<byte>(n, Allocator.Persistent);
             for (int i = 0; i < n; i++) CellSegment[i] = -1;
         }
 
@@ -54,6 +61,7 @@ namespace HordeSimulator.ECS
             if (Corpses.IsCreated) Corpses.Dispose();
             if (CellSegment.IsCreated) CellSegment.Dispose();
             if (Counters.IsCreated) Counters.Dispose();
+            if (Terrain.IsCreated) Terrain.Dispose();
         }
     }
 }

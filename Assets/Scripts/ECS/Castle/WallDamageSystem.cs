@@ -164,7 +164,7 @@ namespace HordeSimulator.ECS
             var ffEntity = SystemAPI.GetSingletonEntity<FlowFieldTagComponent>();
             var flow = SystemAPI.GetBuffer<FlowFieldCellComponent>(ffEntity);
             if (flow.Length == data.CellSegment.Length)
-                CastleLayout.WriteFlowCosts(segments, data.CellSegment, flow, config);
+                CastleLayout.WriteFlowCosts(segments, data.CellSegment, data.Terrain, flow, config);
 
             if (!state.EntityManager.HasComponent<FlowFieldDirtyTag>(ffEntity))
                 state.EntityManager.AddComponent<FlowFieldDirtyTag>(ffEntity);

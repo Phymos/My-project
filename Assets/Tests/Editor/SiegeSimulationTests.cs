@@ -30,6 +30,7 @@ namespace HordeSimulator.Tests
                 typeof(GameBootstrapSystem),
                 typeof(HordeSimulationGroup),
                 typeof(GameFlowSystem),
+                typeof(MapBuildSystem),
                 typeof(CastleBuildSystem),
                 typeof(FlowFieldSystem),
                 typeof(UnitSpawnSystem),
@@ -76,6 +77,10 @@ namespace HordeSimulator.Tests
                 SpawnAreaMax = new float3(80f, 0f, 18f),
                 UnitPrefab = prefab
             });
+
+            // boot ends in MapSelect; load the empty battlefield (no MapData) like the old game
+            Step(1);
+            Send(GameCommandType.LoadMap);
         }
 
         private void Step(int frames = 1)

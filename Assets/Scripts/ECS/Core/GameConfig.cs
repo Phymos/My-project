@@ -55,6 +55,15 @@ namespace HordeSimulator.ECS
         public byte EnableCorpseRamps;       // design doc 7: optional, off by default
         public int CorpseRampThreshold;
 
+        // ---------- City map ----------
+        public int MapWindowStart;           // playable window (cells) in wave 1
+        public int MapWindowGrowth;          // + cells per wave
+        public int MapWindowMax;             // never larger than this (full map is 320)
+        public SpawnRule SpawnRule;
+        public int SpawnMinDistance;         // cells from the citadel center
+        public int SpawnEdgeDepth;           // Edge rule: cells from the window border
+        public int UnitsPerSpawnCell;
+
         public static GameConfig Default => new GameConfig
         {
             UnitBaseHealth = 10f,
@@ -94,7 +103,15 @@ namespace HordeSimulator.ECS
             MaxChargesPerAbility = 3,
 
             EnableCorpseRamps = 0,
-            CorpseRampThreshold = 120
+            CorpseRampThreshold = 120,
+
+            MapWindowStart = 160,
+            MapWindowGrowth = 40,
+            MapWindowMax = 320,
+            SpawnRule = SpawnRule.FreePoint,
+            SpawnMinDistance = 60,
+            SpawnEdgeDepth = 3,
+            UnitsPerSpawnCell = 8
         };
     }
 

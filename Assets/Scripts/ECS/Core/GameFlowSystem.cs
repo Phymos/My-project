@@ -5,7 +5,9 @@ using Unity.Mathematics;
 namespace HordeSimulator.ECS
 {
     /// <summary>
-    /// The game loop state machine: Boot → Preparation → Battle → Victory/Defeat → Preparation.
+    /// The game loop state machine:
+    /// Boot → MapSelect → (LoadMap) Preparation → Battle → Victory/Defeat → Preparation.
+    /// A defeat / new run stays on the same map; ChangeMap goes back to MapSelect.
     /// Consumes <see cref="GameCommand"/>s from the UI and turns ability usages into
     /// <see cref="AbilityRequest"/>s (charge bookkeeping lives here, effects in SwarmAbilitySystem).
     /// </summary>
@@ -43,8 +45,8 @@ namespace HordeSimulator.ECS
                              SystemAPI.HasSingleton<FlowFieldTagComponent>() &&
                              SystemAPI.HasSingleton<BattlefieldData>();
                 if (!ready) return;
-                game.Run = 1;
-                BeginPreparation(ref game, charges, config, upgrades, newRun: true);
+                game.Run = 0;
+                game.Phase = GamePhase.MapSelect; // waits for LoadMap (city or empty field)
             }
 
             // ---------------- Commands ----------------
@@ -138,9 +140,31 @@ namespace HordeSimulator.ECS
                         break;
 
                     case GameCommandType.RestartRun:
+                        if (game.Phase == GamePhase.MapSelect) break; // no map yet
                         game.Run++;
                         game.Wave = 1;
                         BeginPreparation(ref game, charges, config, upgrades, newRun: true);
+                        break;
+
+                    case GameCommandType.LoadMap:
+                        // MapData is already in place (HordeBridge); MapBuildSystem picks it up
+                        if (game.Phase == GamePhase.MapSelect)
+                        {
+                            game.Run++;
+                            game.Wave = 1;
+                            BeginPreparation(ref game, charges, config, upgrades, newRun: true);
+                        }
+                        break;
+
+                    case GameCommandType.ChangeMap:
+                        if (game.Phase == GamePhase.Preparation || game.Phase == GamePhase.Victory ||
+                            game.Phase == GamePhase.Defeat)
+                        {
+                            game.Phase = GamePhase.MapSelect;
+                            game.RequestSpawn = 0;
+                            game.RequestClearUnits = 1;
+                            game.DecoyTimeLeft = 0f;
+                        }
                         break;
                 }
             }

@@ -1,3 +1,5 @@
+using HordeSimulator.Map;
+using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
@@ -6,9 +8,13 @@ namespace HordeSimulator.ECS
     /// <summary>
     /// (Re)builds the castle when GameState.RequestCastleBuild is set (start of every wave).
     /// Writes segments, towers and commander charges, stamps the grid and dirties the flow field.
+    /// On a city map the layout is moved by <see cref="MapState.CastleOffset"/>, the window's cell types
+    /// are copied from <see cref="MapData"/> into <see cref="BattlefieldData.Terrain"/> and the castle
+    /// plaza (footprint + <see cref="MapSuitability.PlazaMargin"/>) is cleared to Ground.
     /// </summary>
     [UpdateInGroup(typeof(HordeSimulationGroup))]
     [UpdateAfter(typeof(GameFlowSystem))]
+    [UpdateAfter(typeof(MapBuildSystem))]
     public partial struct CastleBuildSystem : ISystem
     {
         public void OnCreate(ref SystemState state)
@@ -50,6 +56,8 @@ namespace HordeSimulator.ECS
                 Breaches = memory.ValueRO.BreachesBySide
             };
             CastleLayout.Build(ctx, segments, towers, out int citadel);
+            var mapState = SystemAPI.HasSingleton<MapState>() ? SystemAPI.GetSingleton<MapState>() : default;
+            CastleLayout.Translate(segments, towers, mapState.CastleOffset);
             CastleLayout.FillDefenseCharges(ctx.Wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity));
 
             SystemAPI.GetBuffer<DamageZone>(castleEntity).Clear();
@@ -62,8 +70,10 @@ namespace HordeSimulator.ECS
 
             var ffEntity = SystemAPI.GetSingletonEntity<FlowFieldTagComponent>();
             var flow = SystemAPI.GetBuffer<FlowFieldCellComponent>(ffEntity);
+            MapData map = SystemAPI.TryGetSingleton(out MapData found) ? found : default;
+            FillTerrain(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState);
             FlowFieldSystem.EnsureSized(flow, grid.GridWidth * grid.GridHeight);
-            CastleLayout.StampGrid(segments, data.CellSegment, flow, grid.GridWidth, grid.GridHeight, config);
+            CastleLayout.StampGrid(segments, data.CellSegment, data.Terrain, flow, grid.GridWidth, grid.GridHeight, config);
 
             castle.ValueRW.CitadelSegment = citadel;
             castle.ValueRW.LayoutVersion++;
@@ -80,6 +90,37 @@ namespace HordeSimulator.ECS
             // structural change last: it invalidates the RefRW / buffer handles above
             if (!state.EntityManager.HasComponent<FlowFieldDirtyTag>(ffEntity))
                 state.EntityManager.AddComponent<FlowFieldDirtyTag>(ffEntity);
+        }
+
+        /// <summary>Window cell types from the full map, castle plaza cleared to Ground. All Ground without a city.</summary>
+        private static void FillTerrain(NativeArray<byte> terrain, int width, int height, in MapData map, in MapState mapState)
+        {
+            if (!terrain.IsCreated || terrain.Length != width * height) return;
+
+            if (!MapBuildSystem.HasCity(map) || mapState.HasCity == 0)
+            {
+                for (int i = 0; i < terrain.Length; i++) terrain[i] = (byte)CellType.Ground;
+                return;
+            }
+
+            int2 min = mapState.WindowMin;
+            for (int z = 0; z < height; z++)
+            for (int x = 0; x < width; x++)
+            {
+                int mx = x + min.x, mz = z + min.y;
+                bool inside = mx >= 0 && mz >= 0 && mx < map.Size && mz < map.Size;
+                terrain[z * width + x] = inside ? map.Cells[mz * map.Size + mx] : (byte)CellType.Water;
+            }
+
+            // castle plaza: footprint + margin around the (moved) citadel center
+            var rel = CastleLayout.FootprintRelative;
+            int2 center = CastleLayout.CitadelCenter + mapState.CastleOffset;
+            int m = MapSuitability.PlazaMargin;
+            int x0 = math.max(0, center.x + rel.xMin - m), x1 = math.min(width, center.x + rel.xMax + m);
+            int z0 = math.max(0, center.y + rel.yMin - m), z1 = math.min(height, center.y + rel.yMax + m);
+            for (int z = z0; z < z1; z++)
+            for (int x = x0; x < x1; x++)
+                terrain[z * width + x] = (byte)CellType.Ground;
         }
     }
 }

@@ -7,7 +7,8 @@ namespace HordeSimulator.ECS
         Preparation = 1, // time frozen for the horde, player buys charges and picks corridor
         Battle = 2,      // horde flows, castle AI reacts
         Victory = 3,     // citadel destroyed
-        Defeat = 4       // horde wiped out or time limit reached
+        Defeat = 4,      // horde wiped out or time limit reached
+        MapSelect = 5    // waiting for the player to pick a city (or the empty field)
     }
 
     /// <summary>Swarm (player) abilities. Charge based, no cooldowns.</summary>
@@ -61,7 +62,17 @@ namespace HordeSimulator.ECS
         UseAbility = 5,     // Arg = AbilityType, Position = target
         Continue = 6,       // after Victory/Defeat
         Surrender = 7,
-        RestartRun = 8
+        RestartRun = 8,
+        LoadMap = 9,        // MapSelect only: MapData is ready, start a new run on it
+        SetSpawnPoint = 10, // Position = chosen spawn point (handled from Task 7 on)
+        ChangeMap = 11      // back to MapSelect from Preparation / Victory / Defeat
+    }
+
+    /// <summary>Where the player may place the horde's spawn point on a city map.</summary>
+    public enum SpawnRule : byte
+    {
+        FreePoint = 0,
+        Edge = 1
     }
 
     /// <summary>Short-lived visual events for the presentation layer.</summary>

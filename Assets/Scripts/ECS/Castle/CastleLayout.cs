@@ -1,6 +1,7 @@
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
+using HordeSimulator.Map;
 
 namespace HordeSimulator.ECS
 {
@@ -12,7 +13,8 @@ namespace HordeSimulator.ECS
     ///   wave 3: + back corner towers
     ///   wave 4+: + inner palisade around the citadel
     /// plus health growth per wave and extra health on sides that were breached before.
-    /// Layout is for a 100x100 grid; it is offset/clamped for other sizes.
+    /// Layout is authored for a 100x100 grid; on a city map it is moved with <see cref="Translate"/>
+    /// so that <see cref="CitadelCenter"/> lands on the defense site.
     /// </summary>
     public static class CastleLayout
     {
@@ -23,6 +25,9 @@ namespace HordeSimulator.ECS
         public const int CitadelX0 = 44, CitadelZ0 = 66, CitadelX1 = 55, CitadelZ1 = 75;
         public static int2 CitadelMin => new int2(CitadelX0, CitadelZ0);
         public static int2 CitadelMax => new int2(CitadelX1, CitadelZ1);
+        /// <summary>Integer citadel center cell of the authored layout (true center is 49.5/70.5).</summary>
+        public const int CenterX = 49, CenterZ = 70;
+        public static int2 CitadelCenter => new int2(CenterX, CenterZ);
 
         /// <summary>
         /// Castle bounding box (corner towers overhang by 1 cell) relative to the citadel center (49,70).
@@ -30,7 +35,7 @@ namespace HordeSimulator.ECS
         /// </summary>
         // 49/70 are the integer citadel center cell (true geometric center is 49.5/70.5).
         public static UnityEngine.RectInt FootprintRelative => new UnityEngine.RectInt(
-            X0 - 1 - 49, Z0 - 1 - 70, X1 - (X0 - 1) + 1, Z1 - (Z0 - 1) + 1);
+            X0 - 1 - CenterX, Z0 - 1 - CenterZ, X1 - (X0 - 1) + 1, Z1 - (Z0 - 1) + 1);
 
         public struct Context
         {
@@ -91,6 +96,25 @@ namespace HordeSimulator.ECS
             if (ctx.Wave >= 2) { AddArcher(ctx, segments, towers, bl); AddArcher(ctx, segments, towers, br); }
             if (ctx.Wave >= 3) { AddArcher(ctx, segments, towers, tl); AddArcher(ctx, segments, towers, tr); }
             if (ctx.Wave >= 5) AddArcher(ctx, segments, towers, citadelIndex);
+        }
+
+        /// <summary>Moves the whole layout (segment cells and archer positions) by <paramref name="offset"/> cells.</summary>
+        public static void Translate(DynamicBuffer<WallSegment> segments, DynamicBuffer<TowerElement> towers, int2 offset)
+        {
+            if (offset.x == 0 && offset.y == 0) return;
+            for (int i = 0; i < segments.Length; i++)
+            {
+                var seg = segments[i];
+                seg.Min += offset;
+                seg.Max += offset;
+                segments[i] = seg;
+            }
+            for (int i = 0; i < towers.Length; i++)
+            {
+                var t = towers[i];
+                t.Position += (float2)offset;
+                towers[i] = t;
+            }
         }
 
         /// <summary>Commander charges per wave. Gradual: new tools appear as waves go on.</summary>
@@ -175,9 +199,14 @@ namespace HordeSimulator.ECS
             });
         }
 
-        /// <summary>Writes segment occupancy into the cell map and walkability/costs into the flow field.</summary>
+        /// <summary>
+        /// Writes segment occupancy into the cell map and walkability/costs into the flow field.
+        /// <paramref name="terrain"/> holds the window's <see cref="CellType"/>s (same size as the grid);
+        /// an empty / uncreated array means open ground everywhere.
+        /// </summary>
         public static void StampGrid(DynamicBuffer<WallSegment> segments, NativeArray<int> cellSegment,
-            DynamicBuffer<FlowFieldCellComponent> flow, int width, int height, in GameConfig config)
+            NativeArray<byte> terrain, DynamicBuffer<FlowFieldCellComponent> flow, int width, int height,
+            in GameConfig config)
         {
             for (int i = 0; i < cellSegment.Length; i++) cellSegment[i] = -1;
 
@@ -192,13 +221,17 @@ namespace HordeSimulator.ECS
                 }
             }
 
-            WriteFlowCosts(segments, cellSegment, flow, config);
+            WriteFlowCosts(segments, cellSegment, terrain, flow, config);
         }
 
-        /// <summary>Refreshes walkability / wall costs from current segment health.</summary>
+        /// <summary>
+        /// Refreshes walkability / wall costs from current segment health. Non-castle cells whose
+        /// terrain is not walkable (building, water) are hard obstacles: IsWalkable 0, WallCost 0.
+        /// </summary>
         public static void WriteFlowCosts(DynamicBuffer<WallSegment> segments, NativeArray<int> cellSegment,
-            DynamicBuffer<FlowFieldCellComponent> flow, in GameConfig config)
+            NativeArray<byte> terrain, DynamicBuffer<FlowFieldCellComponent> flow, in GameConfig config)
         {
+            bool hasTerrain = terrain.IsCreated && terrain.Length == flow.Length;
             for (int i = 0; i < flow.Length; i++)
             {
                 var cell = flow[i];
@@ -206,7 +239,7 @@ namespace HordeSimulator.ECS
                 cell.IsTarget = 0;
                 if (s < 0)
                 {
-                    cell.IsWalkable = 1;
+                    cell.IsWalkable = (byte)(!hasTerrain || CellTypes.IsWalkable((CellType)terrain[i]) ? 1 : 0);
                     cell.WallCost = 0f;
                 }
                 else
