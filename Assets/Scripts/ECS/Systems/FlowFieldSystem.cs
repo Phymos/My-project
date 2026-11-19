@@ -6,12 +6,19 @@ using Unity.Mathematics;
 namespace HordeSimulator.ECS
 {
     /// <summary>
-    /// Computes a flow field via BFS from the target cell.
-    /// Only runs when a FlowFieldDirtyTag is present on the flow field entity.
+    /// Computes the flow field with Dijkstra from all target cells (the citadel).
+    /// Breakable walls are not hard obstacles: they cost <see cref="FlowFieldCellComponent.WallCost"/>
+    /// to cross, so the horde naturally flows toward the cheapest (weakest / closest) wall
+    /// and starts hitting it. When a wall falls its cost drops to 1 and the breach pulls
+    /// everyone in. Only runs when a FlowFieldDirtyTag is present.
     /// </summary>
     [BurstCompile]
+    [UpdateInGroup(typeof(HordeSimulationGroup))]
+    [UpdateAfter(typeof(CastleBuildSystem))]
     public partial struct FlowFieldSystem : ISystem
     {
+        private const float Diagonal = 1.41421356f;
+
         [BurstCompile]
         public void OnCreate(ref SystemState state)
         {
@@ -28,134 +35,159 @@ namespace HordeSimulator.ECS
             int height = gridSettings.GridHeight;
             int totalCells = width * height;
 
-            // Get the flow field entity and its buffer
             var ffEntity = SystemAPI.GetSingletonEntity<FlowFieldTagComponent>();
             var buffer = SystemAPI.GetBuffer<FlowFieldCellComponent>(ffEntity);
+            EnsureSized(buffer, totalCells);
 
-            // Ensure buffer is correctly sized
-            if (buffer.Length != totalCells)
-            {
-                buffer.ResizeUninitialized(totalCells);
-                // Initialize all cells as walkable with zero direction
-                for (int i = 0; i < totalCells; i++)
-                {
-                    buffer[i] = new FlowFieldCellComponent
-                    {
-                        Direction = float2.zero,
-                        IsWalkable = 1
-                    };
-                }
-            }
+            var dist = new NativeArray<float>(totalCells, Allocator.Temp);
+            var closed = new NativeArray<byte>(totalCells, Allocator.Temp);
+            var heap = new MinHeap(totalCells * 2, Allocator.Temp);
 
-            // --- BFS to compute distances ---
-            var distances = new NativeArray<int>(totalCells, Allocator.Temp);
-            for (int i = 0; i < totalCells; i++)
-                distances[i] = int.MaxValue;
+            for (int i = 0; i < totalCells; i++) dist[i] = float.MaxValue;
 
-            var queue = new NativeQueue<int2>(Allocator.Temp);
-            var targetCell = gridSettings.TargetCell;
-
-            // Validate target
-            if (GridUtils.IsInBounds(targetCell, width, height))
-            {
-                int targetIdx = GridUtils.GridIndex(targetCell, width);
-                distances[targetIdx] = 0;
-                queue.Enqueue(targetCell);
-            }
-
-            // 4-directional neighbors
-            var neighbors = new NativeArray<int2>(4, Allocator.Temp);
-            neighbors[0] = new int2(1, 0);
-            neighbors[1] = new int2(-1, 0);
-            neighbors[2] = new int2(0, 1);
-            neighbors[3] = new int2(0, -1);
-
-            while (queue.Count > 0)
-            {
-                int2 current = queue.Dequeue();
-                int currentIdx = GridUtils.GridIndex(current, width);
-                int currentDist = distances[currentIdx];
-
-                for (int n = 0; n < 4; n++)
-                {
-                    int2 neighbor = current + neighbors[n];
-
-                    if (!GridUtils.IsInBounds(neighbor, width, height))
-                        continue;
-
-                    int neighborIdx = GridUtils.GridIndex(neighbor, width);
-
-                    // Skip walls
-                    if (buffer[neighborIdx].IsWalkable == 0)
-                        continue;
-
-                    int newDist = currentDist + 1;
-                    if (newDist < distances[neighborIdx])
-                    {
-                        distances[neighborIdx] = newDist;
-                        queue.Enqueue(neighbor);
-                    }
-                }
-            }
-
-            // --- Compute flow directions ---
-            // 8-directional neighbors for smoother flow
-            var dirNeighbors = new NativeArray<int2>(8, Allocator.Temp);
-            dirNeighbors[0] = new int2(1, 0);
-            dirNeighbors[1] = new int2(-1, 0);
-            dirNeighbors[2] = new int2(0, 1);
-            dirNeighbors[3] = new int2(0, -1);
-            dirNeighbors[4] = new int2(1, 1);
-            dirNeighbors[5] = new int2(1, -1);
-            dirNeighbors[6] = new int2(-1, 1);
-            dirNeighbors[7] = new int2(-1, -1);
-
+            // Sources: target cells, or the configured target as fallback.
+            bool anySource = false;
             for (int i = 0; i < totalCells; i++)
             {
-                if (distances[i] == int.MaxValue)
-                    continue; // unreachable
+                if (buffer[i].IsTarget == 1)
+                {
+                    dist[i] = 0f;
+                    heap.Push(0f, i);
+                    anySource = true;
+                }
+            }
+            if (!anySource && GridUtils.IsInBounds(gridSettings.TargetCell, width, height))
+            {
+                int t = GridUtils.GridIndex(gridSettings.TargetCell, width);
+                dist[t] = 0f;
+                heap.Push(0f, t);
+            }
 
-                int2 cellPos = GridUtils.GridPos(i, width);
-                int bestDist = distances[i];
-                int2 bestNeighborPos = cellPos;
+            // Dijkstra, 8-neighbour, no corner cutting through blocked cells.
+            while (heap.Count > 0)
+            {
+                heap.Pop(out float d, out int idx);
+                if (closed[idx] == 1) continue;
+                closed[idx] = 1;
+
+                int cx = idx % width;
+                int cz = idx / width;
 
                 for (int n = 0; n < 8; n++)
                 {
-                    int2 neighbor = cellPos + dirNeighbors[n];
+                    int2 off = Offset(n);
+                    int nx = cx + off.x;
+                    int nz = cz + off.y;
+                    if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
+                    int nIdx = nz * width + nx;
+                    if (closed[nIdx] == 1) continue;
 
-                    if (!GridUtils.IsInBounds(neighbor, width, height))
-                        continue;
+                    var nCell = buffer[nIdx];
+                    float enter = EnterCost(nCell);
+                    if (enter < 0f) continue;
 
-                    int neighborIdx = GridUtils.GridIndex(neighbor, width);
-                    if (distances[neighborIdx] < bestDist)
+                    bool diagonal = off.x != 0 && off.y != 0;
+                    if (diagonal)
                     {
-                        bestDist = distances[neighborIdx];
-                        bestNeighborPos = neighbor;
+                        // forbid squeezing diagonally between two obstacles
+                        var a = buffer[cz * width + nx];
+                        var b = buffer[nz * width + cx];
+                        if (a.IsWalkable == 0 || b.IsWalkable == 0) continue;
+                    }
+
+                    float nd = d + enter * (diagonal ? Diagonal : 1f);
+                    if (nd < dist[nIdx])
+                    {
+                        dist[nIdx] = nd;
+                        heap.Push(nd, nIdx);
                     }
                 }
+            }
 
-                float2 dir = float2.zero;
-                if (bestDist < distances[i])
+            // Directions: point to the lowest-distance neighbour.
+            for (int i = 0; i < totalCells; i++)
+            {
+                var cell = buffer[i];
+                cell.Distance = dist[i];
+                cell.Direction = float2.zero;
+
+                if (dist[i] < float.MaxValue && cell.IsTarget == 0)
                 {
-                    float2 diff = new float2(
-                        bestNeighborPos.x - cellPos.x,
-                        bestNeighborPos.y - cellPos.y
-                    );
-                    dir = math.normalizesafe(diff);
+                    int cx = i % width;
+                    int cz = i / width;
+                    float best = dist[i];
+                    int2 bestOff = int2.zero;
+
+                    for (int n = 0; n < 8; n++)
+                    {
+                        int2 off = Offset(n);
+                        int nx = cx + off.x;
+                        int nz = cz + off.y;
+                        if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
+                        if (off.x != 0 && off.y != 0)
+                        {
+                            if (buffer[cz * width + nx].IsWalkable == 0 || buffer[nz * width + cx].IsWalkable == 0)
+                                continue;
+                        }
+                        float nd = dist[nz * width + nx];
+                        if (nd < best)
+                        {
+                            best = nd;
+                            bestOff = off;
+                        }
+                    }
+
+                    cell.Direction = math.normalizesafe(new float2(bestOff.x, bestOff.y));
                 }
 
-                var cell = buffer[i];
-                cell.Direction = dir;
                 buffer[i] = cell;
             }
 
-            // Clean up and remove dirty tag
-            distances.Dispose();
-            queue.Dispose();
-            neighbors.Dispose();
-            dirNeighbors.Dispose();
+            dist.Dispose();
+            closed.Dispose();
+            heap.Dispose();
 
             state.EntityManager.RemoveComponent<FlowFieldDirtyTag>(ffEntity);
+        }
+
+        /// <summary>-1 = impassable, otherwise the cost of stepping into the cell.</summary>
+        private static float EnterCost(in FlowFieldCellComponent cell)
+        {
+            if (cell.IsWalkable == 1) return 1f;
+            if (cell.WallCost > 0f) return 1f + cell.WallCost;
+            return -1f;
+        }
+
+        private static int2 Offset(int n)
+        {
+            switch (n)
+            {
+                case 0: return new int2(1, 0);
+                case 1: return new int2(-1, 0);
+                case 2: return new int2(0, 1);
+                case 3: return new int2(0, -1);
+                case 4: return new int2(1, 1);
+                case 5: return new int2(1, -1);
+                case 6: return new int2(-1, 1);
+                default: return new int2(-1, -1);
+            }
+        }
+
+        public static void EnsureSized(DynamicBuffer<FlowFieldCellComponent> buffer, int totalCells)
+        {
+            if (buffer.Length == totalCells) return;
+            buffer.ResizeUninitialized(totalCells);
+            for (int i = 0; i < totalCells; i++)
+            {
+                buffer[i] = new FlowFieldCellComponent
+                {
+                    Direction = float2.zero,
+                    IsWalkable = 1,
+                    IsTarget = 0,
+                    WallCost = 0f,
+                    Distance = float.MaxValue
+                };
+            }
         }
     }
 }

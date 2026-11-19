@@ -7,6 +7,17 @@ namespace HordeSimulator.ECS
     public struct FlowFieldCellComponent : IBufferElementData
     {
         public float2 Direction;
+        /// <summary>1 = units can stand here.</summary>
         public byte IsWalkable;
+        /// <summary>1 = flow field source (citadel cells). Falls back to GridSettings.TargetCell if none.</summary>
+        public byte IsTarget;
+        /// <summary>
+        /// &gt; 0 on non-walkable cells that can be broken (walls). The flow field "paths through"
+        /// them with this extra cost, so the horde picks the cheapest wall to attack.
+        /// 0 on a non-walkable cell means it is impassable rock.
+        /// </summary>
+        public float WallCost;
+        /// <summary>Distance-to-target from the last flow field pass (debug / AI).</summary>
+        public float Distance;
     }
 }
