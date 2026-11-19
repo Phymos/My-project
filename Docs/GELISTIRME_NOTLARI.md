@@ -12,7 +12,8 @@ Bu belge, Yavuz yokken yapılan geliştirmeyi özetliyor: ne eklendi, nasıl ça
 - Meta ilerleme: biyokütle + 5 kalıcı geliştirme, JSON olarak kaydediliyor.
 - Prototip HUD (IMGUI), kamera kontrolü, efektler, ceset/ısı haritası zemin katmanı.
 - **Sahne düzenlemek gerekmiyor**: `HordeGameRoot` oyun başlarken kendini kuruyor.
-- 9 adet EditMode testi var, hepsi geçiyor (aşağıda).
+- **Gerçek dünya haritası** eklendi: OpenStreetMap'ten şehir, kale şehre kuruluyor (aşağıda "Gerçek dünya haritası" bölümü).
+- 92 adet EditMode testi var, hepsi geçiyor (aşağıda).
 
 ## Nasıl çalıştırılır
 
@@ -74,7 +75,7 @@ WallDamage → Tower → Commander → Defender → UnitDamage → CorpseRamp
 
 ## Test sonuçları (batchmode, EditMode)
 
-9/9 test geçti. Denge raporu, **yetenek kullanmadan**, sadece sürü ile kalenin karşılaşması:
+(Bu bölüm harita öncesi ilk ölçümdür; güncel sayılar "Gerçek dünya haritası" bölümünde.) Denge raporu, **yetenek kullanmadan**, sadece sürü ile kalenin karşılaşması:
 
 | Senaryo | Sonuç | Süre | Sağ kalan | İlk gedik |
 |---|---|---|---|---|
@@ -88,7 +89,77 @@ Yorum: 1. dalga kolay (öğretici gibi), 3. dalga "tutacak mı?" geriliminde. 5.
 
 **Gerçek sahnede doğrulama (Editor, Play modu):** SampleScene'de 10.000 birim spawn oldu ve kale 41 segmentle kuruldu. Kuşatma başlatıldı; yaklaşık 68. saniyede kapı çevresinde 2 sur yıkılmıştı. Komutan katran ve tamir kullandı, sürü gedikten içeri akıp Citadel'i sardı. Konsolda hata yoktu. Bu kontrolde görüntüyü Scene View'den aldım, IMGUI HUD'u (Game View) görsel olarak kontrol etmedim.
 
-Testleri çalıştırmak için: Unity'de **Window → General → Test Runner → EditMode → Run All**.
+Testleri çalıştırmak için: Unity'de **Window → General → Test Runner → EditMode → Run All**, ya da editör kapalıyken `bash Tools/run-editmode-tests.sh` (filtreli: `bash Tools/run-editmode-tests.sh "HordeSimulator.Tests.CitySiegeTests"`). Tam çalıştırma birkaç dakika sürer; 92/92 geçiyor.
+
+## Gerçek dünya haritası (20 Kasım 2026)
+
+Oyun artık boş arazi yerine **gerçek bir şehir** üzerinde oynanabiliyor: OpenStreetMap verisi hücre ızgarasına çevriliyor, binalar ve su sürü için geçilmez, kale şehrin içinde bir "savunma yerine" kuruluyor. Tasarım: `Docs/specs/2026-11-19-gercek-dunya-haritasi-tasarim.md`.
+
+### Nasıl oynanır
+1. Oyun açılınca **Harita Seç** paneli gelir (`MapSelectPanel`). Dört hazır şehir var: **Kadıköy, Paris Cité, Manhattan, Rothenburg**. Hazır şehirler internetsiz yüklenir (`StreamingAssets/Maps`).
+2. İstersen **arama kutusuna** yer adı yaz (Nominatim) ya da **enlem/boylam** gir. Veri Overpass'tan indirilir ve yerel önbelleğe yazılır. Uygun olmayan alan (az bina, ulaşılamaz, savunma yeri yok) Türkçe nedenle reddedilir.
+3. Hazırlıkta haritada **doğma maskesi** görünür: yeşil = sürü buradan başlayabilir, kırmızı = kaleye çok yakın ya da geçilmez. **Sol tıkla** doğma noktası seç. Çok yakın/geçilmez nokta reddedilir ve günlüğe yazılır. Seçmezsen en uzak izinli nokta kullanılır.
+4. **Kenar** anahtarı: açıkken sürü yalnızca pencere kenarından başlayabilir (kapalıyken serbest nokta).
+5. **Harita değiştir** düğmesi Harita Seç paneline döner. Yenilgide aynı haritada yeni run başlar, zaferde bir sonraki dalgada pencere büyür (160 → 200 → ... en çok 320 hücre, 1 hücre = 1 m).
+
+### Mimari
+- `Map/` klasörü ECS'ten bağımsız boru hattı: `Osm` (istemci, ayrıştırıcı, önbellek), `Geo` (projeksiyon, hazır şehirler, geocoder), `Raster` (`MapRasterizer`: yol/su/yeşil/bina/köprü hücreleri, `BuildingInfo`), `DefenseSiteSelector` (kale yeri), `MapSuitability` (uygunluk), `CityMapService` (indir + ayrıştır + rasterla).
+- ECS tarafı: `MapData` (hücreler, kale yeri), `MapState` (pencere boyutu/başlangıcı, `CastleOffset`, sürüm), `MapBuildSystem` (pencereyi keser, ızgarayı ve `BattlefieldData.Terrain` dizisini kurar, kaleyi yere taşır, bina/suyu akış alanında geçilmez yapar), `SpawnRules` (doğma izin kuralları: kaleden uzaklık, geçilebilirlik, kenar).
+- Görünüm: `CityView` (bina blokları, su, meydan), `GroundOverlayView` (arazi dokusu, maske, imleç), `MapSelectPanel` (IMGUI). Hepsi simülasyona yalnızca `HordeBridge` ile erişir (`LoadCity`, `LoadEmptyMap`, `ChangeMap`, `SetSpawnRule`).
+- Oyun akışı: Önyükleme → `MapSelect` → (LoadMap) → Hazırlık → Kuşatma → Zafer/Yenilgi. Eski koridor kuralı kaldırıldı; yerine doğma noktası geldi.
+
+### Karar listesi (kontrol et)
+- **Doğma uzaklığı kale merkezinden ölçülüyor** (spec "savunma bölgesinden" diyor). Ayak izine göre 60 hücre bırakılırsa 160'lık pencerede neredeyse hiç geçerli hücre kalmıyor. Tek sabit/formül değişikliği.
+- **`GridOrigin` 0 kalıyor, spec'ten sapma.** Spec "pencere büyüyünce binaların dünya konumu değişmemeli" diyordu; mevcut sistemler dünya = hücre koordinatı varsayıyor. Bunun yerine `CityView` şehir meshini kaydırıyor, kale ve bina şehir hücrelerinde aynı yerde kalıyor (testle doğrulandı). Bedeli: dalgalar arası dünya koordinatı değişiyor, ama kamera zaten yeniden çerçeveleniyor.
+- **Kale suya taşmamalı** (spec). Planın %10 toleransı sert ret olarak kalıyor ama skora su cezası eklendi, kuru adaylar kazanıyor. Kale meydanı (ayak izi + 3 hücre) zemine çevriliyor, bu en çok 3 hücre suyu da kapatabilir (kabul edildi).
+- **`BuildingInfo` struct yerine sınıf** (rasterleyici listede yerinde değiştiriyor).
+- **Overpass ilişki filtresi:** yalnızca `multipolygon` ilişkileri alan olarak rasterlanıyor; `highway`/`waterway` ilişkileri rota olduğu için istenmiyor (veri küçülüyor). Nadir bir çok-poligonlu yaya meydanı eksik kalabilir.
+- Kapanmayan çok-poligon halkaları atılıyor (Overpass tam geometri döndüğü için kapanmayan halka eksik veri demek). Pencereyi aşan çok büyük göl/orman nadiren eksik olabilir.
+- Hazır şehirler `StreamingAssets/Maps` içinde JSON, açılışta internet gerekmiyor.
+
+### [MapReport] tablosu (`CitySiegeTests`, 10.000 birim, varsayılan doğma, 160 pencere, 1. dalga)
+Savaş ölçümü yetenek kullanmadan, 120 sn sanal süre sınırıyla. Hepsi sınır dolmadan bitti.
+
+| Şehir | Site | Ulaşılabilir (uygunluk) | Bina | Su | Doğma | Sonuç | Süre | Sağ kalan |
+|---|---|---|---|---|---|---|---|---|
+| Kadıköy | (160,160) | %96 | 2066 | %3,9 | (1,160) | Zafer | 72,4 sn | 9387 |
+| Paris Cité | (176,168) | %89 | 632 | %19,6 | (1,14) | Zafer | 89,9 sn | 7707 |
+| Manhattan | (156,160) | %90 | 1367 | %0,1 | (3,1) | Zafer | 74,6 sn | 8363 |
+| Rothenburg | (156,156) | %95 | 1422 | %1,5 | (160,155) | Zafer | 90,1 sn | 9283 |
+
+- Dört şehir de uygunluk denetimini geçiyor. Hiçbir şehirde bir birim bina/su hücresinde durmadı (0).
+- `CitySiege_Kadikoy_UnitsAdvance`: 60 sn'de ortalama citadel mesafesi 76,3 → 7,0 (%91 kapandı), 9434/10000 sağ.
+- 160 pencerede Kadıköy: 11.305 geçilmez, 12.040 açık hücre (meydan hariç). Kale meydanında 1775 hücre temizlendi, bunun 950'si önceden geçilmezdi.
+- **`flow320` (320x320 akış alanı Dijkstra): 93 ms** (en iyisi; ilk çalıştırma 99 ms; hedef < 200 ms). Görev kaydında bir koşuda 15 ms görülmüştü, yani 15–100 ms aralığı, ölçüme göre değişiyor. 320 pencerenin yalnızca 53.164/102.400 hücresi (%52) kaleye ulaşıyor.
+- Simülasyon maliyeti: 10.000 birim ~2,2 ms/kare (batchmode). Dört şehir toplam ~20 sn gerçek süre tutuyor.
+
+### Yeni denge sayıları (boş arazi, yetenek yok, varsayılan doğma)
+Varsayılan doğma noktası artık "en uzak izinli hücre" (boş haritada köşe (0,0)); bu yüzden 1. dalga eskisinden (103 sn) çok daha kısa sürüyor.
+
+| Senaryo | Sonuç | Süre | Sağ kalan | İlk gedik |
+|---|---|---|---|---|
+| 10.000 birim, 1. dalga | Zafer | 75,1 sn | 7757 | 36,5 sn |
+| 10.000 birim, 3. dalga | Zafer | 97,6 sn | 4413 | 46,5 sn |
+| 14.000 birim, 5. dalga | Zafer | 121,1 sn | 3861 | 55,5 sn |
+
+3. dalga eskiden "kıl payı" (%14 sağ kalan) idi, şimdi %44. Yani **3. dalga kolaylaştı**: sürü artık uzak köşeden gelip kalenin tüm cephesine daha dağınık ulaşıyor. Denge elden geçirilmeli (kale canı, kule gücü ya da doğma uzaklığı).
+
+### Play modunda doğrulama (Editor)
+- Kadıköy yüklendi: 2066 bina, site (160,160), %96 ulaşılabilir. Bina blokları, mavi deniz, meydan, karartma, yeşil/kırmızı maske ve işaret görünüyor.
+- Çok yakın tıklama reddedildi, güneydeki uzak hücre (70,2) kabul edildi. Kuşatmada birimler sokakları izledi, bina hücresinde 0 birim, citadel ~83. sn'de yıkıldı (7025/10000 sağ).
+- 2. dalga: pencere 200, kale ve binalar hizalı. Konsolda hata yok.
+- Düzeltme sonrası: pencere içinde karartma bandı yok (52° eğimde), Kenar kuralına geçince sürü kenar noktasında kalıyor, iç tıklama reddediliyor.
+- **Doğrulanmadı:** IMGUI harita paneli görsel olarak yakalanamadı (Scene View IMGUI göstermiyor); yükleme yolu aynı herkese açık API'lerle sürüldü. İnsan gözüyle bir kez bakılmalı. Arama (Nominatim) ve Overpass indirme gerçek ağla otomatik denenmedi.
+
+### Açık işler (insanın bakması gerekenler)
+- **Kadıköy merkezi denizden ~275 m içeride**, bu yüzden deniz sadece KB köşede (%3,9 su). Gerçek bir "sahil kalesi" testi için merkezi ~300 m batıya kaydırıp veriyi yeniden çekmek iyi olur.
+- **Pencerenin yalnızca ~%52'si kaleye ulaşıyor** (hazır şehirlerde %48–52). Geri kalanı suyla/binalarla kapalı adalar. Doğma maskesi bunları kırmızı gösteriyor ama oyuncuya nedeni anlatılmıyor.
+- **Overpass genel sunucusu güvenilmez** (429/504, "remark" ile kısmi sonuç). Hata durumu önbelleğe yazılmıyor ve yeniden deneniyor, ama Steam sürümü için **kendi Overpass sunucusu** ya da önceden hazırlanmış şehir paketleri gerekir. İndirmede toplam süre sınırı yok (en kötü ~6 dk bekleme), iptal bayrağı eksik.
+- **Önbellek anahtarı sürümsüz**: sorgu ya da rasterleyici değişirse eski önbellek kullanılır; sınırsız büyür, kayıt atomik değil.
+- **HUD (IMGUI) ~560 satır**, tek dosyada. Steam için uGUI/UI Toolkit'e taşınmalı (mantık `HordeBridge`'de olduğu için kolay).
+- Doğma kuralı (Kenar) kaydedilmiyor.
+- Küçük, ertelenen: arazi dokusu CPU'da okunabilir kalıyor, imleç her hücrede dokuyu baştan yüklüyor, Unlit zemin gölge almıyor, pencere kenarında 1 hücrelik bilineer karışım, `Bridge` yol erişimi sayılmıyor, bina sayısı sınır kutusu merkezine göre, bazı rasterleyici köşe durumlarında (çapraz kıyı sızıntısı, tersten başlayan halka birleştirme) test yok.
+- Test kapsamı: arayüz (`MapSelectPanel`, `CityView`) otomatik test edilmiyor, yalnızca Play modunda elle denendi.
 
 ## Bilinen sorunlar / açık işler
 
