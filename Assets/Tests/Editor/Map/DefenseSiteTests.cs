@@ -63,7 +63,7 @@ namespace HordeSimulator.Tests
             for (int z = f.yMin; z < f.yMax; z++)
                 for (int x = f.xMin; x < f.xMax; x++)
                     if (m.Get(x, z) == CellType.Water) water++;
-            Assert.LessOrEqual(water * 10, f.width * f.height, "su orani en fazla %10 olmali");
+            Assert.AreEqual(0, water, "ayak izinde su olmamali");
             Assert.AreNotEqual(CellType.Water, m.Get(site.Value.x, site.Value.y));
         }
 
@@ -137,7 +137,7 @@ namespace HordeSimulator.Tests
             for (int z = f.yMin; z < f.yMax; z++)
                 for (int x = f.xMin; x < f.xMax; x++)
                     if (map.Get(x, z) == CellType.Water) water++;
-            Debug.Log("KADIKOY_SITE " + r.Site + " ok=" + r.Ok + " reason=" + r.ReasonTr + " water=" + water + "/" + f.width * f.height);
+            Debug.Log("[MapReport] KADIKOY_SITE reachable=" + r.Reachable + " " + r.Site + " ok=" + r.Ok + " reason=" + r.ReasonTr + " water=" + water + "/" + f.width * f.height);
             Assert.IsTrue(r.Ok, r.ReasonTr);
             Assert.AreNotEqual(CellType.Water, map.Get(r.Site.x, r.Site.y));
         }

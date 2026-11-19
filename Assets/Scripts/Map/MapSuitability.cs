@@ -9,6 +9,7 @@ namespace HordeSimulator.Map
         public bool Ok;
         public string ReasonTr;
         public Vector2Int Site;
+        public float Reachable;
     }
 
     /// <summary>Seçilen alanın oynanabilir olup olmadığını denetler (Türkçe nedenle).</summary>
@@ -83,8 +84,8 @@ namespace HordeSimulator.Map
 
             float frac = totalWalkable > 0 ? (float)reached / totalWalkable : 0f;
             if (frac < minReachable)
-                return new SuitabilityResult { Ok = false, ReasonTr = UnreachableTr, Site = s };
-            return new SuitabilityResult { Ok = true, ReasonTr = string.Empty, Site = s };
+                return new SuitabilityResult { Ok = false, ReasonTr = UnreachableTr, Site = s, Reachable = frac };
+            return new SuitabilityResult { Ok = true, ReasonTr = string.Empty, Site = s, Reachable = frac };
         }
     }
 }

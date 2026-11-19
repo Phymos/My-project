@@ -16,6 +16,8 @@ namespace HordeSimulator.Map
         public const int RingWidth = 10;
         public const int StripNear = 3, StripFar = 8;
         public const float MaxWaterRatio = 0.10f;
+        /// <summary>Ayak izindeki su oranı başına puan cezası: kuru aday benzer uzaklıktaki ıslak adayı yener.</summary>
+        public const float WaterPenalty = 200f;
         public const int MinRoadCellsPerEdge = 3;
         public const int MinRoadEdges = 2;
 
@@ -48,7 +50,8 @@ namespace HordeSimulator.Map
                         || f.xMax > w1 - WindowMargin || f.yMax > w1 - WindowMargin) continue;
 
                     int area = f.width * f.height;
-                    if (Sum(water, size, f.xMin, f.yMin, f.xMax, f.yMax) > MaxWaterRatio * area) continue;
+                    int waterCells = Sum(water, size, f.xMin, f.yMin, f.xMax, f.yMax);
+                    if (waterCells > MaxWaterRatio * area) continue;
                     if (RoadEdges(road, size, f) < MinRoadEdges) continue;
 
                     int rx0 = Mathf.Max(0, f.xMin - RingWidth), rz0 = Mathf.Max(0, f.yMin - RingWidth);
@@ -57,7 +60,7 @@ namespace HordeSimulator.Map
                     int ringBuildings = Sum(building, size, rx0, rz0, rx1, rz1) - Sum(building, size, f.xMin, f.yMin, f.xMax, f.yMax);
                     float ratio = ringArea > 0 ? (float)ringBuildings / ringArea : 0f;
 
-                    float score = 100f * ratio - 0.5f * dist;
+                    float score = 100f * ratio - 0.5f * dist - WaterPenalty * waterCells / area;
                     if (score > bestScore)
                     {
                         bestScore = score;
