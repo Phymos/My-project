@@ -162,6 +162,31 @@ namespace HordeSimulator.Tests
             Assert.AreEqual(points, Game.RaidPoints);
         }
 
+        [Test]
+        public void Spawn_ChosenPointUnusable_FallsBackHonestly()
+        {
+            CreateSceneSingletons(300);
+            Step(3);
+            var game = Game;
+            Assert.AreEqual(0, game.SpawnChosen);
+            float2 defaultPoint = game.SpawnPoint;
+            Assert.Less(math.distance(MeanUnitPosition(), defaultPoint), 15f, "SpawnPoint reports where the default horde stands");
+
+            // a chosen point that no longer yields any cell (outside the grid / flow field changed): forced respawn
+            game.SpawnPoint = new float2(-5f, -5f);
+            game.SpawnChosen = 1;
+            game.RequestClearUnits = 1;
+            game.RequestSpawn = 1;
+            Em.SetComponentData(GameEntity, game);
+            Step(1);
+
+            game = Game;
+            Assert.AreEqual(300, game.UnitsSpawned);
+            Assert.AreEqual(0, game.SpawnChosen, "fallback to the default point clears SpawnChosen");
+            Assert.AreEqual(defaultPoint, game.SpawnPoint, "SpawnPoint is the default point actually used");
+            Assert.Less(math.distance(MeanUnitPosition(), defaultPoint), 15f);
+        }
+
         private float2 MeanUnitPosition()
         {
             var query = Em.CreateEntityQuery(typeof(UnitComponent), typeof(LocalTransform));

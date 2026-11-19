@@ -49,7 +49,8 @@ namespace HordeSimulator.ECS
             int count = math.max(1, (spawn.UnitCount > 0 ? spawn.UnitCount : config.BaseUnitCount) + upgrades.ExtraUnits);
             var cells = new NativeList<int>(Allocator.Temp);
             int2 startCell = int2.zero;
-            if (canSpawn) startCell = CollectCells(ref state, game, config, grid, count, cells);
+            bool usedChosen = false;
+            if (canSpawn) startCell = CollectCells(ref state, game, config, grid, count, cells, out usedChosen);
 
             // clearing always precedes spawning (respawn on spawn point change)
             if (game.RequestClearUnits == 1 || doSpawn)
@@ -103,14 +104,27 @@ namespace HordeSimulator.ECS
                 spawned = entities.Length;
                 entities.Dispose();
             }
-            cells.Dispose();
 
             var gs = em.GetComponentData<GameState>(gameEntity);
             gs.RequestClearUnits = 0;
             gs.RequestSpawn = 0;
             gs.UnitsSpawned = spawned;
             gs.UnitsAlive = spawned;
+            if (canSpawn)
+            {
+                // keep the state honest: SpawnPoint is where the horde actually stands, SpawnChosen only
+                // stays 1 if the player's point was really used (it may have become unusable since)
+                gs.SpawnChosen = (byte)(usedChosen ? 1 : 0);
+                if (!usedChosen)
+                {
+                    float cellSize = grid.CellSize > 0f ? grid.CellSize : 1f;
+                    gs.SpawnPoint = cells.Length > 0
+                        ? grid.GridOrigin.xz + (new float2(startCell) + 0.5f) * cellSize
+                        : (spawn.SpawnAreaMin.xz + spawn.SpawnAreaMax.xz) * 0.5f;
+                }
+            }
             em.SetComponentData(gameEntity, gs);
+            cells.Dispose();
         }
 
         private static void EnsurePrefabComponents(EntityManager em, Entity prefab)
@@ -123,11 +137,13 @@ namespace HordeSimulator.ECS
         /// <summary>
         /// Cells the horde stands on: BFS from the chosen spawn point (or <see cref="SpawnRules.DefaultPoint"/>)
         /// over walkable, reachable cells, ceil(count / UnitsPerSpawnCell) of them. Runs after the flow
-        /// field, so Distance is valid. Returns the start cell.
+        /// field, so Distance is valid. Returns the start cell; <paramref name="usedChosen"/> tells whether
+        /// it is the player's point (false when that point yields no cell any more: default fallback).
         /// </summary>
         private int2 CollectCells(ref SystemState state, in GameState game, in GameConfig config,
-            in GridSettingsComponent grid, int count, NativeList<int> cells)
+            in GridSettingsComponent grid, int count, NativeList<int> cells, out bool usedChosen)
         {
+            usedChosen = false;
             if (!SystemAPI.HasSingleton<FlowFieldTagComponent>()) return int2.zero;
             var buffer = SystemAPI.GetBuffer<FlowFieldCellComponent>(SystemAPI.GetSingletonEntity<FlowFieldTagComponent>());
             int width = grid.GridWidth, height = grid.GridHeight;
@@ -141,7 +157,11 @@ namespace HordeSimulator.ECS
                 int2 chosen = GridUtils.WorldToGrid(new float3(game.SpawnPoint.x, 0f, game.SpawnPoint.y), grid.GridOrigin,
                     grid.CellSize > 0f ? grid.CellSize : 1f);
                 SpawnRules.CollectSpawnCells(chosen, cellCount, width, height, flow, cells);
-                if (cells.Length > 0) return chosen;
+                if (cells.Length > 0)
+                {
+                    usedChosen = true;
+                    return chosen;
+                }
             }
 
             int2 start = SpawnRules.DefaultPoint(width, height, grid.TargetCell, config, flow);

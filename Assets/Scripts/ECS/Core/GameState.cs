@@ -10,9 +10,13 @@ namespace HordeSimulator.ECS
         public int Wave;                 // 1-based wave inside the current run
         public int Run;                  // how many runs started this session
         public float BattleTime;
-        /// <summary>Chosen spawn point (world xz == grid cell coords). Valid only if SpawnChosen == 1.</summary>
+        /// <summary>
+        /// Spawn point (world xz == grid cell coords). Set by the SetSpawnPoint command; after every spawn
+        /// UnitSpawnSystem rewrites it to where the horde actually stands (the default point if not chosen).
+        /// </summary>
         public float2 SpawnPoint;
-        public byte SpawnChosen;         // 0 → UnitSpawnSystem uses SpawnRules.DefaultPoint
+        /// <summary>1 = the player's point is in use; 0 → SpawnRules.DefaultPoint (also when the chosen point became unusable).</summary>
+        public byte SpawnChosen;
 
         public int RaidPoints;           // spent on ability charges, reset each wave
         public int UnitsSpawned;
