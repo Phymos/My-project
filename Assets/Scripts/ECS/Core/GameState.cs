@@ -1,0 +1,76 @@
+using Unity.Entities;
+using Unity.Mathematics;
+
+namespace HordeSimulator.ECS
+{
+    /// <summary>Singleton describing the current siege. Lives on the "Game" entity.</summary>
+    public struct GameState : IComponentData
+    {
+        public GamePhase Phase;
+        public int Wave;                 // 1-based wave inside the current run
+        public int Run;                  // how many runs started this session
+        public float BattleTime;
+        public SpawnCorridor Corridor;
+
+        public int RaidPoints;           // spent on ability charges, reset each wave
+        public int UnitsSpawned;
+        public int UnitsAlive;           // refreshed by GameFlowSystem
+        public int UnitsKilled;          // this battle
+        public float BiomassEarned;      // this battle (presentation banks it)
+
+        // flags consumed by other systems
+        public byte RequestCastleBuild;  // CastleBuildSystem rebuilds layout
+        public byte RequestSpawn;        // UnitSpawnSystem (re)spawns horde
+        public byte RequestClearUnits;   // UnitSpawnSystem destroys all units
+        public byte CitadelDestroyed;    // set by WallDamageSystem
+        public byte ResultBanked;        // presentation sets when biomass was saved
+        public byte NewRun;              // castle memory is reset on next build
+
+        // decoy target (DecoySwarm ability)
+        public float2 DecoyTarget;
+        public float DecoyTimeLeft;
+    }
+
+    /// <summary>Tag for the entity that holds GameState and the command/charge buffers.</summary>
+    public struct GameTag : IComponentData { }
+
+    /// <summary>UI → simulation command queue (buffer on the Game entity).</summary>
+    [InternalBufferCapacity(8)]
+    public struct GameCommand : IBufferElementData
+    {
+        public GameCommandType Type;
+        public int Arg;
+        public float2 Position;
+    }
+
+    /// <summary>Swarm ability charges bought for this wave (buffer on the Game entity).</summary>
+    [InternalBufferCapacity(8)]
+    public struct AbilityCharge : IBufferElementData
+    {
+        public AbilityType Type;
+        public int Charges;
+        public int Cost;
+        public int Bought;   // bought this preparation (can be sold back)
+    }
+
+    /// <summary>Validated ability usages waiting to be executed this frame.</summary>
+    [InternalBufferCapacity(4)]
+    public struct AbilityRequest : IBufferElementData
+    {
+        public AbilityType Type;
+        public float2 Position;
+    }
+
+    /// <summary>
+    /// Visual / log events (buffer on the Game entity). Presentation reads and clears them
+    /// every frame; the simulation only appends.
+    /// </summary>
+    [InternalBufferCapacity(16)]
+    public struct FxEvent : IBufferElementData
+    {
+        public FxType Type;
+        public float3 From;
+        public float3 To;
+        public float Radius;
+    }
+}

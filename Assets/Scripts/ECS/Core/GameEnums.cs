@@ -1,0 +1,84 @@
+namespace HordeSimulator.ECS
+{
+    /// <summary>High level phase of a single siege (one wave of a run).</summary>
+    public enum GamePhase : byte
+    {
+        Boot = 0,        // waiting for SubScene / singletons
+        Preparation = 1, // time frozen for the horde, player buys charges and picks corridor
+        Battle = 2,      // horde flows, castle AI reacts
+        Victory = 3,     // citadel destroyed
+        Defeat = 4       // horde wiped out or time limit reached
+    }
+
+    /// <summary>Swarm (player) abilities. Charge based, no cooldowns.</summary>
+    public enum AbilityType : byte
+    {
+        None = 0,
+        AcidSpit = 1,
+        FrenzyRush = 2,
+        DecoySwarm = 3,
+        Carapace = 4,
+        CorpseDetonation = 5,
+        Count = 6
+    }
+
+    /// <summary>Castle commander (AI) abilities. Charge based, no cooldowns.</summary>
+    public enum DefenseAbilityType : byte
+    {
+        None = 0,
+        Catapult = 1,
+        BoilingOil = 2,
+        FieldRepair = 3,
+        Sortie = 4,
+        Count = 5
+    }
+
+    /// <summary>Where the horde gathers before the siege starts.</summary>
+    public enum SpawnCorridor : byte
+    {
+        Center = 0,
+        Left = 1,
+        Right = 2,
+        Spread = 3
+    }
+
+    public enum SegmentKind : byte
+    {
+        Wall = 0,
+        Gate = 1,
+        Tower = 2,
+        Citadel = 3
+    }
+
+    /// <summary>Commands sent from UI / presentation into the simulation.</summary>
+    public enum GameCommandType : byte
+    {
+        None = 0,
+        StartBattle = 1,
+        BuyCharge = 2,      // Arg = AbilityType
+        SellCharge = 3,     // Arg = AbilityType
+        SetCorridor = 4,    // Arg = SpawnCorridor
+        UseAbility = 5,     // Arg = AbilityType, Position = target
+        Continue = 6,       // after Victory/Defeat
+        Surrender = 7,
+        RestartRun = 8
+    }
+
+    /// <summary>Short-lived visual events for the presentation layer.</summary>
+    public enum FxType : byte
+    {
+        None = 0,
+        TowerShot = 1,
+        CatapultImpact = 2,
+        SegmentDestroyed = 3,
+        AcidSplash = 4,
+        CorpseBlast = 5,
+        Repair = 6,
+        OilPour = 7,
+        Frenzy = 8,
+        Decoy = 9,
+        Carapace = 10,
+        SortieHorn = 11,
+        RampFormed = 12
+    }
+}

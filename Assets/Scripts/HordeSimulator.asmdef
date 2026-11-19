@@ -8,7 +8,9 @@
         "Unity.Collections",
         "Unity.Transforms",
         "Unity.Entities.Graphics",
-        "Unity.Scenes"
+        "Unity.Scenes",
+        "Unity.Entities.Hybrid",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

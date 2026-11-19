@@ -1,0 +1,215 @@
+using Unity.Burst;
+using Unity.Entities;
+using Unity.Mathematics;
+
+namespace HordeSimulator.ECS
+{
+    /// <summary>
+    /// The game loop state machine: Boot → Preparation → Battle → Victory/Defeat → Preparation.
+    /// Consumes <see cref="GameCommand"/>s from the UI and turns ability usages into
+    /// <see cref="AbilityRequest"/>s (charge bookkeeping lives here, effects in SwarmAbilitySystem).
+    /// </summary>
+    [BurstCompile]
+    [UpdateInGroup(typeof(HordeSimulationGroup), OrderFirst = true)]
+    public partial struct GameFlowSystem : ISystem
+    {
+        private EntityQuery _units;
+
+        [BurstCompile]
+        public void OnCreate(ref SystemState state)
+        {
+            state.RequireForUpdate<GameState>();
+            state.RequireForUpdate<GameConfig>();
+            _units = SystemAPI.QueryBuilder().WithAll<UnitComponent>().Build();
+        }
+
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state)
+        {
+            var gameEntity = SystemAPI.GetSingletonEntity<GameState>();
+            var config = SystemAPI.GetSingleton<GameConfig>();
+            var upgrades = SystemAPI.HasSingleton<HordeUpgrades>() ? SystemAPI.GetSingleton<HordeUpgrades>() : HordeUpgrades.Default;
+            var game = SystemAPI.GetComponent<GameState>(gameEntity);
+            var commands = SystemAPI.GetBuffer<GameCommand>(gameEntity);
+            var charges = SystemAPI.GetBuffer<AbilityCharge>(gameEntity);
+            var requests = SystemAPI.GetBuffer<AbilityRequest>(gameEntity);
+            float dt = SystemAPI.Time.DeltaTime;
+
+            // ---------------- Boot ----------------
+            if (game.Phase == GamePhase.Boot)
+            {
+                bool ready = SystemAPI.HasSingleton<CastleState>() &&
+                             SystemAPI.HasSingleton<SpawnSettingsComponent>() &&
+                             SystemAPI.HasSingleton<FlowFieldTagComponent>() &&
+                             SystemAPI.HasSingleton<BattlefieldData>();
+                if (!ready) return;
+                game.Run = 1;
+                BeginPreparation(ref game, charges, config, upgrades, newRun: true);
+            }
+
+            // ---------------- Commands ----------------
+            for (int i = 0; i < commands.Length; i++)
+            {
+                var cmd = commands[i];
+                switch (cmd.Type)
+                {
+                    case GameCommandType.StartBattle:
+                        if (game.Phase == GamePhase.Preparation)
+                        {
+                            game.Phase = GamePhase.Battle;
+                            game.BattleTime = 0f;
+                            game.UnitsKilled = 0;
+                            game.BiomassEarned = 0f;
+                            game.DecoyTimeLeft = 0f;
+                        }
+                        break;
+
+                    case GameCommandType.BuyCharge:
+                        if (game.Phase == GamePhase.Preparation)
+                        {
+                            int idx = FindCharge(charges, (AbilityType)cmd.Arg);
+                            if (idx >= 0)
+                            {
+                                var c = charges[idx];
+                                if (game.RaidPoints >= c.Cost && c.Charges < config.MaxChargesPerAbility)
+                                {
+                                    c.Charges++;
+                                    c.Bought++;
+                                    game.RaidPoints -= c.Cost;
+                                    charges[idx] = c;
+                                }
+                            }
+                        }
+                        break;
+
+                    case GameCommandType.SellCharge:
+                        if (game.Phase == GamePhase.Preparation)
+                        {
+                            int idx = FindCharge(charges, (AbilityType)cmd.Arg);
+                            if (idx >= 0 && charges[idx].Bought > 0)
+                            {
+                                var c = charges[idx];
+                                c.Charges--;
+                                c.Bought--;
+                                game.RaidPoints += c.Cost;
+                                charges[idx] = c;
+                            }
+                        }
+                        break;
+
+                    case GameCommandType.SetCorridor:
+                        if (game.Phase == GamePhase.Preparation && (SpawnCorridor)cmd.Arg != game.Corridor)
+                        {
+                            game.Corridor = (SpawnCorridor)cmd.Arg;
+                            game.RequestSpawn = 1;
+                        }
+                        break;
+
+                    case GameCommandType.UseAbility:
+                        if (game.Phase == GamePhase.Battle)
+                        {
+                            int idx = FindCharge(charges, (AbilityType)cmd.Arg);
+                            if (idx >= 0 && charges[idx].Charges > 0)
+                            {
+                                var c = charges[idx];
+                                c.Charges--;
+                                charges[idx] = c;
+                                requests.Add(new AbilityRequest { Type = c.Type, Position = cmd.Position });
+                            }
+                        }
+                        break;
+
+                    case GameCommandType.Surrender:
+                        if (game.Phase == GamePhase.Battle) EndBattle(ref game, config, victory: false);
+                        break;
+
+                    case GameCommandType.Continue:
+                        if (game.Phase == GamePhase.Victory)
+                        {
+                            game.Wave++;
+                            BeginPreparation(ref game, charges, config, upgrades, newRun: false);
+                        }
+                        else if (game.Phase == GamePhase.Defeat)
+                        {
+                            game.Run++;
+                            game.Wave = 1;
+                            BeginPreparation(ref game, charges, config, upgrades, newRun: true);
+                        }
+                        break;
+
+                    case GameCommandType.RestartRun:
+                        game.Run++;
+                        game.Wave = 1;
+                        BeginPreparation(ref game, charges, config, upgrades, newRun: true);
+                        break;
+                }
+            }
+            commands.Clear();
+
+            // safety: without a presentation layer nobody drains FX events
+            var fx = SystemAPI.GetBuffer<FxEvent>(gameEntity);
+            if (fx.Length > 512) fx.Clear();
+
+            // ---------------- Battle tick ----------------
+            if (game.Phase == GamePhase.Battle && game.RequestSpawn == 0)
+            {
+                game.BattleTime += dt;
+                if (game.DecoyTimeLeft > 0f) game.DecoyTimeLeft = math.max(0f, game.DecoyTimeLeft - dt);
+
+                game.UnitsAlive = _units.CalculateEntityCount();
+                game.UnitsKilled = math.max(0, game.UnitsSpawned - game.UnitsAlive);
+                game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill;
+
+                if (game.CitadelDestroyed == 1)
+                    EndBattle(ref game, config, victory: true);
+                else if (game.UnitsAlive == 0 || game.BattleTime >= config.BattleTimeLimit)
+                    EndBattle(ref game, config, victory: false);
+            }
+            else if (game.Phase == GamePhase.Preparation && game.RequestSpawn == 0)
+            {
+                game.UnitsAlive = _units.CalculateEntityCount();
+            }
+
+            SystemAPI.SetComponent(gameEntity, game);
+        }
+
+        private static void BeginPreparation(ref GameState game, DynamicBuffer<AbilityCharge> charges,
+            in GameConfig config, in HordeUpgrades upgrades, bool newRun)
+        {
+            game.Phase = GamePhase.Preparation;
+            if (game.Wave < 1) game.Wave = 1;
+            game.BattleTime = 0f;
+            game.UnitsKilled = 0;
+            game.BiomassEarned = 0f;
+            game.CitadelDestroyed = 0;
+            game.ResultBanked = 0;
+            game.DecoyTimeLeft = 0f;
+            game.RequestCastleBuild = 1;
+            game.RequestSpawn = 1;
+            if (newRun) game.NewRun = 1;
+            game.RaidPoints = config.BaseRaidPoints + config.RaidPointsPerWave * (game.Wave - 1) + upgrades.BonusRaidPoints;
+
+            for (int i = 0; i < charges.Length; i++)
+            {
+                var c = charges[i];
+                c.Charges = 0;
+                c.Bought = 0;
+                charges[i] = c;
+            }
+        }
+
+        private static void EndBattle(ref GameState game, in GameConfig config, bool victory)
+        {
+            game.Phase = victory ? GamePhase.Victory : GamePhase.Defeat;
+            game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill + (victory ? config.VictoryBiomassBonus * game.Wave : 0);
+            game.DecoyTimeLeft = 0f;
+        }
+
+        private static int FindCharge(DynamicBuffer<AbilityCharge> charges, AbilityType type)
+        {
+            for (int i = 0; i < charges.Length; i++)
+                if (charges[i].Type == type) return i;
+            return -1;
+        }
+    }
+}
