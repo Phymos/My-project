@@ -16,10 +16,10 @@ namespace HordeSimulator.ECS
         public float cellSize = 1f;
 
         [Header("Target")]
-        [Tooltip("Grid cell the horde flows toward (usually center of far wall)")]
-        public Vector2Int targetCell = new Vector2Int(50, 95);
+        [Tooltip("Grid cell the horde flows toward (center of castle courtyard)")]
+        public Vector2Int targetCell = new Vector2Int(50, 74);
 
-        public class Baker : Baker<GridSettingsAuthoring>
+        public class Baker : Unity.Entities.Baker<GridSettingsAuthoring>
         {
             public override void Bake(GridSettingsAuthoring authoring)
             {

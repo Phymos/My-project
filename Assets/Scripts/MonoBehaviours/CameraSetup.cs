@@ -14,12 +14,15 @@ namespace HordeSimulator
         public float gridWorldWidth = 100f;
         public float gridWorldHeight = 100f;
 
-        [Tooltip("Camera pitch angle in degrees (0 = straight down, 90 = horizontal)")]
-        [Range(15f, 60f)]
-        public float pitchAngle = 30f;
+        [Tooltip("Camera pitch angle in degrees")]
+        [Range(20f, 75f)]
+        public float pitchAngle = 48f;
 
-        [Tooltip("Height above the grid center")]
-        public float cameraHeight = 80f;
+        [Tooltip("Height above the ground")]
+        public float cameraHeight = 65f;
+
+        [Tooltip("Z position of the camera behind the horde")]
+        public float cameraZ = 5f;
 
         void Start()
         {
@@ -29,13 +32,8 @@ namespace HordeSimulator
         void SetupCamera()
         {
             float centerX = gridWorldWidth * 0.5f;
-            float centerZ = gridWorldHeight * 0.5f;
-
-            // Position camera behind and above the center
-            float offsetZ = cameraHeight / Mathf.Tan(pitchAngle * Mathf.Deg2Rad);
-
-            transform.position = new Vector3(centerX, cameraHeight, centerZ - offsetZ * 0.5f);
-            transform.rotation = Quaternion.Euler(pitchAngle + 20f, 0f, 0f);
+            transform.position = new Vector3(centerX, cameraHeight, cameraZ);
+            transform.rotation = Quaternion.Euler(pitchAngle, 0f, 0f);
         }
 
 #if UNITY_EDITOR

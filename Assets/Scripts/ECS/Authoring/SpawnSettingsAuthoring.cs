@@ -20,7 +20,7 @@ namespace HordeSimulator.ECS
         [Header("Unit Prefab")]
         public GameObject unitPrefab;
 
-        public class Baker : Baker<SpawnSettingsAuthoring>
+        public class Baker : Unity.Entities.Baker<SpawnSettingsAuthoring>
         {
             public override void Bake(SpawnSettingsAuthoring authoring)
             {

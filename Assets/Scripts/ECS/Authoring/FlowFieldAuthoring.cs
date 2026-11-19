@@ -10,7 +10,7 @@ namespace HordeSimulator.ECS
     /// </summary>
     public class FlowFieldAuthoring : MonoBehaviour
     {
-        public class Baker : Baker<FlowFieldAuthoring>
+        public class Baker : Unity.Entities.Baker<FlowFieldAuthoring>
         {
             public override void Bake(FlowFieldAuthoring authoring)
             {
