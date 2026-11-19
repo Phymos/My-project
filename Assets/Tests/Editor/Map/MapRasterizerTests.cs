@@ -102,5 +102,30 @@ namespace HordeSimulator.Tests
             Assert.AreEqual(CellType.Green, m.Get(32 + 10, 32));
             Assert.AreEqual(CellType.Ground, m.Get(32 + 20, 32));
         }
+
+        [Test]
+        public void Multipolygon_NoClosedOuter_PaintsNothing()
+        {
+            var rel = new OsmRelation();
+            rel.Tags["type"] = "multipolygon";
+            rel.Tags["natural"] = "water";
+            rel.Members.Add(Member("outer", Line(-20, -20, 20, -20, 20, 20)));
+            rel.Members.Add(Member("inner", Square(0, 0, 5)));
+            var d = new OsmData();
+            d.Relations.Add(rel);
+            Assert.AreEqual(0, Count(Raster(d), CellType.Water));
+        }
+
+        [Test]
+        public void Relation_NonMultipolygonType_IsIgnored()
+        {
+            var rel = new OsmRelation();
+            rel.Tags["type"] = "route";
+            rel.Tags["building"] = "yes";
+            rel.Members.Add(Member("outer", Square(0, 0, 10)));
+            var d = new OsmData();
+            d.Relations.Add(rel);
+            Assert.AreEqual(0, Count(Raster(d), CellType.Building));
+        }
     }
 }

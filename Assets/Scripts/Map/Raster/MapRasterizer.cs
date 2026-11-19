@@ -26,6 +26,7 @@ namespace HordeSimulator.Map
             }
             foreach (var r in data.Relations)
             {
+                if (Tag(r.Tags, "type") != "multipolygon") continue;
                 var outer = new List<List<GeoPoint>>();
                 var inner = new List<List<GeoPoint>>();
                 foreach (var m in r.Members)
@@ -33,10 +34,11 @@ namespace HordeSimulator.Map
                     if (m.Role == "inner") inner.Add(m.Geometry);
                     else outer.Add(m.Geometry);
                 }
+                var outerRings = RingAssembler.Join(outer);
+                if (outerRings.Count == 0) continue; // dış halka yoksa yalnız delikler dolmasın
                 var rings = new List<List<Vector2>>();
-                foreach (var ring in RingAssembler.Join(outer)) rings.Add(Project(ring, proj));
+                foreach (var ring in outerRings) rings.Add(Project(ring, proj));
                 foreach (var ring in RingAssembler.Join(inner)) rings.Add(Project(ring, proj));
-                if (rings.Count == 0) continue;
                 Classify(r.Tags, rings, r.Id, green, water, buildings, buildingOsmIds);
             }
 
@@ -111,7 +113,7 @@ namespace HordeSimulator.Map
             if (Tag(tags, "leisure") == "park" || landuse == "grass" || landuse == "forest" || natural == "wood")
                 green.Add(rings);
 
-            if (natural == "water" || Tag(tags, "waterway") == "riverbank" || landuse == "reservoir" || Tag(tags, "water") != null)
+            if (natural == "water" || Tag(tags, "waterway") == "riverbank" || landuse == "reservoir" || (Tag(tags, "water") != null && Tag(tags, "water") != "no"))
                 water.Add(rings);
         }
 
