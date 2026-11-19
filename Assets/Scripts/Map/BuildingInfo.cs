@@ -1,0 +1,74 @@
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEngine;
+
+namespace HordeSimulator.Map
+{
+    public enum BuildingKind : byte { Residential, Commercial, Religious, School, Hospital, Industrial, Other }
+
+    public class BuildingInfo
+    {
+        public int Id;
+        public long OsmId;
+        /// <summary>Hücre sınırları (Min dahil, Max dahil değil).</summary>
+        public RectInt Bounds;
+        public int CellCount;
+        public float HeightMeters;
+        public BuildingKind Kind;
+        /// <summary>En yakın Road hücresi; 40 hücre içinde yol yoksa (-1,-1).</summary>
+        public Vector2Int NearestRoadCell = new Vector2Int(-1, -1);
+    }
+
+    public static class BuildingKinds
+    {
+        public const float DefaultHeight = 6f;
+        public const float MetersPerLevel = 3f;
+
+        public static BuildingKind FromTags(Dictionary<string, string> tags)
+        {
+            string b;
+            tags.TryGetValue("building", out b);
+            string amenity;
+            tags.TryGetValue("amenity", out amenity);
+            if (amenity == "place_of_worship") return BuildingKind.Religious;
+            switch (b)
+            {
+                case "house": case "residential": case "apartments": case "detached":
+                    return BuildingKind.Residential;
+                case "commercial": case "retail": case "office":
+                    return BuildingKind.Commercial;
+                case "church": case "mosque": case "cathedral": case "chapel": case "temple": case "synagogue":
+                    return BuildingKind.Religious;
+                case "school": case "university":
+                    return BuildingKind.School;
+                case "hospital":
+                    return BuildingKind.Hospital;
+                case "industrial": case "warehouse":
+                    return BuildingKind.Industrial;
+                default:
+                    return BuildingKind.Other;
+            }
+        }
+
+        /// <summary>height etiketi, yoksa building:levels * 3 m, yoksa 6 m. Geçersiz değer sonraki kurala düşer.</summary>
+        public static float HeightFromTags(Dictionary<string, string> tags)
+        {
+            string s;
+            float v;
+            if (tags.TryGetValue("height", out s) && TryParseNumber(s, out v) && v > 0f) return v;
+            if (tags.TryGetValue("building:levels", out s) && TryParseNumber(s, out v) && v > 0f) return v * MetersPerLevel;
+            return DefaultHeight;
+        }
+
+        static bool TryParseNumber(string s, out float v)
+        {
+            v = 0f;
+            if (string.IsNullOrEmpty(s)) return false;
+            s = s.Trim();
+            if (s.EndsWith("m")) s = s.Substring(0, s.Length - 1).Trim();
+            s = s.Replace(',', '.');
+            return float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                && !float.IsNaN(v) && !float.IsInfinity(v);
+        }
+    }
+}

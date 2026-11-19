@@ -17,12 +17,13 @@ namespace HordeSimulator.Map
             var water = new List<List<List<Vector2>>>();
             var buildings = new List<List<List<Vector2>>>();
             var buildingOsmIds = new List<long>();
+            var buildingTags = new List<Dictionary<string, string>>();
 
             foreach (var w in data.Ways)
             {
                 if (!w.IsClosed) continue;
                 var rings = new List<List<Vector2>> { Project(w.Geometry, proj) };
-                Classify(w.Tags, rings, w.Id, green, water, buildings, buildingOsmIds);
+                Classify(w.Tags, rings, w.Id, green, water, buildings, buildingOsmIds, buildingTags);
             }
             foreach (var r in data.Relations)
             {
@@ -39,7 +40,7 @@ namespace HordeSimulator.Map
                 var rings = new List<List<Vector2>>();
                 foreach (var ring in outerRings) rings.Add(Project(ring, proj));
                 foreach (var ring in RingAssembler.Join(inner)) rings.Add(Project(ring, proj));
-                Classify(r.Tags, rings, r.Id, green, water, buildings, buildingOsmIds);
+                Classify(r.Tags, rings, r.Id, green, water, buildings, buildingOsmIds, buildingTags);
             }
 
             // 1) Green
@@ -80,7 +81,8 @@ namespace HordeSimulator.Map
                 DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Bridge);
             }
 
-            FinalizeBuildings(map, buildingIdByCell, buildingOsmIds);
+            FinalizeBuildings(map, buildingIdByCell, buildingOsmIds, buildingTags);
+            ComputeNearestRoads(map);
             return map;
         }
 
@@ -99,13 +101,14 @@ namespace HordeSimulator.Map
 
         static void Classify(Dictionary<string, string> tags, List<List<Vector2>> rings, long osmId,
             List<List<List<Vector2>>> green, List<List<List<Vector2>>> water,
-            List<List<List<Vector2>>> buildings, List<long> buildingOsmIds)
+            List<List<List<Vector2>>> buildings, List<long> buildingOsmIds, List<Dictionary<string, string>> buildingTags)
         {
             string building = Tag(tags, "building");
             if (building != null && building != "no")
             {
                 buildings.Add(rings);
                 buildingOsmIds.Add(osmId);
+                buildingTags.Add(tags);
             }
 
             string landuse = Tag(tags, "landuse");
@@ -216,7 +219,7 @@ namespace HordeSimulator.Map
         }
 
         /// <summary>Üzerine yol/su boyanan bina hücrelerini temizler, hücresiz binaları eler ve indeksleri sıkıştırır.</summary>
-        static void FinalizeBuildings(CityMap map, int[] idByCell, List<long> osmIds)
+        static void FinalizeBuildings(CityMap map, int[] idByCell, List<long> osmIds, List<Dictionary<string, string>> tags)
         {
             int size = map.Size;
             var counts = new int[osmIds.Count];
@@ -247,11 +250,46 @@ namespace HordeSimulator.Map
                     Id = remap[b],
                     OsmId = osmIds[b],
                     CellCount = counts[b],
-                    Bounds = new RectInt(minX[b], minZ[b], maxX[b] - minX[b] + 1, maxZ[b] - minZ[b] + 1)
+                    Bounds = new RectInt(minX[b], minZ[b], maxX[b] - minX[b] + 1, maxZ[b] - minZ[b] + 1),
+                    HeightMeters = BuildingKinds.HeightFromTags(tags[b]),
+                    Kind = BuildingKinds.FromTags(tags[b])
                 });
             }
             for (int i = 0; i < idByCell.Length; i++)
                 map.BuildingByCell[i] = idByCell[i] < 0 ? -1 : remap[idByCell[i]];
+        }
+
+        const int NearestRoadRadius = 40;
+
+        /// <summary>Her bina için sınır kutusunun merkezine en yakın Road hücresi (40 hücre yarıçap, yoksa (-1,-1)).</summary>
+        static void ComputeNearestRoads(CityMap map)
+        {
+            int size = map.Size;
+            foreach (var b in map.Buildings)
+            {
+                int cx = b.Bounds.x + b.Bounds.width / 2;
+                int cz = b.Bounds.y + b.Bounds.height / 2;
+                int x0 = Mathf.Max(0, b.Bounds.xMin - NearestRoadRadius), x1 = Mathf.Min(size - 1, b.Bounds.xMax - 1 + NearestRoadRadius);
+                int z0 = Mathf.Max(0, b.Bounds.yMin - NearestRoadRadius), z1 = Mathf.Min(size - 1, b.Bounds.yMax - 1 + NearestRoadRadius);
+                long best = long.MaxValue;
+                var bestCell = new Vector2Int(-1, -1);
+                for (int z = z0; z <= z1; z++)
+                {
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        if (map.Cells[z * size + x] != (byte)CellType.Road) continue;
+                        // Bina kenarına uzaklık (bina içindeyse 0), yarıçap kutusu dışını ele.
+                        int dx = Mathf.Max(b.Bounds.xMin - x, 0, x - (b.Bounds.xMax - 1));
+                        int dz = Mathf.Max(b.Bounds.yMin - z, 0, z - (b.Bounds.yMax - 1));
+                        if (dx > NearestRoadRadius || dz > NearestRoadRadius) continue;
+                        long d = (long)dx * dx + (long)dz * dz;
+                        long dc = (long)(x - cx) * (x - cx) + (long)(z - cz) * (z - cz);
+                        long key = d * 1000000L + dc; // önce kenar uzaklığı, eşitlikte merkez uzaklığı
+                        if (key < best) { best = key; bestCell = new Vector2Int(x, z); }
+                    }
+                }
+                b.NearestRoadCell = bestCell;
+            }
         }
     }
 }

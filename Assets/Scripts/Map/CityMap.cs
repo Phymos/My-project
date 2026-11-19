@@ -13,15 +13,6 @@ namespace HordeSimulator.Map
         }
     }
 
-    public class BuildingInfo
-    {
-        public int Id;
-        public long OsmId;
-        public int CellCount;
-        /// <summary>Hücre sınırları (Min dahil, Max dahil değil).</summary>
-        public RectInt Bounds;
-    }
-
     /// <summary>Kare hücre ızgarası. Hücre (0,0) güneybatı köşesidir; x doğuya, z kuzeye artar.</summary>
     public class CityMap
     {
