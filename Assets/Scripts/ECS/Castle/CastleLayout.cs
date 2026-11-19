@@ -24,6 +24,13 @@ namespace HordeSimulator.ECS
         public static int2 CitadelMin => new int2(CitadelX0, CitadelZ0);
         public static int2 CitadelMax => new int2(CitadelX1, CitadelZ1);
 
+        /// <summary>
+        /// Castle bounding box (corner towers overhang by 1 cell) relative to the citadel center (49,70).
+        /// Inclusive cells X0-1..X1 x Z0-1..Z1; RectInt max is exclusive.
+        /// </summary>
+        public static UnityEngine.RectInt FootprintRelative => new UnityEngine.RectInt(
+            X0 - 1 - 49, Z0 - 1 - 70, X1 - (X0 - 1) + 1, Z1 - (Z0 - 1) + 1);
+
         public struct Context
         {
             public GameConfig Config;
