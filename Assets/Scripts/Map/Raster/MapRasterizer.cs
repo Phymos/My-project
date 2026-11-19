@@ -1,0 +1,255 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace HordeSimulator.Map
+{
+    public static class MapRasterizer
+    {
+        /// <summary>Boyama sırası: Ground → Green → Water → Building → Road → Bridge (sonraki öncekini ezer).</summary>
+        public static CityMap Rasterize(OsmData data, double centerLat, double centerLon, int size = 320, float metersPerCell = 2.5f)
+        {
+            var map = new CityMap(size, metersPerCell, centerLat, centerLon);
+            var proj = new GeoProjection(centerLat, centerLon, metersPerCell, size);
+            var cells = map.Cells;
+
+            // Çokgen alanlar: her biri halka listesi (dış + iç halkalar birlikte çift-tek ile doldurulur).
+            var green = new List<List<List<Vector2>>>();
+            var water = new List<List<List<Vector2>>>();
+            var buildings = new List<List<List<Vector2>>>();
+            var buildingOsmIds = new List<long>();
+
+            foreach (var w in data.Ways)
+            {
+                if (!w.IsClosed) continue;
+                var rings = new List<List<Vector2>> { Project(w.Geometry, proj) };
+                Classify(w.Tags, rings, w.Id, green, water, buildings, buildingOsmIds);
+            }
+            foreach (var r in data.Relations)
+            {
+                var outer = new List<List<GeoPoint>>();
+                var inner = new List<List<GeoPoint>>();
+                foreach (var m in r.Members)
+                {
+                    if (m.Role == "inner") inner.Add(m.Geometry);
+                    else outer.Add(m.Geometry);
+                }
+                var rings = new List<List<Vector2>>();
+                foreach (var ring in RingAssembler.Join(outer)) rings.Add(Project(ring, proj));
+                foreach (var ring in RingAssembler.Join(inner)) rings.Add(Project(ring, proj));
+                if (rings.Count == 0) continue;
+                Classify(r.Tags, rings, r.Id, green, water, buildings, buildingOsmIds);
+            }
+
+            // 1) Green
+            foreach (var rings in green)
+                CellPainter.FillPolygon(rings, size, i => cells[i] = (byte)CellType.Green);
+
+            // 2) Water: çokgenler, nehir/kanal çizgileri, deniz
+            foreach (var rings in water)
+                CellPainter.FillPolygon(rings, size, i => cells[i] = (byte)CellType.Water);
+            foreach (var w in data.Ways)
+            {
+                float width = WaterLineWidth(w.Tags);
+                if (width <= 0f || IsTunnel(w.Tags)) continue;
+                DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Water);
+            }
+            PaintSea(data, proj, size, cells);
+
+            // 3) Building
+            var buildingIdByCell = new int[size * size];
+            for (int i = 0; i < buildingIdByCell.Length; i++) buildingIdByCell[i] = -1;
+            for (int b = 0; b < buildings.Count; b++)
+            {
+                int id = b;
+                CellPainter.FillPolygon(buildings[b], size, i => { cells[i] = (byte)CellType.Building; buildingIdByCell[i] = id; });
+            }
+
+            // 4) Road, 5) Bridge
+            foreach (var w in data.Ways)
+            {
+                float width = RoadWidth(w.Tags);
+                if (width <= 0f || IsTunnel(w.Tags) || IsBridge(w.Tags)) continue;
+                DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Road);
+            }
+            foreach (var w in data.Ways)
+            {
+                float width = RoadWidth(w.Tags);
+                if (width <= 0f || IsTunnel(w.Tags) || !IsBridge(w.Tags)) continue;
+                DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Bridge);
+            }
+
+            FinalizeBuildings(map, buildingIdByCell, buildingOsmIds);
+            return map;
+        }
+
+        static List<Vector2> Project(List<GeoPoint> pts, GeoProjection proj)
+        {
+            var l = new List<Vector2>(pts.Count);
+            foreach (var p in pts) l.Add(proj.ToCell(p));
+            return l;
+        }
+
+        static string Tag(Dictionary<string, string> tags, string key)
+        {
+            string v;
+            return tags.TryGetValue(key, out v) ? v : null;
+        }
+
+        static void Classify(Dictionary<string, string> tags, List<List<Vector2>> rings, long osmId,
+            List<List<List<Vector2>>> green, List<List<List<Vector2>>> water,
+            List<List<List<Vector2>>> buildings, List<long> buildingOsmIds)
+        {
+            string building = Tag(tags, "building");
+            if (building != null && building != "no")
+            {
+                buildings.Add(rings);
+                buildingOsmIds.Add(osmId);
+            }
+
+            string landuse = Tag(tags, "landuse");
+            string natural = Tag(tags, "natural");
+            if (Tag(tags, "leisure") == "park" || landuse == "grass" || landuse == "forest" || natural == "wood")
+                green.Add(rings);
+
+            if (natural == "water" || Tag(tags, "waterway") == "riverbank" || landuse == "reservoir" || Tag(tags, "water") != null)
+                water.Add(rings);
+        }
+
+        static bool IsTunnel(Dictionary<string, string> tags)
+        {
+            string v = Tag(tags, "tunnel");
+            return v != null && v != "no";
+        }
+
+        static bool IsBridge(Dictionary<string, string> tags)
+        {
+            string v = Tag(tags, "bridge");
+            return v != null && v != "no";
+        }
+
+        /// <summary>Yol genişliği (hücre); highway değilse 0.</summary>
+        static float RoadWidth(Dictionary<string, string> tags)
+        {
+            string h = Tag(tags, "highway");
+            if (h == null) return 0f;
+            switch (h)
+            {
+                case "motorway": case "motorway_link": case "trunk": case "trunk_link":
+                case "primary": case "primary_link":
+                    return 4f;
+                case "secondary": case "secondary_link": case "tertiary": case "tertiary_link":
+                    return 3f;
+                case "residential": case "unclassified": case "service": case "living_street":
+                    return 2f;
+                case "proposed": case "construction": case "platform": case "elevator":
+                    return 0f;
+                default: // footway, path, pedestrian, cycleway, steps ve diğer bilinmeyenler
+                    return 1f;
+            }
+        }
+
+        static float WaterLineWidth(Dictionary<string, string> tags)
+        {
+            switch (Tag(tags, "waterway"))
+            {
+                case "river": return 6f;
+                case "canal": return 3f;
+                case "stream": case "ditch": case "drain": return 1f;
+                default: return 0f;
+            }
+        }
+
+        static void DrawWay(OsmWay w, float width, GeoProjection proj, int size, System.Action<int> paint)
+        {
+            if (w.Geometry.Count == 0) return;
+            if (w.Geometry.Count == 1)
+            {
+                var p = proj.ToCell(w.Geometry[0]);
+                CellPainter.DrawLine(p, p, width, size, paint);
+                return;
+            }
+            var prev = proj.ToCell(w.Geometry[0]);
+            for (int i = 1; i < w.Geometry.Count; i++)
+            {
+                var cur = proj.ToCell(w.Geometry[i]);
+                CellPainter.DrawLine(prev, cur, width, size, paint);
+                prev = cur;
+            }
+        }
+
+        /// <summary>Kıyı çizgisi maskesi çizilir; her segmentin sağına tohum atılır, maskeyi geçmeden taşırılıp Water yazılır.</summary>
+        static void PaintSea(OsmData data, GeoProjection proj, int size, byte[] cells)
+        {
+            var mask = new bool[size * size];
+            var seeds = new List<Vector2Int>();
+            bool any = false;
+            foreach (var w in data.Ways)
+            {
+                if (Tag(w.Tags, "natural") != "coastline" || w.Geometry.Count < 2) continue;
+                any = true;
+                var prev = proj.ToCell(w.Geometry[0]);
+                for (int i = 1; i < w.Geometry.Count; i++)
+                {
+                    var cur = proj.ToCell(w.Geometry[i]);
+                    CellPainter.DrawLine(prev, cur, 1f, size, k => mask[k] = true);
+
+                    Vector2 a = prev, b = cur;
+                    if (CellPainter.ClipSegment(ref a, ref b, size))
+                    {
+                        Vector2 d = b - a;
+                        if (d.sqrMagnitude > 1e-6f)
+                        {
+                            d.Normalize();
+                            var seed = (a + b) * 0.5f + new Vector2(d.y, -d.x) * 1.5f; // sağ dikme (kara solda)
+                            seeds.Add(new Vector2Int(Mathf.FloorToInt(seed.x), Mathf.FloorToInt(seed.y)));
+                        }
+                    }
+                    prev = cur;
+                }
+            }
+            if (!any) return;
+            var sea = CellPainter.FloodFill(mask, size, seeds);
+            for (int i = 0; i < sea.Length; i++)
+                if (sea[i]) cells[i] = (byte)CellType.Water;
+        }
+
+        /// <summary>Üzerine yol/su boyanan bina hücrelerini temizler, hücresiz binaları eler ve indeksleri sıkıştırır.</summary>
+        static void FinalizeBuildings(CityMap map, int[] idByCell, List<long> osmIds)
+        {
+            int size = map.Size;
+            var counts = new int[osmIds.Count];
+            var minX = new int[osmIds.Count]; var minZ = new int[osmIds.Count];
+            var maxX = new int[osmIds.Count]; var maxZ = new int[osmIds.Count];
+            for (int b = 0; b < osmIds.Count; b++) { minX[b] = minZ[b] = int.MaxValue; maxX[b] = maxZ[b] = int.MinValue; }
+
+            for (int i = 0; i < idByCell.Length; i++)
+            {
+                int b = idByCell[i];
+                if (b < 0) continue;
+                if (map.Cells[i] != (byte)CellType.Building) { idByCell[i] = -1; continue; }
+                int x = i % size, z = i / size;
+                counts[b]++;
+                if (x < minX[b]) minX[b] = x;
+                if (x > maxX[b]) maxX[b] = x;
+                if (z < minZ[b]) minZ[b] = z;
+                if (z > maxZ[b]) maxZ[b] = z;
+            }
+
+            var remap = new int[osmIds.Count];
+            for (int b = 0; b < osmIds.Count; b++)
+            {
+                if (counts[b] == 0) { remap[b] = -1; continue; }
+                remap[b] = map.Buildings.Count;
+                map.Buildings.Add(new BuildingInfo
+                {
+                    Id = remap[b],
+                    OsmId = osmIds[b],
+                    CellCount = counts[b],
+                    Bounds = new RectInt(minX[b], minZ[b], maxX[b] - minX[b] + 1, maxZ[b] - minZ[b] + 1)
+                });
+            }
+            for (int i = 0; i < idByCell.Length; i++)
+                map.BuildingByCell[i] = idByCell[i] < 0 ? -1 : remap[idByCell[i]];
+        }
+    }
+}
