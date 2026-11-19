@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -15,8 +16,15 @@ namespace HordeSimulator.Map
         const string BaseUrl = "https://nominatim.openstreetmap.org/search?format=json&limit=5&q=";
         static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(1.05);
 
-        readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
-        DateTime _lastRequestUtc = DateTime.MinValue;
+        // Nominatim sınırı tüm örnekler için ortaktır.
+        static readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
+        static DateTime _lastRequestUtc = DateTime.MinValue;
+
+        readonly HttpClient _http;
+
+        public Geocoder() : this(OsmClient.Http) { }
+
+        internal Geocoder(HttpClient http) { _http = http; }
 
         public async Task<List<GeocodeResult>> SearchAsync(string text, CancellationToken ct)
         {
@@ -29,8 +37,13 @@ namespace HordeSimulator.Map
                 _lastRequestUtc = DateTime.UtcNow;
 
                 string url = BaseUrl + Uri.EscapeDataString(text.Trim());
-                string body = await OsmClient.Http.GetStringAsync(url).ConfigureAwait(false);
-                return ParseResults(body);
+                using (var resp = await _http.GetAsync(url, ct).ConfigureAwait(false))
+                {
+                    if (resp.StatusCode != System.Net.HttpStatusCode.OK)
+                        throw new HttpRequestException("HTTP " + (int)resp.StatusCode);
+                    string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    return ParseResults(body);
+                }
             }
             finally
             {

@@ -70,9 +70,9 @@ namespace HordeSimulator.Map
                         var map = await Task.Run(() => Build(cached, lat, lon), ct).ConfigureAwait(false);
                         return new CityMapLoadResult { Map = map, Ok = true, FromCache = true };
                     }
-                    catch (OsmParseException)
+                    catch (OsmParseException e)
                     {
-                        // Bozuk önbellek: indirmeye düş.
+                        UnityEngine.Debug.LogWarning("Bozuk önbellek, indirilecek: " + e);
                     }
                 }
 
@@ -83,8 +83,9 @@ namespace HordeSimulator.Map
                     json = await _source.FetchAsync(OverpassQuery.Build(lat, lon, HalfSizeMeters), ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-                catch (Exception)
+                catch (Exception e)
                 {
+                    UnityEngine.Debug.LogWarning("Harita indirilemedi: " + e);
                     return Fail(NetworkErrorTr);
                 }
 
@@ -99,10 +100,12 @@ namespace HordeSimulator.Map
             }
             catch (OsmParseException e)
             {
+                UnityEngine.Debug.LogWarning("Harita ayrıştırılamadı: " + e);
                 return Fail(e.Message);
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                UnityEngine.Debug.LogWarning("Harita hazırlanamadı: " + e);
                 return Fail(GenericErrorTr);
             }
         }

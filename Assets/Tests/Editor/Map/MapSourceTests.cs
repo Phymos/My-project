@@ -97,7 +97,6 @@ namespace HordeSimulator.Tests
             var map = MapRasterizer.Rasterize(data, k.Lat, k.Lon);
             int buildings = map.Cells.Count(c => c == (byte)CellType.Building);
             int water = map.Cells.Count(c => c == (byte)CellType.Water);
-            UnityEngine.Debug.Log("KadikoyCounts building=" + buildings + " water=" + water);
             Assert.Greater(buildings, 500);
             Assert.Greater(water, 500);
         }

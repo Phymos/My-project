@@ -3,6 +3,7 @@
 # Sorgu metni OverpassQuery.Build ile aynıdır (800 m kutu + 20 m pay -> yarı boyut 420 m).
 # Veri kaynağı: OpenStreetMap katkıcıları (ODbL).
 # Kullanım: bash Tools/fetch-bundled-maps.sh [çıktıDizini]
+export LC_ALL=C
 cd "$(dirname "$0")/.." || exit 1
 OUT="${1:-Assets/StreamingAssets/Maps}"
 mkdir -p "$OUT"
