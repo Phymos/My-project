@@ -53,5 +53,13 @@ namespace HordeSimulator.Tests
         {
             Assert.Throws<OsmParseException>(() => OsmParser.Parse("<html>502"));
         }
+
+        [Test]
+        public void Parse_SkipsNullGeometryPoints()
+        {
+            var d = OsmParser.Parse(@"{""elements"":[
+              {""type"":""way"",""id"":2,""geometry"":[{""lat"":1,""lon"":1},null,{""lat"":5},{""lat"":2,""lon"":2}]}]}");
+            Assert.AreEqual(2, d.Ways[0].Geometry.Count);
+        }
     }
 }

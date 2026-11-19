@@ -77,7 +77,13 @@ namespace HordeSimulator.Map
             var list = new List<GeoPoint>();
             if (geom is JArray arr)
                 foreach (var p in arr)
-                    list.Add(new GeoPoint(p["lat"].Value<double>(), p["lon"].Value<double>()));
+                {
+                    if (!(p is JObject po)) continue;
+                    var lat = po["lat"];
+                    var lon = po["lon"];
+                    if (lat == null || lon == null || lat.Type == JTokenType.Null || lon.Type == JTokenType.Null) continue;
+                    list.Add(new GeoPoint(lat.Value<double>(), lon.Value<double>()));
+                }
             return list;
         }
     }
