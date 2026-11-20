@@ -200,6 +200,35 @@ Kararların nedenleri hazırlık ekranındaki "Şehir Savunması" panelinde yaz�
 - **Birden fazla sığınakta** doğma mesafesi kuralı yalnızca ilk sığınağa göre ölçülüyor.
 - **Görseller sade:** okçular bina üstünde tek bir işaret, binalar yıkılınca düz enkaz oluyor.
 
+### Güncelleme: güvenli bölge (mahalle) ve rastgelelik (20 Kasım 2026)
+
+Yavuz'un isteğiyle (Zombies Aren't Real'deki "safe zone" görünümü) değişti:
+
+- **Sığınak artık tek bina değil, bir mahalle bölgesi.**
+  - Boyut 1. dalgada yaklaşık 130 m; her dalga büyüyor, en fazla 200 m.
+  - Bölgeyi kesen **her sokak barikatla kapatılıyor**, bu yüzden sürü etrafından dolaşamıyor. Bu, eski "barikatlar kolay dolaşılıyor" açığını kapattı.
+  - Bölgenin en büyük 3 binası (dalgayla 5'e kadar) sığınak, yani hedef.
+  - Okçulu binalar bölgenin çevresinde.
+- **Görünüm:**
+  - Bölgedeki binalar açık mavi, sığınaklar koyu mavi, barikatlar sarı.
+  - Bölge sınırı ayrıca parlak bir çizgiyle çiziliyor, ama uzaktan zor seçiliyor (aşağıda açık işlerde).
+  - Seçim ekranı önizlemesi de bölgeyi gösteriyor.
+- **Rastgelelik:** yapay zeka en iyi 4 plan arasından puan ağırlıklı rastgele seçiyor.
+  - Aynı şehirde her yeni oyun farklı bölge kurabiliyor: 10 denemede şehir başına 3–4 ayrı yer çıktı.
+  - Tohum haritaya ve oyun sırasına bağlı; önizleme ilk oyunun planını gösteriyor.
+- **Harita:** ilk tur penceresi 240 hücre (600 m), dalga başına +40, en fazla 320.
+- **Ayarlar:**
+  - Barikat hücresi 0,6.
+  - Bütçe 140 + dalga başına 30.
+- **Ölçümler:**
+  - Planlayıcı 320'lik haritada yaklaşık 0,5 sn sürüyor.
+  - 4 hazır şehirde 10.000 birimle 120 sn içinde kuşatmalar bitmiyor ("devam ediyor"), sağ kalan 6.800–8.800.
+  - 100/100 test geçiyor.
+- **Açık işler:**
+  - Bölge şimdilik kare; sokaklara uyan düzensiz sınır sonraya kaldı.
+  - 5. dalgadan sonra ikinci bölge henüz yok.
+  - Parlak sınır çizgisi uzaktan zor seçiliyor.
+
 ## Bilinen sorunlar / açık işler
 
 - **Köşe sıkışması:** Birimler kule ile sur arasındaki iç köşelere yığılabiliyor (bir hücrede 1.000+). Orada sadece birkaç birim saldırabildiği için sürü verim kaybediyor. Görsel olarak "tümsek" gibi duruyor ama oynanışta düzeltilmeli. İki aday çözüm var: kule segmentlerinin dış köşelerini pahlamak, ya da saldırı slotlarını hücre yerine duvar yüzeyi boyunca dağıtmak.
