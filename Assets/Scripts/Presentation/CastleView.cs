@@ -272,7 +272,18 @@ namespace HordeSimulator.Presentation
             var verts = new List<Vector3>();
             var norms = new List<Vector3>();
             var tris = new List<int>();
-            if (cellsBySegment.TryGetValue(index, out var cells))
+            // a real building: its smooth OSM footprint (unit height, scaled by health like the rest)
+            bool polygon = false;
+            var city = HordeBridge.CurrentCity;
+            int buildingId = plan != null && index < plan.Structures.Count ? plan.Structures[index].BuildingId : -1;
+            if (city != null && buildingId >= 0 && buildingId < city.Buildings.Count)
+            {
+                var shape = city.Buildings[buildingId].Shape;
+                var wmin = HordeBridge.MapState.WindowMin;
+                if (shape != null && shape.Count == 1)
+                    polygon = PolygonMesh.AddPrism(verts, norms, tris, shape[0], 1f, new Vector2(-wmin.x - c.x, -wmin.y - c.y));
+            }
+            if (!polygon && cellsBySegment.TryGetValue(index, out var cells))
             {
                 cells.Sort();
                 for (int k = 0; k < cells.Count;)

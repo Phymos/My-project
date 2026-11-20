@@ -100,10 +100,21 @@ namespace HordeSimulator.Presentation
                 foreach (var c in cells)
                     _defended.Add((c.Index / w + window.yMin) * city.Size + c.Index % w + window.xMin);
             }
-            var boxes = MergeBoxes(city, GroundOverlayView.PlazaRect(site), window, _defended);
-
             float metersPerCell = city.MetersPerCell > 0f ? city.MetersPerCell : CityMapService.MetersPerCell;
             int kinds = System.Enum.GetValues(typeof(BuildingKind)).Length;
+
+            // 1) buildings with a clean single-ring footprint: real polygons (smooth edges)
+            var plaza = GroundOverlayView.PlazaRect(site);
+            var defendedIds = new HashSet<int>();
+            if (HordeBridge.CityDefenseActive)
+                foreach (var st in CityDefensePlanner.LastPlan.Structures)
+                    if (st.BuildingId >= 0) defendedIds.Add(st.BuildingId);
+            var districtIds = HordeBridge.CityDefenseActive ? CityDefensePlanner.LastPlan.DistrictBuildings : null;
+            var polygonDrawn = BuildPolygons(city, window, plaza, defendedIds, districtIds, metersPerCell, kinds);
+
+            // 2) everything else (multi-ring footprints, failed triangulations): merged cell boxes as before
+            foreach (int i in AllCellsOf(city, polygonDrawn)) _defended.Add(i);
+            var boxes = MergeBoxes(city, plaza, window, _defended);
             // groups[kind * 3 + (district ? 2 : inside ? 0 : 1)]
             var groups = new List<Box>[kinds * 3];
             var district = HordeBridge.CityDefenseActive ? CityDefensePlanner.LastPlan.DistrictBuildings : null;
@@ -180,6 +191,70 @@ namespace HordeSimulator.Presentation
                          (skip.Count == 0 || !skip.Contains(i));
             if (!isBuilding) return -1;
             return city.BuildingByCell != null && i < city.BuildingByCell.Length ? city.BuildingByCell[i] : -1;
+        }
+
+        /// <summary>
+        /// Draws every building whose OSM footprint is one clean ring as an extruded polygon, grouped by
+        /// colour (kind / inside the window / in the safe zone). Returns the ids drawn this way.
+        /// </summary>
+        private HashSet<int> BuildPolygons(CityMap city, RectInt window, RectInt plaza, HashSet<int> skipIds,
+            HashSet<int> districtIds, float metersPerCell, int kinds)
+        {
+            var drawn = new HashSet<int>();
+            var groups = new Dictionary<int, (List<Vector3> v, List<Vector3> n, List<int> i)>();
+            for (int b = 0; b < city.Buildings.Count; b++)
+            {
+                var info = city.Buildings[b];
+                if (info.Shape == null || info.Shape.Count != 1 || skipIds.Contains(b)) continue;
+                var c = info.Bounds.center;
+                var cell = new Vector2Int((int)c.x, (int)c.y);
+                if (plaza.width > 0 && plaza.Contains(cell)) continue;
+                bool inside = window.Contains(cell);
+                bool district = inside && districtIds != null && districtIds.Contains(b);
+                int kind = Mathf.Clamp((int)info.Kind, 0, kinds - 1);
+                int key = kind * 3 + (district ? 2 : inside ? 0 : 1);
+                if (!groups.TryGetValue(key, out var g))
+                    groups[key] = g = (new List<Vector3>(), new List<Vector3>(), new List<int>());
+                if (g.v.Count + PolygonMesh.VertexCount(info.Shape[0]) > MaxVerticesPerMesh)
+                {
+                    FlushPolygonGroup(key, g, kinds);
+                    groups[key] = g = (new List<Vector3>(), new List<Vector3>(), new List<int>());
+                }
+                if (PolygonMesh.AddPrism(g.v, g.n, g.i, info.Shape[0], HeightCells(info, metersPerCell), Vector2.zero))
+                    drawn.Add(b);
+            }
+            foreach (var kv in groups) FlushPolygonGroup(kv.Key, kv.Value, kinds);
+            return drawn;
+        }
+
+        private void FlushPolygonGroup(int key, (List<Vector3> v, List<Vector3> n, List<int> i) g, int kinds)
+        {
+            if (g.v.Count == 0) return;
+            var kind = (BuildingKind)(key / 3);
+            bool district = key % 3 == 2, inside = key % 3 != 1;
+            var color = KindColor(kind);
+            if (district) color = Color.Lerp(color, Color.white, 0.18f);
+            if (!inside) color = new Color(0.40f, 0.41f, 0.44f);
+
+            var mesh = new Mesh { name = $"CityPoly_{kind}_{key % 3}_{_meshes.Count}", indexFormat = IndexFormat.UInt32 };
+            mesh.SetVertices(g.v);
+            mesh.SetNormals(g.n);
+            mesh.SetIndices(g.i, MeshTopology.Triangles, 0);
+            mesh.RecalculateBounds();
+            _meshes.Add(mesh);
+            var go = new GameObject(mesh.name);
+            go.transform.SetParent(_root.transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = MaterialFactory.Lit(color, 0.1f);
+            r.shadowCastingMode = ShadowCastingMode.On;
+        }
+
+        private static IEnumerable<int> AllCellsOf(CityMap city, HashSet<int> buildings)
+        {
+            if (buildings.Count == 0 || city.BuildingByCell == null) yield break;
+            for (int i = 0; i < city.BuildingByCell.Length; i++)
+                if (city.BuildingByCell[i] >= 0 && buildings.Contains(city.BuildingByCell[i])) yield return i;
         }
 
         private static float HeightCells(BuildingInfo info, float metersPerCell)

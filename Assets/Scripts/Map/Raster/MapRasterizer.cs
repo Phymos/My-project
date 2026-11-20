@@ -6,7 +6,21 @@ namespace HordeSimulator.Map
     public static class MapRasterizer
     {
         /// <summary>Boyama sırası: Ground → Green → Water → Building → Road → Bridge (sonraki öncekini ezer).</summary>
-        public static CityMap Rasterize(OsmData data, double centerLat, double centerLon, int size = 320, float metersPerCell = 2.5f)
+        public static CityMap Rasterize(OsmData data, double centerLat, double centerLon, int size = 320, float metersPerCell = 2.5f,
+            int detailScale = 0)
+        {
+            var map = RasterizeCore(data, centerLat, centerLon, size, metersPerCell, cellsOnly: false);
+            if (detailScale > 1)
+            {
+                // fine terrain for drawing (roads / water / parks without stair steps)
+                var fine = RasterizeCore(data, centerLat, centerLon, size * detailScale, metersPerCell / detailScale, cellsOnly: true);
+                map.Detail = fine.Cells;
+                map.DetailScale = detailScale;
+            }
+            return map;
+        }
+
+        static CityMap RasterizeCore(OsmData data, double centerLat, double centerLon, int size, float metersPerCell, bool cellsOnly)
         {
             var map = new CityMap(size, metersPerCell, centerLat, centerLon);
             var proj = new GeoProjection(centerLat, centerLon, metersPerCell, size);
@@ -104,7 +118,8 @@ namespace HordeSimulator.Map
                 DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Bridge);
             }
 
-            FinalizeBuildings(map, buildingIdByCell, buildingOsmIds, buildingTags);
+            if (cellsOnly) return map;
+            FinalizeBuildings(map, buildingIdByCell, buildingOsmIds, buildingTags, buildings);
             ComputeNearestRoads(map);
             return map;
         }
@@ -260,7 +275,8 @@ namespace HordeSimulator.Map
         }
 
         /// <summary>Üzerine yol/su boyanan bina hücrelerini temizler, hücresiz binaları eler ve indeksleri sıkıştırır.</summary>
-        static void FinalizeBuildings(CityMap map, int[] idByCell, List<long> osmIds, List<Dictionary<string, string>> tags)
+        static void FinalizeBuildings(CityMap map, int[] idByCell, List<long> osmIds, List<Dictionary<string, string>> tags,
+            List<List<List<Vector2>>> shapes)
         {
             int size = map.Size;
             var counts = new int[osmIds.Count];
@@ -293,7 +309,8 @@ namespace HordeSimulator.Map
                     CellCount = counts[b],
                     Bounds = new RectInt(minX[b], minZ[b], maxX[b] - minX[b] + 1, maxZ[b] - minZ[b] + 1),
                     HeightMeters = BuildingKinds.HeightFromTags(tags[b]),
-                    Kind = BuildingKinds.FromTags(tags[b])
+                    Kind = BuildingKinds.FromTags(tags[b]),
+                    Shape = shapes[b].ConvertAll(r => r.ToArray())
                 });
             }
             for (int i = 0; i < idByCell.Length; i++)

@@ -23,6 +23,12 @@ namespace HordeSimulator.Map
         /// <summary>Hücredeki binanın Buildings indeksi, yoksa -1.</summary>
         public int[] BuildingByCell;
         public List<BuildingInfo> Buildings = new List<BuildingInfo>();
+        /// <summary>
+        /// Optional fine terrain for drawing only (Size·DetailScale squared, same CellType bytes), so roads
+        /// and water edges look smooth. Null when not rasterized (tests); views fall back to <see cref="Cells"/>.
+        /// </summary>
+        public byte[] Detail;
+        public int DetailScale;
 
         public CityMap(int size, float metersPerCell, double centerLat, double centerLon)
         {

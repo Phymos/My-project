@@ -113,7 +113,7 @@ namespace HordeSimulator.Map
         static CityMap Build(string json, double lat, double lon)
         {
             var data = OsmParser.Parse(json);
-            return MapRasterizer.Rasterize(data, lat, lon, MapSize, MetersPerCell);
+            return MapRasterizer.Rasterize(data, lat, lon, MapSize, MetersPerCell, detailScale: 4);
         }
 
         static CityMapLoadResult Fail(string msg)

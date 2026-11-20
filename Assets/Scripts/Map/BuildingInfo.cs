@@ -17,6 +17,11 @@ namespace HordeSimulator.Map
         public BuildingKind Kind;
         /// <summary>En yakın Road hücresi; 40 hücre içinde yol yoksa (-1,-1).</summary>
         public Vector2Int NearestRoadCell = new Vector2Int(-1, -1);
+        /// <summary>
+        /// Real footprint (OSM rings in map cell units, first ring outer). Used only for drawing smooth
+        /// buildings; gameplay uses the cells. Null if unknown.
+        /// </summary>
+        public List<Vector2[]> Shape;
     }
 
     public static class BuildingKinds

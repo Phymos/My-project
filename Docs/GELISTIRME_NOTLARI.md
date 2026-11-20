@@ -257,6 +257,15 @@ Tasarım: `Docs/specs/2026-11-20-vatandaslar-tasarim.md`. Yavuz "istediğin gibi
   - Sürü zehir yeşili; kamera arka planı koyu lacivert.
 - **Açık işler:** denge 4. işte yapılacak.
 
+### Güncelleme: düzgün şehir görünümü (20 Kasım 2026)
+
+- **Binalar gerçek OSM şekilleriyle çiziliyor** (`PolygonMesh`: çatı üçgenlenir, her kenara duvar eklenir). Hücre basamakları kalmadı.
+  - Oyun mantığı (yol bulma, çarpışma) hâlâ 2,5 m'lik ızgarada; değişen yalnızca görüntü.
+  - Kadıköy'de 2059 binanın 2058'i tek halkalı çokgen. İç avlulu binalar eskisi gibi hücre bloklarıyla çiziliyor.
+  - Sığınaklar ve okçulu binalar da çokgen; barikatlar hücre bloğu olarak kaldı.
+- **Zemin 4 kat ince** (`CityMap.Detail`, 1280×1280): yol, su ve park kenarları düzgün. Bunu yalnızca oyuncunun yüklediği haritalar üretiyor (`CityMapService`); testler hızlı kalsın diye kullanmıyor.
+- **Ara sokaklar:** binaların ortak olmayan duvarları ızgarada 0,75 m içeri çekiliyor. Böylece 3–5 m'lik gerçek ara sokaklar 2,5 m'lik ızgarada kapanmıyor; Kadıköy'de bina kaplayan hücreler %18 azaldı.
+
 ## Bilinen sorunlar / açık işler
 
 - **Köşe sıkışması:** Birimler kule ile sur arasındaki iç köşelere yığılabiliyor (bir hücrede 1.000+). Orada sadece birkaç birim saldırabildiği için sürü verim kaybediyor. Görsel olarak "tümsek" gibi duruyor ama oynanışta düzeltilmeli. İki aday çözüm var: kule segmentlerinin dış köşelerini pahlamak, ya da saldırı slotlarını hücre yerine duvar yüzeyi boyunca dağıtmak.

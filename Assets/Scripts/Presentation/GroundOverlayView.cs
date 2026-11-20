@@ -265,14 +265,19 @@ namespace HordeSimulator.Presentation
             _terrainCity = city;
             _terrainSite = site;
             int size = city.Size;
+            // fine terrain (4x) when available: smooth road / water / park edges; buildings are meshes on top
+            bool fine = city.Detail != null && city.DetailScale > 1 && city.Detail.Length == size * size * city.DetailScale * city.DetailScale;
+            int scale = fine ? city.DetailScale : 1;
+            int texSize = size * scale;
 
-            if (_terrainTexture == null || _terrainTexture.width != size || _terrainTexture.height != size)
+            if (_terrainTexture == null || _terrainTexture.width != texSize || _terrainTexture.height != texSize)
             {
                 if (_terrainTexture != null) Destroy(_terrainTexture);
-                _terrainTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                _terrainTexture = new Texture2D(texSize, texSize, TextureFormat.RGBA32, false)
                 {
                     filterMode = FilterMode.Bilinear,
                     wrapMode = TextureWrapMode.Clamp,
+                    anisoLevel = 4,
                     name = "CityTerrain"
                 };
             }
@@ -282,17 +287,20 @@ namespace HordeSimulator.Presentation
             var plan = CityDefensePlanner.LastPlan;
             if (plan != null)
                 district = new RectInt(plan.District.XMin + window.xMin, plan.District.ZMin + window.yMin, plan.District.Width, plan.District.Height);
-            var pixels = new Color32[size * size];
-            for (int z = 0; z < size; z++)
-            for (int x = 0; x < size; x++)
+            var pixels = new Color32[texSize * texSize];
+            var safeTint = new Color32(70, 130, 185, 255);
+            for (int z = 0; z < texSize; z++)
+            for (int x = 0; x < texSize; x++)
             {
-                int i = z * size + x;
-                var t = (CellType)city.Cells[i];
-                var cell = new Vector2Int(x, z);
+                int i = z * texSize + x;
+                var cell = new Vector2Int(x / scale, z / scale);
+                var t = (CellType)(fine ? city.Detail[i] : city.Cells[cell.y * size + cell.x]);
                 if (plaza.Contains(cell)) t = CellType.Ground;
+                // under the building meshes the ground just continues (no dark halo around polygons)
+                if (fine && t == CellType.Building) t = CellType.Ground;
                 var c = ColorOf(t);
                 if (district.width > 0 && district.Contains(cell) && t != CellType.Water)
-                    c = Color32.Lerp(c, new Color32(70, 130, 185, 255), 0.35f); // the safe zone glows a little
+                    c = Color32.Lerp(c, safeTint, 0.35f); // the safe zone glows a little
                 pixels[i] = window.Contains(cell) ? c : Darken(c, CityView.OutsideBrightness);
             }
             _terrainTexture.SetPixels32(pixels);
