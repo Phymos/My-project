@@ -97,6 +97,9 @@ namespace HordeSimulator.Presentation
         }
 
         public static DynamicBuffer<WallSegment> Segments => EntityManager.GetBuffer<WallSegment>(CastleEntity, true);
+        public static DynamicBuffer<SegmentCell> SegmentCells => EntityManager.GetBuffer<SegmentCell>(CastleEntity, true);
+        /// <summary>True when this wave's castle is the city defense AI's plan (no castle / plaza).</summary>
+        public static bool CityDefenseActive => CityDefensePlanner.LastPlan != null;
         public static DynamicBuffer<TowerElement> Towers => EntityManager.GetBuffer<TowerElement>(CastleEntity, true);
         public static DynamicBuffer<PendingStrike> Strikes => EntityManager.GetBuffer<PendingStrike>(CastleEntity, true);
         public static DynamicBuffer<DamageZone> Zones => EntityManager.GetBuffer<DamageZone>(CastleEntity, true);
@@ -147,13 +150,7 @@ namespace HordeSimulator.Presentation
             if (!CanLoadMap("LoadCity")) return false;
             CurrentCity = map;
             CurrentSite = site;
-            ReplaceMapData(new MapData
-            {
-                Cells = new NativeArray<byte>(map.Cells, Allocator.Persistent),
-                Size = map.Size,
-                SiteCenter = new int2(site.x, site.y),
-                HasCity = 1
-            });
+            ReplaceMapData(MapData.FromCity(map, new int2(site.x, site.y)));
             Send(GameCommandType.LoadMap);
             return true;
         }
@@ -197,7 +194,7 @@ namespace HordeSimulator.Presentation
                 em.SetName(e, "MapData");
             }
             var old = _mapDataQuery.GetSingleton<MapData>();
-            if (old.Cells.IsCreated) old.Cells.Dispose();
+            old.DisposeArrays();
             _mapDataQuery.SetSingleton(data);
         }
 

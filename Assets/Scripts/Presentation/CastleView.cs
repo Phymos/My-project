@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using HordeSimulator.ECS;
+using HordeSimulator.Map;
 using UnityEngine;
 
 namespace HordeSimulator.Presentation
@@ -25,6 +26,9 @@ namespace HordeSimulator.Presentation
         public Color acidColor = new Color(0.55f, 0.9f, 0.15f);
         public Color repairColor = new Color(0.3f, 1f, 0.45f);
         public Color rampColor = new Color(0.35f, 0.12f, 0.12f);
+        public Color safeZoneColor = new Color(0.30f, 0.62f, 0.95f);
+        public Color garrisonColor = new Color(0.78f, 0.40f, 0.26f);
+        public Color barricadeColor = new Color(0.46f, 0.33f, 0.20f);
 
         private class SegmentVisual
         {
@@ -41,6 +45,7 @@ namespace HordeSimulator.Presentation
 
         private readonly List<SegmentVisual> _segments = new List<SegmentVisual>();
         private readonly List<GameObject> _archers = new List<GameObject>();
+        private readonly List<Mesh> _meshes = new List<Mesh>();
         private readonly List<Transform> _knights = new List<Transform>();
         private readonly List<Transform> _telegraphOuter = new List<Transform>();
         private readonly List<Transform> _telegraphInner = new List<Transform>();
@@ -79,10 +84,18 @@ namespace HordeSimulator.Presentation
         {
             foreach (var s in _segments) if (s.Root != null) Destroy(s.Root);
             foreach (var a in _archers) if (a != null) Destroy(a);
+            foreach (var m in _meshes) if (m != null) Destroy(m);
+            _meshes.Clear();
             _segments.Clear();
             _archers.Clear();
 
             var segments = HordeBridge.Segments;
+            var cellsBySegment = new Dictionary<int, List<int>>();
+            foreach (var sc in HordeBridge.SegmentCells)
+            {
+                if (!cellsBySegment.TryGetValue(sc.Segment, out var list)) cellsBySegment[sc.Segment] = list = new List<int>();
+                list.Add(sc.Index);
+            }
             for (int i = 0; i < segments.Length; i++)
             {
                 var seg = segments[i];
@@ -102,6 +115,13 @@ namespace HordeSimulator.Presentation
                 v.Root.transform.SetParent(_root, false);
                 var c = seg.Center;
                 v.Root.transform.position = new Vector3(c.x, 0f, c.y);
+
+                if (seg.CellList == 1)
+                {
+                    BuildCellSegment(v, i, seg, cellsBySegment);
+                    _segments.Add(v);
+                    continue;
+                }
 
                 var body = MaterialFactory.Primitive(PrimitiveType.Cube, "Body", v.Root.transform, MaterialFactory.Lit(v.BaseColor));
                 v.Body = body.transform;
@@ -162,6 +182,14 @@ namespace HordeSimulator.Presentation
                     if (!v.WasDestroyed)
                     {
                         v.WasDestroyed = true;
+                        if (seg.CellList == 1)
+                        {
+                            // city structure: collapses into a flat rubble field (walkable, slow)
+                            v.Body.localScale = new Vector3(1f, 0.12f, 1f);
+                            MaterialFactory.SetColor(v.Material, Color.Lerp(v.BaseColor, new Color(0.25f, 0.22f, 0.2f), 0.7f));
+                            SpawnRubble(v);
+                            continue;
+                        }
                         SpawnRubble(v);
                         v.Body.gameObject.SetActive(false);
                         // a low broken stump stays behind
@@ -185,6 +213,82 @@ namespace HordeSimulator.Presentation
                 if (seg.HitFlash > 0f) col = Color.Lerp(col, Color.white, 0.25f);
                 MaterialFactory.SetColor(v.Material, col);
             }
+        }
+
+        /// <summary>Irregular city structure: one mesh of unit-height cell boxes (merged per row), scaled in y by health.</summary>
+        private void BuildCellSegment(SegmentVisual v, int index, in WallSegment seg, Dictionary<int, List<int>> cellsBySegment)
+        {
+            float metersPerCell = CityMapService.MetersPerCell;
+            float meters = 0f;
+            var plan = CityDefensePlanner.LastPlan;
+            if (plan != null && index < plan.Structures.Count) meters = plan.Structures[index].HeightMeters;
+            switch (seg.Kind)
+            {
+                case SegmentKind.SafeZone: v.BaseColor = safeZoneColor; v.BaseHeight = Mathf.Max(3f, meters / metersPerCell); break;
+                case SegmentKind.Garrison: v.BaseColor = garrisonColor; v.BaseHeight = Mathf.Max(2.4f, meters / metersPerCell); break;
+                default: v.BaseColor = barricadeColor; v.BaseHeight = 1.8f; break;
+            }
+            v.Size = new Vector3(1f, v.BaseHeight, 1f);
+
+            int w = Mathf.Max(1, HordeBridge.Grid.GridWidth);
+            var c = seg.Center;
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var tris = new List<int>();
+            if (cellsBySegment.TryGetValue(index, out var cells))
+            {
+                cells.Sort();
+                for (int k = 0; k < cells.Count;)
+                {
+                    int x0 = cells[k] % w, z = cells[k] / w, x1 = x0 + 1;
+                    int j = k + 1;
+                    while (j < cells.Count && cells[j] == cells[j - 1] + 1 && cells[j] / w == z) { x1++; j++; }
+                    AddUnitBox(verts, norms, tris, x0 - c.x, z - c.y, x1 - c.x, z + 1 - c.y);
+                    k = j;
+                }
+            }
+            var mesh = new Mesh { name = $"Segment_{index}" };
+            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+
+            var body = new GameObject("Body");
+            body.transform.SetParent(v.Root.transform, false);
+            body.AddComponent<MeshFilter>().sharedMesh = mesh;
+            v.Renderer = body.AddComponent<MeshRenderer>();
+            v.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            v.Material = MaterialFactory.Instance(MaterialFactory.Lit(v.BaseColor));
+            v.Renderer.sharedMaterial = v.Material;
+            v.Body = body.transform;
+            v.Body.localScale = new Vector3(1f, v.BaseHeight, 1f);
+            v.Body.localPosition = Vector3.zero;
+            _meshes.Add(mesh);
+
+            if (seg.Kind == SegmentKind.SafeZone)
+            {
+                var pole = MaterialFactory.Primitive(PrimitiveType.Cylinder, "Flag", v.Root.transform, MaterialFactory.Unlit(safeZoneColor));
+                pole.transform.localScale = new Vector3(0.4f, 4f, 0.4f);
+                pole.transform.localPosition = new Vector3(0f, v.BaseHeight + 4f, 0f);
+            }
+        }
+
+        private static void AddUnitBox(List<Vector3> v, List<Vector3> n, List<int> idx, float x0, float z0, float x1, float z1)
+        {
+            void Quad(Vector3 normal, Vector3 a, Vector3 b, Vector3 c2, Vector3 d)
+            {
+                int s = v.Count;
+                v.Add(a); v.Add(b); v.Add(c2); v.Add(d);
+                for (int k = 0; k < 4; k++) n.Add(normal);
+                idx.Add(s); idx.Add(s + 1); idx.Add(s + 2);
+                idx.Add(s); idx.Add(s + 2); idx.Add(s + 3);
+            }
+            Quad(Vector3.up, new Vector3(x0, 1, z0), new Vector3(x0, 1, z1), new Vector3(x1, 1, z1), new Vector3(x1, 1, z0));
+            Quad(Vector3.back, new Vector3(x0, 0, z0), new Vector3(x0, 1, z0), new Vector3(x1, 1, z0), new Vector3(x1, 0, z0));
+            Quad(Vector3.forward, new Vector3(x1, 0, z1), new Vector3(x1, 1, z1), new Vector3(x0, 1, z1), new Vector3(x0, 0, z1));
+            Quad(Vector3.left, new Vector3(x0, 0, z1), new Vector3(x0, 1, z1), new Vector3(x0, 1, z0), new Vector3(x0, 0, z0));
+            Quad(Vector3.right, new Vector3(x1, 0, z0), new Vector3(x1, 1, z0), new Vector3(x1, 1, z1), new Vector3(x1, 0, z1));
         }
 
         private void SpawnRubble(SegmentVisual v)

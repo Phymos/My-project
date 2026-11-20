@@ -64,6 +64,14 @@ namespace HordeSimulator.ECS
         public int SpawnEdgeDepth;           // Edge rule: cells from the window border
         public int UnitsPerSpawnCell;
 
+        // ---------- City defense (İş 2) ----------
+        public float DefenseBudgetBase;      // points the AI spends on a city each wave
+        public float DefenseBudgetPerWave;
+        public float SafeZoneCost;
+        public float GarrisonCost;           // per garrisoned building
+        public float ArcherCost;             // per archer in it
+        public float BarricadeCellCost;
+
         public static GameConfig Default => new GameConfig
         {
             UnitBaseHealth = 10f,
@@ -111,7 +119,14 @@ namespace HordeSimulator.ECS
             SpawnRule = SpawnRule.FreePoint,
             SpawnMinDistance = 60,
             SpawnEdgeDepth = 3,
-            UnitsPerSpawnCell = 8
+            UnitsPerSpawnCell = 8,
+
+            DefenseBudgetBase = 100f,
+            DefenseBudgetPerWave = 25f,
+            SafeZoneCost = 30f,
+            GarrisonCost = 8f,
+            ArcherCost = 2f,
+            BarricadeCellCost = 1.5f
         };
     }
 

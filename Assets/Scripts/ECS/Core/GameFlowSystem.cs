@@ -64,6 +64,7 @@ namespace HordeSimulator.ECS
                             game.UnitsKilled = 0;
                             game.BiomassEarned = 0f;
                             game.DecoyTimeLeft = 0f;
+                            RememberSpawnDirection(ref state, game.SpawnPoint);
                         }
                         break;
 
@@ -277,6 +278,22 @@ namespace HordeSimulator.ECS
                 c.Bought = 0;
                 charges[i] = c;
             }
+        }
+
+        /// <summary>
+        /// City defense memory: which of 8 directions (seen from the window center) the horde attacked from.
+        /// The defense AI strengthens the routes from those directions next wave; reset on a new run.
+        /// </summary>
+        private void RememberSpawnDirection(ref SystemState state, float2 spawnPoint)
+        {
+            if (!SystemAPI.HasSingleton<CastleMemory>() || !SystemAPI.HasSingleton<GridSettingsComponent>()) return;
+            var grid = SystemAPI.GetSingleton<GridSettingsComponent>();
+            var center = new float2(grid.GridWidth, grid.GridHeight) * 0.5f;
+            int d = SpawnRules.Octant(center, spawnPoint);
+            var e = SystemAPI.GetSingletonEntity<CastleMemory>();
+            var m = SystemAPI.GetComponent<CastleMemory>(e);
+            if (d < 4) m.SpawnDirs0[d]++; else m.SpawnDirs1[d - 4]++;
+            SystemAPI.SetComponent(e, m);
         }
 
         /// <summary>Most cells the brush may paint: the horde can't be spread thinner than UnitsPerSpawnCell per cell.</summary>

@@ -43,11 +43,15 @@ namespace HordeSimulator.ECS
             if (game.ValueRO.NewRun == 1)
             {
                 memory.ValueRW.BreachesBySide = int4.zero;
+                memory.ValueRW.SpawnDirs0 = int4.zero;
+                memory.ValueRW.SpawnDirs1 = int4.zero;
                 game.ValueRW.NewRun = 0;
             }
 
             var segments = SystemAPI.GetBuffer<WallSegment>(castleEntity);
             var towers = SystemAPI.GetBuffer<TowerElement>(castleEntity);
+            var segmentCells = SystemAPI.GetBuffer<SegmentCell>(castleEntity);
+            segmentCells.Clear();
 
             var ctx = new CastleLayout.Context
             {
@@ -55,9 +59,35 @@ namespace HordeSimulator.ECS
                 Wave = math.max(1, game.ValueRO.Wave),
                 Breaches = memory.ValueRO.BreachesBySide
             };
-            CastleLayout.Build(ctx, segments, towers, out int citadel);
             var mapState = SystemAPI.HasSingleton<MapState>() ? SystemAPI.GetSingleton<MapState>() : default;
-            CastleLayout.Translate(segments, towers, mapState.CastleOffset);
+            MapData map = SystemAPI.TryGetSingleton(out MapData found) ? found : default;
+            var data = battlefield.ValueRW;
+            bool cityDefense = MapBuildSystem.HasCity(map) && mapState.HasCity == 1 &&
+                               map.BuildingIds.IsCreated && map.BuildingIds.Length == map.Size * map.Size;
+            FillTerrain(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState, clearPlaza: !cityDefense);
+
+            int citadel = -1;
+            CityDefensePlanner.LastPlan = null;
+            if (cityDefense)
+            {
+                var plan = PlanCity(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState, ctx.Wave, config, memory.ValueRO);
+                if (!plan.IsEmpty)
+                {
+                    citadel = CityDefensePlanner.Apply(plan, config, ctx.Wave, grid.GridWidth, segments, segmentCells, towers);
+                    CityDefensePlanner.LastPlan = plan;
+                    // spawn rules and the fallback flow target use the primary safe zone
+                    var g = grid;
+                    g.TargetCell = (int2)segments[citadel].Center;
+                    SystemAPI.SetSingleton(g);
+                    grid = g;
+                }
+            }
+            if (citadel < 0)
+            {
+                CastleLayout.Build(ctx, segments, towers, out citadel);
+                CastleLayout.Translate(segments, towers, mapState.CastleOffset);
+                if (cityDefense) FillTerrain(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState, clearPlaza: true);
+            }
             CastleLayout.FillDefenseCharges(ctx.Wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity));
 
             SystemAPI.GetBuffer<DamageZone>(castleEntity).Clear();
@@ -65,15 +95,13 @@ namespace HordeSimulator.ECS
             SystemAPI.GetBuffer<DefenderElement>(castleEntity).Clear();
 
             // corpses from the previous siege are cleared away
-            var data = battlefield.ValueRW;
             for (int i = 0; i < data.Corpses.Length; i++) data.Corpses[i] = 0;
 
             var ffEntity = SystemAPI.GetSingletonEntity<FlowFieldTagComponent>();
             var flow = SystemAPI.GetBuffer<FlowFieldCellComponent>(ffEntity);
-            MapData map = SystemAPI.TryGetSingleton(out MapData found) ? found : default;
-            FillTerrain(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState);
             FlowFieldSystem.EnsureSized(flow, grid.GridWidth * grid.GridHeight);
-            CastleLayout.StampGrid(segments, data.CellSegment, data.Terrain, flow, grid.GridWidth, grid.GridHeight, config);
+            CastleLayout.StampGrid(segments, data.CellSegment, data.Terrain, flow, grid.GridWidth, grid.GridHeight, config,
+                segmentCells);
 
             castle.ValueRW.CitadelSegment = citadel;
             castle.ValueRW.LayoutVersion++;
@@ -92,8 +120,30 @@ namespace HordeSimulator.ECS
                 state.EntityManager.AddComponent<FlowFieldDirtyTag>(ffEntity);
         }
 
+        /// <summary>Copies the window's terrain / building ids and runs the city defense AI.</summary>
+        private static DefensePlan PlanCity(NativeArray<byte> terrain, int width, int height, in MapData map,
+            in MapState mapState, int wave, in GameConfig config, in CastleMemory memory)
+        {
+            int n = width * height;
+            var t = new byte[n];
+            var ids = new int[n];
+            for (int z = 0; z < height; z++)
+            for (int x = 0; x < width; x++)
+            {
+                int i = z * width + x;
+                t[i] = terrain[i];
+                int mx = x + mapState.WindowMin.x, mz = z + mapState.WindowMin.y;
+                ids[i] = mx >= 0 && mz >= 0 && mx < map.Size && mz < map.Size ? map.BuildingIds[mz * map.Size + mx] : -1;
+            }
+            float[] heights = map.BuildingHeights.IsCreated ? map.BuildingHeights.ToArray() : null;
+            var dirs = new int[8];
+            for (int d = 0; d < 8; d++) dirs[d] = memory.SpawnDir(d);
+            return CityDefensePlanner.Plan(t, ids, heights, width, height, wave, config, dirs);
+        }
+
         /// <summary>Window cell types from the full map, castle plaza cleared to Ground. All Ground without a city.</summary>
-        private static void FillTerrain(NativeArray<byte> terrain, int width, int height, in MapData map, in MapState mapState)
+        private static void FillTerrain(NativeArray<byte> terrain, int width, int height, in MapData map, in MapState mapState,
+            bool clearPlaza)
         {
             if (!terrain.IsCreated || terrain.Length != width * height) return;
 
@@ -111,6 +161,8 @@ namespace HordeSimulator.ECS
                 bool inside = mx >= 0 && mz >= 0 && mx < map.Size && mz < map.Size;
                 terrain[z * width + x] = inside ? map.Cells[mz * map.Size + mx] : (byte)CellType.Water;
             }
+
+            if (!clearPlaza) return;
 
             // castle plaza: footprint + margin around the (moved) citadel center
             var rel = CastleLayout.FootprintRelative;

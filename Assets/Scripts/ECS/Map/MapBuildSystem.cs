@@ -108,7 +108,7 @@ namespace HordeSimulator.ECS
                 for (int i = 0; i < entities.Length; i++)
                 {
                     var data = em.GetComponentData<MapData>(entities[i]);
-                    if (data.Cells.IsCreated) data.Cells.Dispose();
+                    data.DisposeArrays();
                     em.SetComponentData(entities[i], new MapData());
                 }
                 entities.Dispose();

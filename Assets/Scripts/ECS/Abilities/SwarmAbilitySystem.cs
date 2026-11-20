@@ -55,7 +55,7 @@ namespace HordeSimulator.ECS
                             var seg = segments[s];
                             if (!seg.Blocks) continue;
                             if (DistanceToRect(req.Position, seg) > radius) continue;
-                            float frac = seg.Kind == SegmentKind.Citadel ? AbilityCatalog.AcidFractionOfMaxHealth * 0.4f
+                            float frac = SegmentKinds.IsObjective(seg.Kind) ? AbilityCatalog.AcidFractionOfMaxHealth * 0.4f
                                                                           : AbilityCatalog.AcidFractionOfMaxHealth;
                             seg.AcidDps = frac * seg.MaxHealth / AbilityCatalog.AcidDuration;
                             seg.AcidTime = AbilityCatalog.AcidDuration;

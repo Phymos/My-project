@@ -309,6 +309,7 @@ namespace HordeSimulator.Presentation
         /// <summary>Castle footprint + plaza margin around the site (full-map cells, max exclusive): cleared to Ground.</summary>
         public static RectInt PlazaRect(Vector2Int site)
         {
+            if (HordeBridge.CityDefenseActive) return new RectInt(0, 0, 0, 0); // city defense: no castle, no plaza
             var rel = CastleLayout.FootprintRelative;
             int m = MapSuitability.PlazaMargin;
             return new RectInt(site.x + rel.xMin - m, site.y + rel.yMin - m, rel.width + 2 * m, rel.height + 2 * m);

@@ -26,6 +26,19 @@ namespace HordeSimulator.ECS
     public struct CastleMemory : IComponentData
     {
         public int4 BreachesBySide;
+        /// <summary>City maps: how often the horde came from each of 8 directions (0 = east, counter-clockwise) this run.</summary>
+        public int4 SpawnDirs0;
+        public int4 SpawnDirs1;
+
+        public int SpawnDir(int i) => i < 4 ? SpawnDirs0[i] : SpawnDirs1[i - 4];
+    }
+
+    /// <summary>Cells of irregular segments (city buildings, barricades). Buffer on the castle entity.</summary>
+    [InternalBufferCapacity(0)]
+    public struct SegmentCell : IBufferElementData
+    {
+        public int Segment;
+        public int Index;   // grid cell index of the current window
     }
 
     /// <summary>One destructible piece of the castle (buffer on Castle entity).</summary>
@@ -41,6 +54,7 @@ namespace HordeSimulator.ECS
         public float MaxHealth;
         public byte Destroyed;
         public byte IsRamp;           // corpse ramp formed over it (walkable, not destroyed)
+        public byte CellList;         // 1 = its cells are listed in the SegmentCell buffer (Min/Max is only the bounding box)
 
         public int AttackersNow;      // units hitting it this frame
         public float Pressure;        // smoothed attackers + crowd in front (AI input)

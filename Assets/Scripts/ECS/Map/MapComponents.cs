@@ -14,10 +14,37 @@ namespace HordeSimulator.ECS
     public struct MapData : IComponentData
     {
         public NativeArray<byte> Cells;
+        /// <summary>Building id per full-map cell (-1 = none), same layout as Cells. May be empty (no defense planning).</summary>
+        public NativeArray<int> BuildingIds;
+        /// <summary>Height in meters per building id.</summary>
+        public NativeArray<float> BuildingHeights;
         public int Size;
         /// <summary>Citadel center cell in full-map coordinates (the defense site).</summary>
         public int2 SiteCenter;
         public byte HasCity;
+
+        /// <summary>Copies a rasterized city into Persistent arrays (caller owns them, see <see cref="DisposeArrays"/>).</summary>
+        public static MapData FromCity(HordeSimulator.Map.CityMap city, int2 site)
+        {
+            var heights = new NativeArray<float>(math.max(1, city.Buildings.Count), Allocator.Persistent);
+            for (int i = 0; i < city.Buildings.Count; i++) heights[i] = city.Buildings[i].HeightMeters;
+            return new MapData
+            {
+                Cells = new NativeArray<byte>(city.Cells, Allocator.Persistent),
+                BuildingIds = new NativeArray<int>(city.BuildingByCell, Allocator.Persistent),
+                BuildingHeights = heights,
+                Size = city.Size,
+                SiteCenter = site,
+                HasCity = 1
+            };
+        }
+
+        public void DisposeArrays()
+        {
+            if (Cells.IsCreated) Cells.Dispose();
+            if (BuildingIds.IsCreated) BuildingIds.Dispose();
+            if (BuildingHeights.IsCreated) BuildingHeights.Dispose();
+        }
     }
 
     /// <summary>

@@ -151,9 +151,12 @@ namespace HordeSimulator.ECS
         }
 
         /// <summary>-1 = impassable, otherwise the cost of stepping into the cell.</summary>
+        /// <summary>Extra flow cost of walking over rubble (units are also slowed there, see UnitMovementSystem).</summary>
+        public const float RubbleExtraCost = 1.5f;
+
         private static float EnterCost(in FlowFieldCellComponent cell)
         {
-            if (cell.IsWalkable == 1) return 1f;
+            if (cell.IsWalkable == 1) return cell.Rubble == 1 ? 1f + RubbleExtraCost : 1f;
             if (cell.WallCost > 0f) return 1f + cell.WallCost;
             return -1f;
         }

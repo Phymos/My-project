@@ -161,6 +161,45 @@ Varsayılan doğma noktası artık "en uzak izinli hücre" (boş haritada köşe
 - Küçük, ertelenen: arazi dokusu CPU'da okunabilir kalıyor, imleç her hücrede dokuyu baştan yüklüyor, Unlit zemin gölge almıyor, pencere kenarında 1 hücrelik bilineer karışım, `Bridge` yol erişimi sayılmıyor, bina sayısı sınır kutusu merkezine göre, bazı rasterleyici köşe durumlarında (çapraz kıyı sızıntısı, tersten başlayan halka birleştirme) test yok.
 - Test kapsamı: arayüz (`MapSelectPanel`, `CityView`) otomatik test edilmiyor, yalnızca Play modunda elle denendi.
 
+## Şehir savunması yapay zekası (İş 2, 20 Kasım 2026)
+
+Tasarım: `Docs/specs/2026-11-20-sehir-savunmasi-tasarim.md`
+
+**Ne değişti:** Şehir haritasında ortadaki kale ve kale meydanı kalktı; şehir olduğu gibi duruyor. Her dalga yapay zeka bir bütçeyle şehrin gerçek binalarından savunma kuruyor:
+
+- **Sığınak** (mavi bina, bayrak direği): asıl hedef. 1–2. dalgada 1, 3–4. dalgada 2, 5. dalgadan itibaren 3 sığınak var. Hepsi yıkılınca zafer gelir. Vatandaşlar 3. işte eklenince hedef onlar olacak.
+- **Okçulu bina** (turuncu): içinde okçu olan bina. Okçu sayısı binanın büyüklüğüne ve yüksekliğine bağlı.
+- **Barikat** (kahverengi alçak blok): dar sokağı kapatan, yıkılabilir engel.
+- **Sıradan binalar geçilmez.** Yıkılan sığınak, okçulu bina ve barikat **enkaza** döner. Enkaz yürünebilir ama birimleri %40 yavaşlatır ve yol hesabında ek maliyet taşır.
+
+**Yapay zeka nasıl karar veriyor (puanlama + yol analizi):** `ECS/Defense/CityDefensePlanner.cs`
+
+1. Sığınak adayı binaları puanlıyor: büyüklük, yükseklik, merkeze yakınlık. En az 2 yönden yol erişimi şart.
+2. Pencere kenarındaki 24 giriş noktasından sığınağa en kısa yolları çıkarıp hücre başına "trafik" sayıyor.
+3. En yoğun ve en fazla 5 hücre genişliğindeki sokaklara barikat koyuyor. Her barikattan sonra yolları yeniden hesaplıyor. Barikatlara bütçenin en fazla %40'ını ayırıyor.
+4. Kalan bütçeyle, menzilinde en çok trafik gören binalara okçu yerleştiriyor.
+5. 4 aday plan arasından en çok yolu kapatanı seçiyor.
+6. **Hafıza:** sürünün hangi yönden çıktığını (8 yön) kaydediyor ve sonraki dalgada o yönden gelen yollara daha çok ağırlık veriyor. Yeni run'da sıfırlanıyor.
+
+Kararların nedenleri hazırlık ekranındaki "Şehir Savunması" panelinde yazıyor, örneğin "6 barikat: en yoğun yaklaşım yolları kesildi (çoğu güneybatı)".
+
+**Ayarlar** (`GameConfig`):
+- Bütçe: `DefenseBudgetBase` 100, dalga başına +25.
+- Maliyetler: sığınak 30, okçulu bina 8 + okçu başına 2, barikat hücre başına 1,5.
+
+**Boş arazi modu değişmedi:** şehir yoksa eski kale aynen kuruluyor.
+
+**Ölçümler:**
+- Planlayıcı 320×320 haritada, 3 sığınakla ~0,5 sn sürüyor (editörde; ilk sürüm 2 sn idi).
+- Kadıköy'de Play modunda (14.500 birim, varsayılan çıkış) 116. saniyede sığınak düştü ve zafer geldi. 3 okçulu binadan 1'i yıkıldı; 6 barikatın hiçbirine dokunulmadı, sürü etraflarından dolaştı.
+- 4 hazır şehirde 10.000 birimle 120 sn'lik testlerde hiçbir kuşatma bitmedi (sonuç: "devam ediyor").
+
+**Açık işler (İş 2):**
+- **Denge:** tek dalgada hâlâ çok birim hayatta kalıyor. Asıl denge ayarı 4. işte (turlar ve kalıcılık) yapılacak. Hedef: tek bir dalga şehri asla bitirmesin.
+- **Barikatlar kolayca dolaşılıyor:** sürü başka sokaktan gidebiliyor. İleride yapay zeka bütün yaklaşım yollarını birlikte kapatmayı (min-cut) deneyebilir.
+- **Birden fazla sığınakta** doğma mesafesi kuralı yalnızca ilk sığınağa göre ölçülüyor.
+- **Görseller sade:** okçular bina üstünde tek bir işaret, binalar yıkılınca düz enkaz oluyor.
+
 ## Bilinen sorunlar / açık işler
 
 - **Köşe sıkışması:** Birimler kule ile sur arasındaki iç köşelere yığılabiliyor (bir hücrede 1.000+). Orada sadece birkaç birim saldırabildiği için sürü verim kaybediyor. Görsel olarak "tümsek" gibi duruyor ama oynanışta düzeltilmeli. İki aday çözüm var: kule segmentlerinin dış köşelerini pahlamak, ya da saldırı slotlarını hücre yerine duvar yüzeyi boyunca dağıtmak.

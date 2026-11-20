@@ -103,6 +103,15 @@ namespace HordeSimulator.ECS
             visited.Dispose();
         }
 
+        /// <summary>Octant (0 = east, counter-clockwise, 8 total) of <paramref name="p"/> seen from <paramref name="center"/>.</summary>
+        public static int Octant(float2 center, float2 p)
+        {
+            float2 d = p - center;
+            if (math.lengthsq(d) < 1e-4f) return 0;
+            int o = (int)math.round(math.atan2(d.y, d.x) / (math.PI / 4f));
+            return ((o % 8) + 8) % 8;
+        }
+
         private static bool Usable(int2 cell, int width, int height, NativeArray<FlowFieldCellComponent> flow)
         {
             if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) return false;

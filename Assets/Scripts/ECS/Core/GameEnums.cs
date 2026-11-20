@@ -39,7 +39,17 @@ namespace HordeSimulator.ECS
         Wall = 0,
         Gate = 1,
         Tower = 2,
-        Citadel = 3
+        Citadel = 3,
+        // city defense (İş 2): irregular cell sets listed in the castle's SegmentCell buffer
+        SafeZone = 4,   // objective (like Citadel): the horde wins when every one is destroyed
+        Garrison = 5,   // building with archers
+        Barricade = 6   // breakable street block
+    }
+
+    public static class SegmentKinds
+    {
+        /// <summary>Flow-field targets whose destruction wins the siege (all of them).</summary>
+        public static bool IsObjective(SegmentKind k) => k == SegmentKind.Citadel || k == SegmentKind.SafeZone;
     }
 
     /// <summary>Commands sent from UI / presentation into the simulation.</summary>

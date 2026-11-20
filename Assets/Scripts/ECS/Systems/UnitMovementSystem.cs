@@ -89,6 +89,8 @@ namespace HordeSimulator.ECS
     {
         [ReadOnly] public NativeArray<FlowFieldCellComponent> FlowField;
         [ReadOnly] [NativeDisableContainerSafetyRestriction] public NativeArray<int> DensityPrev;
+        /// <summary>Speed multiplier on rubble of destroyed city structures.</summary>
+        public const float RubbleSpeed = 0.6f;
         public AtomicGrid Density;
         public AtomicGrid Attackers;
         public int GridWidth;
@@ -188,6 +190,7 @@ namespace HordeSimulator.ECS
                     float speed = unit.Speed;
                     if (mods.FrenzyTime > 0f) speed *= 2f;
                     if (mods.SlowTime > 0f) speed *= 0.5f;
+                    if (cellIndex >= 0 && cellIndex < FlowField.Length && FlowField[cellIndex].Rubble == 1) speed *= RubbleSpeed;
 
                     float2 step = moveDir * speed * DeltaTime;
                     float2 next = pos2 + step;

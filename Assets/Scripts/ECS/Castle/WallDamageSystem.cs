@@ -137,7 +137,14 @@ namespace HordeSimulator.ECS
                         case 3: memory.ValueRW.BreachesBySide.w++; break;
                     }
 
-                    if (seg.Kind == SegmentKind.Citadel) game.ValueRW.CitadelDestroyed = 1;
+                    if (SegmentKinds.IsObjective(seg.Kind))
+                    {
+                        // the siege is won when every objective (citadel / all safe zones) is down
+                        bool anyLeft = false;
+                        for (int o = 0; o < segments.Length; o++)
+                            if (o != s && SegmentKinds.IsObjective(segments[o].Kind) && segments[o].Destroyed == 0) { anyLeft = true; break; }
+                        if (!anyLeft) game.ValueRW.CitadelDestroyed = 1;
+                    }
 
                     for (int t = 0; t < towers.Length; t++)
                     {

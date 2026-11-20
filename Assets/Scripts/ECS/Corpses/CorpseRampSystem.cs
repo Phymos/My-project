@@ -49,7 +49,7 @@ namespace HordeSimulator.ECS
             for (int s = 0; s < segments.Length; s++)
             {
                 var seg = segments[s];
-                if (!seg.Blocks || seg.Kind == SegmentKind.Citadel || seg.Kind == SegmentKind.Tower) continue;
+                if (!seg.Blocks || SegmentKinds.IsObjective(seg.Kind) || seg.Kind == SegmentKind.Garrison || seg.Kind == SegmentKind.Tower) continue;
 
                 int pile = CountFootCorpses(data, seg);
                 int length = math.max(seg.Max.x - seg.Min.x, seg.Max.y - seg.Min.y) + 1;

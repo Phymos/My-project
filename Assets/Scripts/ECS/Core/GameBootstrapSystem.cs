@@ -76,6 +76,7 @@ namespace HordeSimulator.ECS
                 var e = em.CreateEntity(typeof(CastleTag), typeof(CastleState), typeof(CastleMemory));
                 em.SetName(e, "Castle");
                 em.AddBuffer<WallSegment>(e);
+                em.AddBuffer<SegmentCell>(e);
                 em.AddBuffer<TowerElement>(e);
                 em.AddBuffer<DamageZone>(e);
                 em.AddBuffer<PendingStrike>(e);

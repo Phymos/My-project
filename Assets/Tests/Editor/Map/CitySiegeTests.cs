@@ -119,13 +119,7 @@ namespace HordeSimulator.Tests
         private void SetCityMapData(CityMap city, Vector2Int site)
         {
             var e = Em.CreateEntity(typeof(MapData));
-            Em.SetComponentData(e, new MapData
-            {
-                Cells = new NativeArray<byte>(city.Cells, Allocator.Persistent),
-                Size = city.Size,
-                SiteCenter = new int2(site.x, site.y),
-                HasCity = 1
-            });
+            Em.SetComponentData(e, MapData.FromCity(city, new int2(site.x, site.y)));
         }
 
         /// <summary>Boot, load the city, end in Preparation (default spawn), then start the battle.</summary>

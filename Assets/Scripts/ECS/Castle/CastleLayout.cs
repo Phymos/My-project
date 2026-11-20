@@ -206,13 +206,22 @@ namespace HordeSimulator.ECS
         /// </summary>
         public static void StampGrid(DynamicBuffer<WallSegment> segments, NativeArray<int> cellSegment,
             NativeArray<byte> terrain, DynamicBuffer<FlowFieldCellComponent> flow, int width, int height,
-            in GameConfig config)
+            in GameConfig config, DynamicBuffer<SegmentCell> segmentCells = default)
         {
             for (int i = 0; i < cellSegment.Length; i++) cellSegment[i] = -1;
+
+            // irregular segments (city buildings / barricades) list their cells explicitly
+            if (segmentCells.IsCreated)
+                for (int i = 0; i < segmentCells.Length; i++)
+                {
+                    var sc = segmentCells[i];
+                    if (sc.Index >= 0 && sc.Index < cellSegment.Length) cellSegment[sc.Index] = sc.Segment;
+                }
 
             for (int s = 0; s < segments.Length; s++)
             {
                 var seg = segments[s];
+                if (seg.CellList == 1) continue;
                 for (int z = seg.Min.y; z <= seg.Max.y; z++)
                 for (int x = seg.Min.x; x <= seg.Max.x; x++)
                 {
@@ -237,6 +246,7 @@ namespace HordeSimulator.ECS
                 var cell = flow[i];
                 int s = cellSegment[i];
                 cell.IsTarget = 0;
+                cell.Rubble = 0;
                 if (s < 0)
                 {
                     cell.IsWalkable = (byte)(!hasTerrain || CellTypes.IsWalkable((CellType)terrain[i]) ? 1 : 0);
@@ -245,16 +255,18 @@ namespace HordeSimulator.ECS
                 else
                 {
                     var seg = segments[s];
-                    if (seg.Kind == SegmentKind.Citadel)
+                    if (SegmentKinds.IsObjective(seg.Kind) && seg.Destroyed == 0)
                     {
-                        cell.IsTarget = (byte)(seg.Destroyed == 0 ? 1 : 0);
-                        cell.IsWalkable = (byte)(seg.Destroyed != 0 ? 1 : 0);
+                        cell.IsTarget = 1;
+                        cell.IsWalkable = 0;
                         cell.WallCost = config.WallBaseCost;
                     }
                     else if (!seg.Blocks)
                     {
                         cell.IsWalkable = 1;
                         cell.WallCost = 0f;
+                        // destroyed city structures leave rubble: walkable but slow
+                        cell.Rubble = (byte)(seg.CellList == 1 && seg.Destroyed != 0 ? 1 : 0);
                     }
                     else
                     {

@@ -31,6 +31,9 @@ namespace HordeSimulator.Presentation
         private CityMap _builtCity;
         private Vector2Int _builtSite;
         private int _seenVersion = int.MinValue;
+        private int _seenLayout = int.MinValue;
+        /// <summary>Full-map cells drawn by CastleView instead (defended buildings, see CityDefensePlanner).</summary>
+        private readonly HashSet<int> _defended = new HashSet<int>();
         private GameObject _sceneGround;
         private bool _sceneGroundLooked;
 
@@ -56,8 +59,11 @@ namespace HordeSimulator.Presentation
                 return;
             }
 
-            if (_builtCity != city || _builtSite != HordeBridge.CurrentSite || _root == null || map.Version != _seenVersion)
+            int layout = HordeBridge.Castle.LayoutVersion;
+            if (_builtCity != city || _builtSite != HordeBridge.CurrentSite || _root == null || map.Version != _seenVersion ||
+                layout != _seenLayout)
             {
+                _seenLayout = layout;
                 var window = new RectInt(map.WindowMin.x, map.WindowMin.y, map.WindowSize, map.WindowSize);
                 Build(city, HordeBridge.CurrentSite, window);
                 _seenVersion = map.Version;
@@ -86,7 +92,15 @@ namespace HordeSimulator.Presentation
             _builtSite = site;
 
             _root = new GameObject("City");
-            var boxes = MergeBoxes(city, GroundOverlayView.PlazaRect(site), window);
+            _defended.Clear();
+            if (HordeBridge.CityDefenseActive)
+            {
+                var cells = HordeBridge.SegmentCells;
+                int w = Mathf.Max(1, HordeBridge.Grid.GridWidth);
+                foreach (var c in cells)
+                    _defended.Add((c.Index / w + window.yMin) * city.Size + c.Index % w + window.xMin);
+            }
+            var boxes = MergeBoxes(city, GroundOverlayView.PlazaRect(site), window, _defended);
 
             float metersPerCell = city.MetersPerCell > 0f ? city.MetersPerCell : CityMapService.MetersPerCell;
             int kinds = System.Enum.GetValues(typeof(BuildingKind)).Length;
@@ -110,7 +124,7 @@ namespace HordeSimulator.Presentation
         /// consecutive rows into rectangles; plaza cells are skipped. Dense cities have ~40k building
         /// cells, far fewer rectangles.
         /// </summary>
-        private static List<Box> MergeBoxes(CityMap city, RectInt plaza, RectInt window)
+        private static List<Box> MergeBoxes(CityMap city, RectInt plaza, RectInt window, HashSet<int> skip)
         {
             int s = city.Size;
             var boxes = new List<Box>();
@@ -122,14 +136,14 @@ namespace HordeSimulator.Presentation
                 int x = 0;
                 while (x < s)
                 {
-                    int b = BuildingAt(city, x, z, plaza, out bool isBuilding);
+                    int b = BuildingAt(city, x, z, plaza, skip, out bool isBuilding);
                     if (!isBuilding) { x++; continue; }
                     bool inside = window.Contains(new Vector2Int(x, z));
                     int x0 = x;
                     x++;
                     while (x < s)
                     {
-                        int nb = BuildingAt(city, x, z, plaza, out bool nIs);
+                        int nb = BuildingAt(city, x, z, plaza, skip, out bool nIs);
                         if (!nIs || nb != b || window.Contains(new Vector2Int(x, z)) != inside) break;
                         x++;
                     }
@@ -157,10 +171,11 @@ namespace HordeSimulator.Presentation
             return boxes;
         }
 
-        private static int BuildingAt(CityMap city, int x, int z, RectInt plaza, out bool isBuilding)
+        private static int BuildingAt(CityMap city, int x, int z, RectInt plaza, HashSet<int> skip, out bool isBuilding)
         {
             int i = z * city.Size + x;
-            isBuilding = city.Cells[i] == (byte)CellType.Building && !plaza.Contains(new Vector2Int(x, z));
+            isBuilding = city.Cells[i] == (byte)CellType.Building && !plaza.Contains(new Vector2Int(x, z)) &&
+                         (skip.Count == 0 || !skip.Contains(i));
             if (!isBuilding) return -1;
             return city.BuildingByCell != null && i < city.BuildingByCell.Length ? city.BuildingByCell[i] : -1;
         }

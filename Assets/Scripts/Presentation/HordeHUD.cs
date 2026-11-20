@@ -278,8 +278,10 @@ namespace HordeSimulator.Presentation
 
         private void DrawCastleIntel(Rect r, bool showLog)
         {
+            var plan = CityDefensePlanner.LastPlan;
+            if (plan != null) r.height += 20 * plan.Reasons.Count + 10;
             Panel(r);
-            GUI.Label(new Rect(r.x + 14, r.y + 10, 340, 30), "Kale Komutanı", _title);
+            GUI.Label(new Rect(r.x + 14, r.y + 10, 340, 30), plan != null ? "Şehir Savunması" : "Kale Komutanı", _title);
 
             var charges = HordeBridge.DefenseCharges;
             float y = r.y + 46;
@@ -299,6 +301,20 @@ namespace HordeSimulator.Presentation
 
             var segments = HordeBridge.Segments;
             int citadel = HordeBridge.Castle.CitadelSegment;
+            if (plan != null)
+            {
+                int alive = 0, total = 0;
+                for (int i = 0; i < segments.Length; i++)
+                    if (segments[i].Kind == SegmentKind.SafeZone) { total++; if (segments[i].Destroyed == 0) alive++; }
+                GUI.Label(new Rect(r.x + 14, y + 30, 360, 24), $"Sığınaklar: {alive}/{total} ayakta", _label);
+                float ry = y + 56;
+                foreach (var reason in plan.Reasons)
+                {
+                    GUI.Label(new Rect(r.x + 14, ry, r.width - 28, 20), "• " + reason, _small);
+                    ry += 20;
+                }
+                return;
+            }
             if (citadel >= 0 && citadel < segments.Length)
             {
                 var cs = segments[citadel];

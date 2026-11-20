@@ -126,13 +126,7 @@ namespace HordeSimulator.Tests
         private void SetCityMapData()
         {
             var q = Em.CreateEntityQuery(typeof(MapData));
-            var data = new MapData
-            {
-                Cells = new NativeArray<byte>(_city.Cells, Allocator.Persistent),
-                Size = _city.Size,
-                SiteCenter = new int2(_site.x, _site.y),
-                HasCity = 1
-            };
+            var data = MapData.FromCity(_city, new int2(_site.x, _site.y));
             if (q.IsEmpty)
             {
                 var e = Em.CreateEntity(typeof(MapData));
@@ -141,7 +135,7 @@ namespace HordeSimulator.Tests
             else
             {
                 var old = q.GetSingleton<MapData>();
-                if (old.Cells.IsCreated) old.Cells.Dispose();
+                old.DisposeArrays();
                 q.SetSingleton(data);
             }
         }
@@ -232,7 +226,7 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
-        public void City_Wave1_WindowIs160_CastleOnLand()
+        public void City_Wave1_DefenseBuiltFromCity()
         {
             BootCity();
             var grid = Grid;
@@ -243,32 +237,46 @@ namespace HordeSimulator.Tests
             Assert.AreEqual(160, map.WindowSize);
             Assert.AreEqual(new int2(80, 80), map.WindowMin);
             Assert.AreEqual(1, map.HasCity);
-            Assert.AreEqual(new int2(_site.x, _site.y) - map.WindowMin, grid.TargetCell);
-            Assert.AreEqual(new int2(_site.x, _site.y) - map.WindowMin - new int2(49, 70), map.CastleOffset);
             Assert.AreEqual(160 * 160, Flow.Length);
             Assert.AreEqual(160, Battlefield.Width);
-            Assert.AreEqual(160 * 160, Battlefield.Terrain.Length);
 
             var castle = Em.GetComponentData<CastleState>(CastleEntity);
             var segs = Em.GetBuffer<WallSegment>(CastleEntity);
-            var citadel = segs[castle.CitadelSegment];
-            Assert.AreEqual(CastleLayout.CitadelMin + map.CastleOffset, citadel.Min, "citadel moved onto the site");
+            var cells = Em.GetBuffer<SegmentCell>(CastleEntity);
+            Assert.IsNotNull(CityDefensePlanner.LastPlan, "city defense AI built this wave");
+            Assert.AreEqual(SegmentKind.SafeZone, segs[castle.CitadelSegment].Kind);
+            Assert.AreEqual((int2)segs[castle.CitadelSegment].Center, grid.TargetCell, "spawn rules use the primary safe zone");
 
+            int safe = 0;
             for (int s = 0; s < segs.Length; s++)
             {
                 var seg = segs[s];
+                Assert.AreEqual(1, seg.CellList, $"segment {s} is a city structure");
+                Assert.IsTrue(seg.Kind == SegmentKind.SafeZone || seg.Kind == SegmentKind.Garrison || seg.Kind == SegmentKind.Barricade);
                 Assert.IsTrue(seg.Min.x >= 0 && seg.Min.y >= 0 && seg.Max.x < 160 && seg.Max.y < 160, $"segment {s} inside the window");
+                if (seg.Kind == SegmentKind.SafeZone) safe++;
             }
-            for (int z = citadel.Min.y; z <= citadel.Max.y; z++)
-                for (int x = citadel.Min.x; x <= citadel.Max.x; x++)
-                    Assert.AreNotEqual(CellType.Water, CityAt(map, x, z), $"citadel cell ({x},{z}) on water");
+            Assert.AreEqual(1, safe, "one safe zone in wave 1");
+
+            var flow = Flow;
+            var data = Battlefield;
+            for (int k = 0; k < cells.Length; k++)
+            {
+                var c = cells[k];
+                var kind = segs[c.Segment].Kind;
+                var t = (CellType)data.Terrain[c.Index];
+                if (kind == SegmentKind.Barricade) Assert.IsTrue(CellTypes.IsWalkable(t), "barricades stand on streets");
+                else Assert.AreEqual(CellType.Building, t, "safe zones / garrisons are real buildings");
+                Assert.AreEqual(c.Segment, data.CellSegment[c.Index]);
+                Assert.Greater(flow[c.Index].WallCost, 0f, "defended structures are breakable (attackable)");
+                if (kind == SegmentKind.SafeZone) Assert.AreEqual(1, flow[c.Index].IsTarget);
+            }
 
             var towers = Em.GetBuffer<TowerElement>(CastleEntity);
+            Assert.Greater(towers.Length, 0);
             for (int t = 0; t < towers.Length; t++)
-                Assert.AreEqual(segs[towers[t].Segment].Center, towers[t].Position, "tower moved with its segment");
+                Assert.AreEqual(segs[towers[t].Segment].Center, towers[t].Position, "archers sit on their building");
 
-            // most of the window can reach the citadel
-            var flow = Flow;
             int reached = 0;
             for (int i = 0; i < flow.Length; i++) if (flow[i].Distance < float.MaxValue) reached++;
             Assert.Greater(reached, flow.Length / 4);
@@ -309,27 +317,49 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
-        public void City_CastlePlaza_IsCleared()
+        public void City_NoCastlePlaza_TerrainIsTheCity()
         {
             BootCity();
             var map = Map;
-            var plaza = PlazaInWindow(map);
-            var flow = Flow;
             var data = Battlefield;
-            int cleared = 0, checkedCells = 0;
-            for (int z = plaza.yMin; z < plaza.yMax; z++)
-                for (int x = plaza.xMin; x < plaza.xMax; x++)
-                {
-                    if (x < 0 || z < 0 || x >= 160 || z >= 160) continue;
-                    int i = z * 160 + x;
-                    Assert.AreEqual((byte)CellType.Ground, data.Terrain[i], $"plaza terrain ({x},{z})");
-                    if (data.CellSegment[i] >= 0) continue;
-                    Assert.AreEqual(1, flow[i].IsWalkable, $"plaza cell ({x},{z}) walkable");
-                    checkedCells++;
-                    if (!CellTypes.IsWalkable(CityAt(map, x, z))) cleared++;
-                }
-            Debug.Log($"[MapReport] plaza cells={checkedCells} clearedFromBlocked={cleared}");
-            Assert.Greater(checkedCells, 1000);
+            for (int z = 0; z < 160; z++)
+                for (int x = 0; x < 160; x++)
+                    Assert.AreEqual((byte)CityAt(map, x, z), data.Terrain[z * 160 + x], $"terrain ({x},{z}) is the real city");
+        }
+
+        [Test]
+        public void City_DestroyedGarrison_BecomesWalkableRubble()
+        {
+            BootCity();
+            var segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            int g = -1;
+            for (int s = 0; s < segs.Length; s++) if (segs[s].Kind == SegmentKind.Garrison) { g = s; break; }
+            Assert.GreaterOrEqual(g, 0, "the plan has a garrison");
+
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            Em.CompleteAllTrackedJobs();
+            segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            var seg = segs[g];
+            seg.Health = 0.01f;
+            seg.AcidDps = 1000f;
+            seg.AcidTime = 1f;
+            segs[g] = seg;
+            Step(3);
+
+            Assert.AreEqual(1, Em.GetBuffer<WallSegment>(CastleEntity)[g].Destroyed);
+            var cells = Em.GetBuffer<SegmentCell>(CastleEntity);
+            var flow = Flow;
+            int checkedCells = 0;
+            for (int k = 0; k < cells.Length; k++)
+            {
+                if (cells[k].Segment != g) continue;
+                Assert.AreEqual(1, flow[cells[k].Index].IsWalkable, "rubble is walkable");
+                Assert.AreEqual(1, flow[cells[k].Index].Rubble, "and marked as rubble (slow)");
+                checkedCells++;
+            }
+            Assert.Greater(checkedCells, 0);
+            Assert.AreNotEqual(GamePhase.Victory, Game.Phase, "a garrison is not the objective");
         }
 
         [Test]
@@ -396,7 +426,7 @@ namespace HordeSimulator.Tests
             // empty field: no city cells
             var q = Em.CreateEntityQuery(typeof(MapData));
             var old = q.GetSingleton<MapData>();
-            old.Cells.Dispose();
+            old.DisposeArrays();
             q.SetSingleton(new MapData());
             Send(GameCommandType.LoadMap);
             Step(2);

@@ -17,6 +17,8 @@ namespace HordeSimulator.ECS
         /// 0 on a non-walkable cell means it is impassable rock.
         /// </summary>
         public float WallCost;
+        /// <summary>1 = rubble of a destroyed city structure: walkable but slow (extra flow cost, units slowed).</summary>
+        public byte Rubble;
         /// <summary>Distance-to-target from the last flow field pass (debug / AI).</summary>
         public float Distance;
     }
