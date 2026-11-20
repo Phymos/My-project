@@ -30,8 +30,8 @@ namespace HordeSimulator.Presentation
         public static readonly Color32 BridgeColor = new Color32(78, 92, 108, 255);
         public static readonly Color32 BuildingBaseColor = new Color32(36, 48, 62, 255);
 
-        private static readonly Color32 MaskAllowed = new Color32(60, 210, 120, 45);
-        private static readonly Color32 MaskForbidden = new Color32(225, 70, 60, 45);
+        private static readonly Color32 MaskAllowed = new Color32(60, 210, 120, 22);
+        private static readonly Color32 MaskForbidden = new Color32(225, 70, 60, 32);
         private static readonly Color32 PreviewOk = new Color32(255, 255, 255, 230);
         private static readonly Color32 PreviewBad = new Color32(255, 90, 60, 230);
         private static readonly Color32 Painted = new Color32(255, 214, 60, 200);

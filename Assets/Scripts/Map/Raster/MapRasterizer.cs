@@ -61,10 +61,33 @@ namespace HordeSimulator.Map
             // 3) Building
             var buildingIdByCell = new int[size * size];
             for (int i = 0; i < buildingIdByCell.Length; i++) buildingIdByCell[i] = -1;
+            // Walls a building shares with a neighbour (same two nodes) stay put; its free walls are pulled in by
+            // AlleyInset so real narrow gaps between buildings (3–5 m alleys) survive the 2.5 m grid.
+            var wallCount = new Dictionary<(long, long, long, long), int>();
+            foreach (var rings in buildings)
+                foreach (var ring in rings)
+                    for (int k = 0; k + 1 < ring.Count; k++)
+                    {
+                        var key = WallKey(ring[k], ring[k + 1]);
+                        wallCount[key] = wallCount.TryGetValue(key, out int c) ? c + 1 : 1;
+                    }
+            var free = new List<(Vector2 a, Vector2 b)>();
             for (int b = 0; b < buildings.Count; b++)
             {
                 int id = b;
-                CellPainter.FillPolygon(buildings[b], size, i => { cells[i] = (byte)CellType.Building; buildingIdByCell[i] = id; });
+                free.Clear();
+                foreach (var ring in buildings[b])
+                    for (int k = 0; k + 1 < ring.Count; k++)
+                        if (wallCount[WallKey(ring[k], ring[k + 1])] == 1) free.Add((ring[k], ring[k + 1]));
+                var freeWalls = free.ToArray();
+                CellPainter.FillPolygon(buildings[b], size, i =>
+                {
+                    var center = new Vector2(i % size + 0.5f, i / size + 0.5f);
+                    foreach (var w in freeWalls)
+                        if (DistanceToSegment(center, w.a, w.b) < AlleyInset) return;
+                    cells[i] = (byte)CellType.Building;
+                    buildingIdByCell[i] = id;
+                });
             }
 
             // 4) Road, 5) Bridge
@@ -84,6 +107,24 @@ namespace HordeSimulator.Map
             FinalizeBuildings(map, buildingIdByCell, buildingOsmIds, buildingTags);
             ComputeNearestRoads(map);
             return map;
+        }
+
+        /// <summary>Free (not shared) building walls are pulled in by this many cells (0.3 × 2.5 m = 0.75 m).</summary>
+        public const float AlleyInset = 0.3f;
+
+        static (long, long, long, long) WallKey(Vector2 p, Vector2 q)
+        {
+            long ax = (long)Mathf.Round(p.x * 1000f), az = (long)Mathf.Round(p.y * 1000f);
+            long bx = (long)Mathf.Round(q.x * 1000f), bz = (long)Mathf.Round(q.y * 1000f);
+            return ax < bx || (ax == bx && az <= bz) ? (ax, az, bx, bz) : (bx, bz, ax, az);
+        }
+
+        static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+        {
+            var ab = b - a;
+            float len2 = ab.sqrMagnitude;
+            float t = len2 > 1e-9f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / len2) : 0f;
+            return Vector2.Distance(p, a + ab * t);
         }
 
         static List<Vector2> Project(List<GeoPoint> pts, GeoProjection proj)
