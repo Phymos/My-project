@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using HordeSimulator.ECS;
 using HordeSimulator.Map;
@@ -37,59 +38,86 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
-        public void Planner_PicksOneSafeZone_InsideBudget()
+        public void Planner_FortifiesADistrict_WithShelters_InsideBudget()
         {
             StreetGrid(out var t, out var ids, out var h);
-            var cfg = GameConfig.Default;
-            var plan = CityDefensePlanner.Plan(t, ids, h, N, N, 1, cfg, null);
+            var plan = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null);
 
-            Assert.AreEqual(1, plan.SafeZones);
-            var safe = plan.Structures.Single(s => s.Kind == SegmentKind.SafeZone);
-            Assert.Greater(safe.Cells.Count, 50, "a whole block becomes the safe zone");
-            Assert.LessOrEqual(Vector2.Distance(new Vector2(safe.Center.x, safe.Center.y), new Vector2(N / 2f, N / 2f)), 20f,
-                "the tall central block wins");
+            Assert.IsFalse(plan.IsEmpty);
+            var d = plan.District;
+            Assert.GreaterOrEqual(d.Width, 24, "a district, not a single building");
+            Assert.GreaterOrEqual(plan.DistrictBuildings.Count, CityDefensePlanner.MinDistrictBuildings);
+            var shelters = plan.Structures.Where(s => s.Kind == SegmentKind.SafeZone).ToList();
+            Assert.AreEqual(CityDefensePlanner.ShelterCount(1), shelters.Count);
+            foreach (var s in shelters)
+            {
+                Assert.IsTrue(plan.DistrictBuildings.Contains(s.BuildingId), "shelters are district buildings");
+                Assert.IsTrue(d.Contains((int)s.Center.x, (int)s.Center.y));
+            }
             Assert.LessOrEqual(plan.BudgetUsed, plan.Budget + 0.01f);
             Assert.IsNotEmpty(plan.Reasons);
         }
 
         [Test]
-        public void Planner_BarricadesNarrowStreets_AndGarrisonsSeeTraffic()
+        public void Planner_SealsEveryEntranceOfTheDistrict()
         {
             StreetGrid(out var t, out var ids, out var h);
             var plan = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null);
+            var d = plan.District;
+            var barricaded = new HashSet<int>();
+            foreach (var s in plan.Structures.Where(s => s.Kind == SegmentKind.Barricade))
+                foreach (int c in s.Cells)
+                {
+                    Assert.AreEqual((byte)CellType.Road, t[c], "barricades stand on streets");
+                    Assert.IsTrue(d.OnBorder(c % N, c / N), "barricades sit on the district border");
+                    barricaded.Add(c);
+                }
+            for (int z = d.ZMin; z < d.ZMax; z++)
+                for (int x = d.XMin; x < d.XMax; x++)
+                    if (d.OnBorder(x, z) && CellTypes.IsWalkable((CellType)t[z * N + x]))
+                        Assert.IsTrue(barricaded.Contains(z * N + x), $"border street cell ({x},{z}) is sealed");
+        }
 
-            var barricades = plan.Structures.Where(s => s.Kind == SegmentKind.Barricade).ToList();
-            Assert.IsNotEmpty(barricades, "3-wide streets are chokepoints");
-            foreach (var b in barricades)
-            {
-                Assert.LessOrEqual(b.Cells.Count, CityDefensePlanner.MaxBarricadeWidth * 2);
-                foreach (int c in b.Cells) Assert.AreEqual((byte)CellType.Road, t[c], "barricades stand on streets");
-            }
+        [Test]
+        public void Planner_GarrisonsGuardTheApproaches()
+        {
+            StreetGrid(out var t, out var ids, out var h);
+            var plan = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null);
             var garrisons = plan.Structures.Where(s => s.Kind == SegmentKind.Garrison).ToList();
             Assert.IsNotEmpty(garrisons);
-            foreach (var g in garrisons) Assert.Greater(g.Archers, 0);
+            var d = plan.District;
+            foreach (var g in garrisons)
+            {
+                Assert.Greater(g.Archers, 0);
+                Assert.IsTrue(g.Center.x > d.XMin - 12 && g.Center.x < d.XMax + 12 && g.Center.y > d.ZMin - 12 && g.Center.y < d.ZMax + 12,
+                    "archers stay near the district");
+            }
         }
 
         [Test]
-        public void Planner_MoreSafeZonesInLaterWaves()
+        public void Planner_Seed_VariesThePlace_SeedZeroIsDeterministic()
         {
             StreetGrid(out var t, out var ids, out var h);
-            Assert.AreEqual(1, CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null).SafeZones);
-            Assert.AreEqual(2, CityDefensePlanner.Plan(t, ids, h, N, N, 3, GameConfig.Default, null).SafeZones);
+            var a = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null).District.Center;
+            var b = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null).District.Center;
+            Assert.AreEqual(a, b, "seed 0 always picks the best plan");
+
+            var places = new HashSet<Vector2>();
+            for (int seed = 1; seed <= 20; seed++)
+            {
+                var c = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null, seed).District.Center;
+                places.Add(new Vector2(c.x, c.y));
+            }
+            Assert.Greater(places.Count, 1, "different runs defend different places");
         }
 
         [Test]
-        public void Planner_MemoryIsMentioned_AndShiftsBarricadesTowardsThatSide()
+        public void Planner_MemoryIsMentioned()
         {
             StreetGrid(out var t, out var ids, out var h);
-            var south = new int[8]; south[6] = 5;   // came from the south
-            var north = new int[8]; north[2] = 5;
-            var ps = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, south);
-            var pn = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, north);
-            Assert.IsTrue(ps.Reasons.Any(r => r.Contains("Hafıza")), "the AI explains it remembered");
-
-            float MeanZ(DefensePlan p) => p.Structures.Where(s => s.Kind != SegmentKind.SafeZone).Select(s => s.Center.y).DefaultIfEmpty(N / 2f).Average();
-            Assert.Less(MeanZ(ps), MeanZ(pn), "defense leans towards the remembered direction");
+            var south = new int[8]; south[6] = 5;
+            var plan = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, south);
+            Assert.IsTrue(plan.Reasons.Any(r => r.Contains("Hafıza")), "the AI explains it remembered");
         }
 
         [Test]
@@ -103,7 +131,7 @@ namespace HordeSimulator.Tests
             var plan = CityDefensePlanner.Plan(city.Cells, ids, h, city.Size, city.Size, 5, GameConfig.Default, null);
             sw.Stop();
             Debug.Log($"[MapReport] planner320 ms={sw.ElapsedMilliseconds} zones={plan.SafeZones} structures={plan.Structures.Count}");
-            Assert.AreEqual(3, plan.SafeZones);
+            Assert.AreEqual(CityDefensePlanner.ShelterCount(5), plan.SafeZones);
             Assert.Less(sw.ElapsedMilliseconds, 1000);
         }
     }

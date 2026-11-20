@@ -104,19 +104,21 @@ namespace HordeSimulator.Presentation
 
             float metersPerCell = city.MetersPerCell > 0f ? city.MetersPerCell : CityMapService.MetersPerCell;
             int kinds = System.Enum.GetValues(typeof(BuildingKind)).Length;
-            // groups[kind * 2 + (inside ? 0 : 1)]
-            var groups = new List<Box>[kinds * 2];
+            // groups[kind * 3 + (district ? 2 : inside ? 0 : 1)]
+            var groups = new List<Box>[kinds * 3];
+            var district = HordeBridge.CityDefenseActive ? CityDefensePlanner.LastPlan.DistrictBuildings : null;
             for (int g = 0; g < groups.Length; g++) groups[g] = new List<Box>();
             foreach (var b in boxes)
             {
                 var info = b.Building >= 0 && b.Building < city.Buildings.Count ? city.Buildings[b.Building] : null;
                 int kind = Mathf.Clamp(info != null ? (int)info.Kind : (int)BuildingKind.Other, 0, kinds - 1);
-                groups[kind * 2 + (b.Inside ? 0 : 1)].Add(b);
+                bool inDistrict = b.Inside && district != null && district.Contains(b.Building);
+                groups[kind * 3 + (inDistrict ? 2 : b.Inside ? 0 : 1)].Add(b);
             }
 
             for (int g = 0; g < groups.Length; g++)
                 if (groups[g].Count > 0)
-                    BuildGroup(city, (BuildingKind)(g / 2), g % 2 == 0, groups[g], metersPerCell);
+                    BuildGroup(city, (BuildingKind)(g / 3), g % 3 != 1, g % 3 == 2, groups[g], metersPerCell);
         }
 
         /// <summary>
@@ -186,9 +188,10 @@ namespace HordeSimulator.Presentation
             return Mathf.Max(MinHeightCells, meters / metersPerCell);
         }
 
-        private void BuildGroup(CityMap city, BuildingKind kind, bool inside, List<Box> boxes, float metersPerCell)
+        private void BuildGroup(CityMap city, BuildingKind kind, bool inside, bool district, List<Box> boxes, float metersPerCell)
         {
             var color = KindColor(kind);
+            if (district) color = Color.Lerp(color, new Color(0.55f, 0.8f, 1f), 0.45f);
             if (!inside) color = new Color(color.r * OutsideBrightness, color.g * OutsideBrightness, color.b * OutsideBrightness);
             var material = MaterialFactory.Lit(color, 0.1f);
             int maxBoxes = MaxVerticesPerMesh / VerticesPerBox;

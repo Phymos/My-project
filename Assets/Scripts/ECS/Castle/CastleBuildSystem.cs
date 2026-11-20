@@ -40,7 +40,8 @@ namespace HordeSimulator.ECS
             var castle = SystemAPI.GetComponentRW<CastleState>(castleEntity);
             var memory = SystemAPI.GetComponentRW<CastleMemory>(castleEntity);
 
-            if (game.ValueRO.NewRun == 1)
+            bool newRun = game.ValueRO.NewRun == 1;
+            if (newRun)
             {
                 memory.ValueRW.BreachesBySide = int4.zero;
                 memory.ValueRW.SpawnDirs0 = int4.zero;
@@ -70,14 +71,20 @@ namespace HordeSimulator.ECS
             CityDefensePlanner.LastPlan = null;
             if (cityDefense)
             {
-                var plan = PlanCity(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState, ctx.Wave, config, memory.ValueRO);
+                if (newRun || map.RunsOnMap == 0)
+                {
+                    map.RunsOnMap++;
+                    SystemAPI.SetSingleton(map);
+                }
+                int seed = CityDefensePlanner.RunSeed(map.Seed, map.RunsOnMap);
+                var plan = PlanCity(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState, ctx.Wave, config, memory.ValueRO, seed);
                 if (!plan.IsEmpty)
                 {
                     citadel = CityDefensePlanner.Apply(plan, config, ctx.Wave, grid.GridWidth, segments, segmentCells, towers);
                     CityDefensePlanner.LastPlan = plan;
-                    // spawn rules and the fallback flow target use the primary safe zone
+                    // spawn rules and the fallback flow target use the fortified district's center
                     var g = grid;
-                    g.TargetCell = (int2)segments[citadel].Center;
+                    g.TargetCell = (int2)plan.District.Center;
                     SystemAPI.SetSingleton(g);
                     grid = g;
                 }
@@ -122,7 +129,7 @@ namespace HordeSimulator.ECS
 
         /// <summary>Copies the window's terrain / building ids and runs the city defense AI.</summary>
         private static DefensePlan PlanCity(NativeArray<byte> terrain, int width, int height, in MapData map,
-            in MapState mapState, int wave, in GameConfig config, in CastleMemory memory)
+            in MapState mapState, int wave, in GameConfig config, in CastleMemory memory, int seed)
         {
             int n = width * height;
             var t = new byte[n];
@@ -138,7 +145,7 @@ namespace HordeSimulator.ECS
             float[] heights = map.BuildingHeights.IsCreated ? map.BuildingHeights.ToArray() : null;
             var dirs = new int[8];
             for (int d = 0; d < 8; d++) dirs[d] = memory.SpawnDir(d);
-            return CityDefensePlanner.Plan(t, ids, heights, width, height, wave, config, dirs);
+            return CityDefensePlanner.Plan(t, ids, heights, width, height, wave, config, dirs, seed);
         }
 
         /// <summary>Window cell types from the full map, castle plaza cleared to Ground. All Ground without a city.</summary>

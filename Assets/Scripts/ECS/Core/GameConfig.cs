@@ -113,7 +113,7 @@ namespace HordeSimulator.ECS
             EnableCorpseRamps = 0,
             CorpseRampThreshold = 120,
 
-            MapWindowStart = 160,
+            MapWindowStart = 240,             // 600 m
             MapWindowGrowth = 40,
             MapWindowMax = 320,
             SpawnRule = SpawnRule.FreePoint,
@@ -121,12 +121,12 @@ namespace HordeSimulator.ECS
             SpawnEdgeDepth = 3,
             UnitsPerSpawnCell = 8,
 
-            DefenseBudgetBase = 100f,
-            DefenseBudgetPerWave = 25f,
+            DefenseBudgetBase = 140f,
+            DefenseBudgetPerWave = 30f,
             SafeZoneCost = 30f,
             GarrisonCost = 8f,
             ArcherCost = 2f,
-            BarricadeCellCost = 1.5f
+            BarricadeCellCost = 0.6f
         };
     }
 

@@ -19,12 +19,16 @@ namespace HordeSimulator.ECS
         /// <summary>Height in meters per building id.</summary>
         public NativeArray<float> BuildingHeights;
         public int Size;
+        /// <summary>Defense AI seed for this map (0 = always the best plan). Run n plays CityDefensePlanner.RunSeed(Seed, n).</summary>
+        public int Seed;
+        /// <summary>Runs started on this map so far (CastleBuildSystem increments it at every new run).</summary>
+        public int RunsOnMap;
         /// <summary>Citadel center cell in full-map coordinates (the defense site).</summary>
         public int2 SiteCenter;
         public byte HasCity;
 
         /// <summary>Copies a rasterized city into Persistent arrays (caller owns them, see <see cref="DisposeArrays"/>).</summary>
-        public static MapData FromCity(HordeSimulator.Map.CityMap city, int2 site)
+        public static MapData FromCity(HordeSimulator.Map.CityMap city, int2 site, int seed = 0)
         {
             int n = city.Size * city.Size;
             int count = city.Buildings != null ? city.Buildings.Count : 0;
@@ -39,6 +43,7 @@ namespace HordeSimulator.ECS
                 BuildingIds = ids,
                 BuildingHeights = heights,
                 Size = city.Size,
+                Seed = seed,
                 SiteCenter = site,
                 HasCity = 1
             };

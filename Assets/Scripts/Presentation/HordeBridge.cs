@@ -140,7 +140,7 @@ namespace HordeSimulator.Presentation
         /// and starts a new run on it. <paramref name="site"/> is the citadel center in full-map cells.
         /// Returns false (and logs why) when nothing was loaded.
         /// </summary>
-        public static bool LoadCity(CityMap map, Vector2Int site)
+        public static bool LoadCity(CityMap map, Vector2Int site, int seed = 0)
         {
             if (map == null || map.Cells == null || map.Cells.Length != map.Size * map.Size)
             {
@@ -150,7 +150,7 @@ namespace HordeSimulator.Presentation
             if (!CanLoadMap("LoadCity")) return false;
             CurrentCity = map;
             CurrentSite = site;
-            ReplaceMapData(MapData.FromCity(map, new int2(site.x, site.y)));
+            ReplaceMapData(MapData.FromCity(map, new int2(site.x, site.y), seed));
             Send(GameCommandType.LoadMap);
             return true;
         }

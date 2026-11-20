@@ -141,7 +141,7 @@ namespace HordeSimulator.Tests
         }
 
         /// <summary>Boot to MapSelect, give the world Kadıköy and load it (→ Preparation, wave 1).</summary>
-        private void BootCity(int units = 100, int windowStart = 0)
+        private void BootCity(int units = 100, int windowStart = 160) // window mechanics are tested at 160 (default is 240)
         {
             CreateSceneSingletons(units);
             Step(1);
@@ -174,13 +174,16 @@ namespace HordeSimulator.Tests
         {
             Send(GameCommandType.StartBattle);
             Step(1);
-            var castle = Em.GetComponentData<CastleState>(CastleEntity);
             var segs = Em.GetBuffer<WallSegment>(CastleEntity);
-            var c = segs[castle.CitadelSegment];
-            c.Health = 0.001f;
-            c.AcidDps = 1000f;
-            c.AcidTime = 1f;
-            segs[castle.CitadelSegment] = c;
+            for (int s = 0; s < segs.Length; s++)
+            {
+                if (!SegmentKinds.IsObjective(segs[s].Kind)) continue; // every shelter must fall
+                var c = segs[s];
+                c.Health = 0.001f;
+                c.AcidDps = 1000f;
+                c.AcidTime = 1f;
+                segs[s] = c;
+            }
             Step(3);
             Assert.AreEqual(GamePhase.Victory, Game.Phase);
             Send(GameCommandType.Continue);
@@ -245,7 +248,7 @@ namespace HordeSimulator.Tests
             var cells = Em.GetBuffer<SegmentCell>(CastleEntity);
             Assert.IsNotNull(CityDefensePlanner.LastPlan, "city defense AI built this wave");
             Assert.AreEqual(SegmentKind.SafeZone, segs[castle.CitadelSegment].Kind);
-            Assert.AreEqual((int2)segs[castle.CitadelSegment].Center, grid.TargetCell, "spawn rules use the primary safe zone");
+            Assert.AreEqual((int2)CityDefensePlanner.LastPlan.District.Center, grid.TargetCell, "spawn rules use the fortified district's center");
 
             int safe = 0;
             for (int s = 0; s < segs.Length; s++)
@@ -256,7 +259,7 @@ namespace HordeSimulator.Tests
                 Assert.IsTrue(seg.Min.x >= 0 && seg.Min.y >= 0 && seg.Max.x < 160 && seg.Max.y < 160, $"segment {s} inside the window");
                 if (seg.Kind == SegmentKind.SafeZone) safe++;
             }
-            Assert.AreEqual(1, safe, "one safe zone in wave 1");
+            Assert.AreEqual(CityDefensePlanner.ShelterCount(1), safe, "wave 1: the district's shelter buildings");
 
             var flow = Flow;
             var data = Battlefield;
@@ -369,7 +372,6 @@ namespace HordeSimulator.Tests
             var map1 = Map;
             var plaza1 = PlazaInWindow(map1);
             var data1 = Battlefield;
-            var citadel1 = Em.GetBuffer<WallSegment>(CastleEntity)[Em.GetComponentData<CastleState>(CastleEntity).CitadelSegment].Min;
 
             // a few building cells (outside the plaza) in wave-1 window coordinates
             var buildings = new List<int2>();
@@ -400,8 +402,8 @@ namespace HordeSimulator.Tests
                 Assert.AreEqual((byte)CellType.Building, data2.Terrain[i], $"building {b} moved");
                 Assert.AreEqual(0, flow[i].IsWalkable);
             }
-            var citadel2 = Em.GetBuffer<WallSegment>(CastleEntity)[Em.GetComponentData<CastleState>(CastleEntity).CitadelSegment].Min;
-            Assert.AreEqual(citadel1 + new int2(20, 20), citadel2, "castle stays on the same city cells");
+            // the AI re-plans every wave on the bigger window (the district may move); it is a city plan again
+            Assert.IsNotNull(CityDefensePlanner.LastPlan);
         }
 
         [Test]

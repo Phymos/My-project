@@ -28,7 +28,7 @@ namespace HordeSimulator.Presentation
         public Color rampColor = new Color(0.35f, 0.12f, 0.12f);
         public Color safeZoneColor = new Color(0.30f, 0.62f, 0.95f);
         public Color garrisonColor = new Color(0.78f, 0.40f, 0.26f);
-        public Color barricadeColor = new Color(0.46f, 0.33f, 0.20f);
+        public Color barricadeColor = new Color(0.95f, 0.78f, 0.25f);
 
         private class SegmentVisual
         {
@@ -46,6 +46,7 @@ namespace HordeSimulator.Presentation
         private readonly List<SegmentVisual> _segments = new List<SegmentVisual>();
         private readonly List<GameObject> _archers = new List<GameObject>();
         private readonly List<Mesh> _meshes = new List<Mesh>();
+        private LineRenderer _districtBorder;
         private readonly List<Transform> _knights = new List<Transform>();
         private readonly List<Transform> _telegraphOuter = new List<Transform>();
         private readonly List<Transform> _telegraphInner = new List<Transform>();
@@ -153,6 +154,8 @@ namespace HordeSimulator.Presentation
                 _segments.Add(v);
             }
 
+            UpdateDistrictBorder();
+
             // archer markers on towers that shoot this wave
             var towers = HordeBridge.Towers;
             for (int t = 0; t < towers.Length; t++)
@@ -217,6 +220,36 @@ namespace HordeSimulator.Presentation
                 if (seg.HitFlash > 0f) col = Color.Lerp(col, Color.white, 0.25f);
                 MaterialFactory.SetColor(v.Material, col);
             }
+        }
+
+        /// <summary>Glowing outline of the AI's fortified district (city maps only).</summary>
+        private void UpdateDistrictBorder()
+        {
+            var plan = CityDefensePlanner.LastPlan;
+            if (plan == null)
+            {
+                if (_districtBorder != null) _districtBorder.gameObject.SetActive(false);
+                return;
+            }
+            if (_districtBorder == null)
+            {
+                var go = new GameObject("DistrictBorder");
+                go.transform.SetParent(_root, false);
+                _districtBorder = go.AddComponent<LineRenderer>();
+                _districtBorder.loop = true;
+                _districtBorder.useWorldSpace = true;
+                _districtBorder.widthMultiplier = 1.4f;
+                _districtBorder.positionCount = 4;
+                _districtBorder.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _districtBorder.sharedMaterial = MaterialFactory.Unlit(new Color(0.35f, 0.85f, 1f));
+            }
+            var d = plan.District;
+            const float y = 0.35f;
+            _districtBorder.SetPosition(0, new Vector3(d.XMin, y, d.ZMin));
+            _districtBorder.SetPosition(1, new Vector3(d.XMax, y, d.ZMin));
+            _districtBorder.SetPosition(2, new Vector3(d.XMax, y, d.ZMax));
+            _districtBorder.SetPosition(3, new Vector3(d.XMin, y, d.ZMax));
+            _districtBorder.gameObject.SetActive(true);
         }
 
         /// <summary>Irregular city structure: one mesh of unit-height cell boxes (merged per row), scaled in y by health.</summary>
