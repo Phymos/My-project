@@ -26,10 +26,17 @@ namespace HordeSimulator.ECS
         public int UnitsKilled;          // this battle
         public float BiomassEarned;      // this battle (presentation banks it)
 
+        // civilians (city maps, İş 3): the horde wins when none is left
+        public byte HasCivilians;        // 1 = this wave has civilians (win condition = all of them)
+        public int CiviliansAlive;       // outside + sheltered
+        public int CiviliansSheltered;
+        public int CiviliansCaught;      // this battle
+
         // flags consumed by other systems
         public byte RequestCastleBuild;  // CastleBuildSystem rebuilds layout
         public byte RequestSpawn;        // UnitSpawnSystem (re)spawns horde
         public byte RequestClearUnits;   // UnitSpawnSystem destroys all units
+        public byte RequestCivilians;    // CivilianSpawnSystem (re)places the civilians
         public byte CitadelDestroyed;    // set by WallDamageSystem
         public byte ResultBanked;        // presentation sets when biomass was saved
         public byte NewRun;              // castle memory is reset on next build

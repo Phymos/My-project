@@ -42,6 +42,7 @@ namespace HordeSimulator.Presentation
 
             AddIfMissing<CityView>();
             AddIfMissing<CastleView>();
+            AddIfMissing<CivilianView>();
             AddIfMissing<FxView>();
             AddIfMissing<GroundOverlayView>();
             AddIfMissing<MapSelectPanel>();

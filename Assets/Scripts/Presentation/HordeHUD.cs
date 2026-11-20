@@ -203,6 +203,7 @@ namespace HordeSimulator.Presentation
             var cfg = HordeBridge.Config;
             float remain = Mathf.Max(0f, cfg.BattleTimeLimit - game.BattleTime);
             string text = $"Run {game.Run}  ·  Dalga {game.Wave}  ·  {phase}  ·  Sürü {game.UnitsAlive:N0}/{game.UnitsSpawned:N0}" +
+                          (game.HasCivilians == 1 ? $"  ·  Vatandaş {game.CiviliansAlive:N0} ({game.CiviliansSheltered:N0} sığınakta)" : "") +
                           (game.Phase == GamePhase.Battle ? $"  ·  Kalan süre {remain:0}s" : "") +
                           $"  ·  Biyokütle {HordeMeta.Data.Biomass:0}";
             CenterLabel(new Rect(r.x, r.y + 10, r.width, 28), text, _label);
@@ -306,7 +307,10 @@ namespace HordeSimulator.Presentation
                 int alive = 0, total = 0;
                 for (int i = 0; i < segments.Length; i++)
                     if (segments[i].Kind == SegmentKind.SafeZone) { total++; if (segments[i].Destroyed == 0) alive++; }
-                GUI.Label(new Rect(r.x + 14, y + 30, 360, 24), $"Sığınaklar: {alive}/{total} ayakta", _label);
+                GUI.Label(new Rect(r.x + 14, y + 30, 360, 24),
+                    HordeBridge.Game.HasCivilians == 1
+                        ? $"Hedef: tüm vatandaşlar · Sığınak {alive}/{total} ayakta"
+                        : $"Sığınaklar: {alive}/{total} ayakta", _label);
                 float ry = y + 56;
                 foreach (var reason in plan.Reasons)
                 {

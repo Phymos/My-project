@@ -1,0 +1,253 @@
+using Unity.Collections;
+using Unity.Entities;
+using Unity.Mathematics;
+using Unity.Transforms;
+
+namespace HordeSimulator.ECS
+{
+    /// <summary>
+    /// Civilians during the siege (Docs/specs/2026-11-20-vatandaslar-tasarim.md):
+    ///  * escape field: cost to the nearest standing shelter's door; barricades are passable for them
+    ///    (the defense lets its people in), buildings are not. Rebuilt when the castle is rebuilt or a shelter falls;
+    ///  * after a short reaction delay each civilian runs down the field; reaching a door = hiding inside
+    ///    (<see cref="WallSegment.Occupants"/>);
+    ///  * horde units in the same cell catch them: p = 1 − e^(−rate·units·dt) → biomass (the single
+    ///    "caught" point where infection can be added later);
+    ///  * a shelter that falls releases its occupants around it; they run to another shelter.
+    /// About 2000 civilians: a plain main-thread loop is enough.
+    /// </summary>
+    [UpdateInGroup(typeof(HordeSimulationGroup))]
+    [UpdateAfter(typeof(UnitMovementSystem))]
+    [UpdateBefore(typeof(UnitDamageSystem))]
+    public partial struct CivilianSystem : ISystem
+    {
+        private EntityArchetype _archetype;
+        private const int Straight = 10, Diagonal = 14;
+
+        public void OnCreate(ref SystemState state)
+        {
+            state.RequireForUpdate<GameState>();
+            state.RequireForUpdate<GameConfig>();
+            state.RequireForUpdate<CastleState>();
+            state.RequireForUpdate<BattlefieldData>();
+            state.RequireForUpdate<GridSettingsComponent>();
+            _archetype = state.EntityManager.CreateArchetype(typeof(CivilianTag), typeof(Civilian), typeof(LocalTransform));
+            var e = state.EntityManager.CreateEntity(typeof(CivilianField));
+            state.EntityManager.SetName(e, "CivilianField");
+        }
+
+        public void OnDestroy(ref SystemState state)
+        {
+            if (SystemAPI.TryGetSingletonRW<CivilianField>(out var field)) field.ValueRW.Dispose();
+        }
+
+        public void OnUpdate(ref SystemState state)
+        {
+            var gameEntity = SystemAPI.GetSingletonEntity<GameState>();
+            var game = SystemAPI.GetComponent<GameState>(gameEntity);
+            if (game.HasCivilians == 0 || game.Phase != GamePhase.Battle || game.RequestSpawn == 1) return;
+
+            var config = SystemAPI.GetSingleton<GameConfig>();
+            var grid = SystemAPI.GetSingleton<GridSettingsComponent>();
+            var battlefield = SystemAPI.GetSingletonRW<BattlefieldData>();
+            state.CompleteDependency(); // Density / CellSegment are read on the main thread
+            var data = battlefield.ValueRO;
+            int width = data.Width, height = data.Height;
+            if (width != grid.GridWidth || !data.Density.IsCreated) return;
+
+            var castleEntity = SystemAPI.GetSingletonEntity<CastleTag>();
+            var castle = SystemAPI.GetComponent<CastleState>(castleEntity);
+            var segments = SystemAPI.GetBuffer<WallSegment>(castleEntity);
+            var field = SystemAPI.GetSingletonRW<CivilianField>();
+
+            int standing = 0;
+            for (int s = 0; s < segments.Length; s++)
+                if (segments[s].Kind == SegmentKind.SafeZone && segments[s].Destroyed == 0) standing++;
+            if (!field.ValueRO.Dist.IsCreated || field.ValueRO.Width != width || field.ValueRO.Height != height)
+            {
+                field.ValueRW.Dispose();
+                field.ValueRW.Dist = new NativeArray<int>(width * height, Allocator.Persistent);
+                field.ValueRW.Target = new NativeArray<int>(width * height, Allocator.Persistent);
+                field.ValueRW.Width = width;
+                field.ValueRW.Height = height;
+                field.ValueRW.LayoutVersion = -1;
+            }
+            if (field.ValueRO.LayoutVersion != castle.LayoutVersion || field.ValueRO.SheltersStanding != standing)
+            {
+                BuildField(field.ValueRW.Dist, field.ValueRW.Target, data, segments, width, height);
+                field.ValueRW.LayoutVersion = castle.LayoutVersion;
+                field.ValueRW.SheltersStanding = standing;
+            }
+            var dist = field.ValueRO.Dist;
+            var target = field.ValueRO.Target;
+
+            float dt = SystemAPI.Time.DeltaTime;
+            var ecb = new EntityCommandBuffer(Allocator.Temp);
+            var random = Random.CreateFromIndex((uint)(game.BattleTime * 1000f) + 7u);
+            int sheltered = game.CiviliansSheltered, alive = game.CiviliansAlive, caught = game.CiviliansCaught;
+
+            // fallen shelters release their people around them
+            for (int s = 0; s < segments.Length; s++)
+            {
+                var seg = segments[s];
+                if (seg.Kind != SegmentKind.SafeZone || seg.Destroyed == 0 || seg.Occupants <= 0) continue;
+                int2 min = math.max(seg.Min - 2, 0), max = math.min(seg.Max + 2, new int2(width - 1, height - 1));
+                for (int k = 0; k < seg.Occupants; k++)
+                {
+                    int2 c = new int2(random.NextInt(min.x, max.x + 1), random.NextInt(min.y, max.y + 1));
+                    var e = ecb.CreateEntity(_archetype);
+                    ecb.SetComponent(e, LocalTransform.FromPosition(grid.GridOrigin + new float3(c.x + 0.5f, 0.2f, c.y + 0.5f)));
+                    ecb.SetComponent(e, new Civilian
+                    {
+                        Speed = random.NextFloat(config.CivilianSpeedMin, config.CivilianSpeedMax),
+                        Mode = CivilianMode.Fleeing,
+                        Seed = random.NextUInt() | 1u
+                    });
+                }
+                sheltered -= seg.Occupants;
+                seg.Occupants = 0;
+                segments[s] = seg;
+            }
+
+            foreach (var (civRef, xf, entity) in SystemAPI.Query<RefRW<Civilian>, RefRW<LocalTransform>>()
+                         .WithAll<CivilianTag>().WithEntityAccess())
+            {
+                ref var civ = ref civRef.ValueRW;
+                float3 p = xf.ValueRO.Position;
+                int2 cell = math.clamp(GridUtils.WorldToGrid(p, grid.GridOrigin, 1f), 0, new int2(width - 1, height - 1));
+                int idx = cell.y * width + cell.x;
+
+                // caught by the horde (the one place where "infection" can be added later)
+                int units = data.Density[idx];
+                if (units > 0)
+                {
+                    civ.Seed = civ.Seed * 1664525u + 1013904223u;
+                    float roll = (civ.Seed >> 8) / 16777216f;
+                    if (roll < 1f - math.exp(-config.CivilianCatchRate * units * dt))
+                    {
+                        ecb.DestroyEntity(entity);
+                        caught++;
+                        alive--;
+                        continue;
+                    }
+                }
+
+                if (civ.Mode == CivilianMode.Waiting && game.BattleTime >= civ.Delay) civ.Mode = CivilianMode.Fleeing;
+                if (civ.Mode != CivilianMode.Fleeing) continue;
+
+                int d = dist[idx];
+                if (d == int.MaxValue) { civ.Mode = CivilianMode.Panic; continue; }
+                if (d == 0)
+                {
+                    int s = target[idx];
+                    if (s >= 0 && s < segments.Length && segments[s].Destroyed == 0)
+                    {
+                        var seg = segments[s];
+                        seg.Occupants++;
+                        segments[s] = seg;
+                        sheltered++;
+                        ecb.DestroyEntity(entity);
+                        continue;
+                    }
+                }
+
+                // step towards the lowest neighbour (no corner cutting)
+                int best = d, next = -1;
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    int nx = cell.x + dx, nz = cell.y + dz;
+                    if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
+                    if (dx != 0 && dz != 0 && (dist[cell.y * width + nx] == int.MaxValue || dist[nz * width + cell.x] == int.MaxValue)) continue;
+                    int j = nz * width + nx;
+                    if (dist[j] < best) { best = dist[j]; next = j; }
+                }
+                if (next < 0) continue;
+                float3 goal = grid.GridOrigin + new float3(next % width + 0.5f, p.y, next / width + 0.5f);
+                float3 delta = goal - p;
+                float len = math.length(delta);
+                float step = civ.Speed * dt;
+                xf.ValueRW.Position = len <= step ? goal : p + delta / len * step;
+            }
+
+            // structural changes last
+            ecb.Playback(state.EntityManager);
+            ecb.Dispose();
+
+            game = SystemAPI.GetComponent<GameState>(gameEntity);
+            game.CiviliansSheltered = math.max(0, sheltered);
+            game.CiviliansAlive = math.max(0, alive);
+            game.CiviliansCaught = caught;
+            SystemAPI.SetComponent(gameEntity, game);
+        }
+
+        /// <summary>Dijkstra from the doors (passable cells next to standing shelters) over civilian-passable cells.</summary>
+        private static void BuildField(NativeArray<int> dist, NativeArray<int> target, in BattlefieldData data,
+            DynamicBuffer<WallSegment> segments, int width, int height)
+        {
+            int n = width * height;
+            var passable = new NativeArray<bool>(n, Allocator.Temp);
+            for (int i = 0; i < n; i++)
+            {
+                dist[i] = int.MaxValue;
+                target[i] = -1;
+                int s = data.CellSegment[i];
+                if (s >= 0 && s < segments.Length)
+                {
+                    var seg = segments[s];
+                    passable[i] = seg.Kind == SegmentKind.Barricade || seg.Destroyed == 1;
+                }
+                else
+                {
+                    passable[i] = !data.Terrain.IsCreated || data.Terrain.Length != n ||
+                                  HordeSimulator.Map.CellTypes.IsWalkable((HordeSimulator.Map.CellType)data.Terrain[i]);
+                }
+            }
+
+            var heap = new MinHeap(1024, Allocator.Temp);
+            for (int i = 0; i < n; i++)
+            {
+                int s = data.CellSegment[i];
+                if (s < 0 || s >= segments.Length) continue;
+                var seg = segments[s];
+                if (seg.Kind != SegmentKind.SafeZone || seg.Destroyed == 1) continue;
+                int x = i % width, z = i / width;
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx, nz = z + dz;
+                    if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
+                    int j = nz * width + nx;
+                    if (!passable[j] || dist[j] == 0) continue;
+                    dist[j] = 0;
+                    target[j] = s;
+                    heap.Push(0f, j);
+                }
+            }
+            while (heap.Count > 0)
+            {
+                heap.Pop(out float key, out int i);
+                if ((int)key > dist[i]) continue;
+                int x = i % width, z = i / width;
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    int nx = x + dx, nz = z + dz;
+                    if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
+                    int j = nz * width + nx;
+                    if (!passable[j]) continue;
+                    if (dx != 0 && dz != 0 && (!passable[z * width + nx] || !passable[nz * width + x])) continue;
+                    int nd = dist[i] + (dx != 0 && dz != 0 ? Diagonal : Straight);
+                    if (nd >= dist[j]) continue;
+                    dist[j] = nd;
+                    target[j] = target[i];
+                    heap.Push(nd, j);
+                }
+            }
+            heap.Dispose();
+            passable.Dispose();
+        }
+    }
+}

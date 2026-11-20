@@ -46,6 +46,8 @@ namespace HordeSimulator.Tests
                 typeof(DefenderSystem),
                 typeof(UnitDamageSystem),
                 typeof(CorpseRampSystem),
+                typeof(CivilianSpawnSystem),
+                typeof(CivilianSystem),
                 typeof(EndSimulationEntityCommandBufferSystem),
             };
             DefaultWorldInitialization.AddSystemsToRootLevelSystemGroups(_world, systems);

@@ -23,6 +23,7 @@ namespace HordeSimulator.Presentation
         private static EntityQuery _mapDataQuery;
         private static EntityQuery _mapStateQuery;
         private static EntityQuery _flowQuery;
+        private static EntityQuery _civilianQuery;
         private static World _queryWorld;
 
         public static World World => World.DefaultGameObjectInjectionWorld;
@@ -60,6 +61,7 @@ namespace HordeSimulator.Presentation
             _mapDataQuery = em.CreateEntityQuery(typeof(MapData));
             _mapStateQuery = em.CreateEntityQuery(typeof(MapState));
             _flowQuery = em.CreateEntityQuery(typeof(FlowFieldTagComponent), typeof(FlowFieldCellComponent));
+            _civilianQuery = em.CreateEntityQuery(typeof(CivilianTag), typeof(Unity.Transforms.LocalTransform));
             _queryWorld = world;
             return true;
         }
@@ -97,6 +99,9 @@ namespace HordeSimulator.Presentation
         }
 
         public static DynamicBuffer<WallSegment> Segments => EntityManager.GetBuffer<WallSegment>(CastleEntity, true);
+        /// <summary>Civilian positions (caller disposes).</summary>
+        public static NativeArray<Unity.Transforms.LocalTransform> CivilianTransforms(Allocator allocator) =>
+            _civilianQuery.ToComponentDataArray<Unity.Transforms.LocalTransform>(allocator);
         public static DynamicBuffer<SegmentCell> SegmentCells => EntityManager.GetBuffer<SegmentCell>(CastleEntity, true);
         /// <summary>True when this wave's castle is the city defense AI's plan (no castle / plaza).</summary>
         public static bool CityDefenseActive => CityDefensePlanner.LastPlan != null;

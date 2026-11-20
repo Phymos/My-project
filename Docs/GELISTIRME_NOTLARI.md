@@ -229,6 +229,28 @@ Yavuz'un isteğiyle (Zombies Aren't Real'deki "safe zone" görünümü) değişt
   - 5. dalgadan sonra ikinci bölge henüz yok.
   - Parlak sınır çizgisi uzaktan zor seçiliyor.
 
+## Vatandaşlar (İş 3, 20 Kasım 2026)
+
+Tasarım: `Docs/specs/2026-11-20-vatandaslar-tasarim.md`. Yavuz "istediğin gibi çalış" dedi; sayıları Claude seçti, hepsi `GameConfig`'te.
+
+- **Dağılım:** şehirde her dalga 800 + 200×(dalga−1) vatandaş var (en fazla 2000). Bunların %25'i başta sığınaklarda, kalanı sokaklara dağılmış.
+- **Kaçış:**
+  - Kuşatma başlayınca vatandaşlar 0–6 sn'lik gecikmeyle en yakın sığınağa koşar.
+  - Barikatlar onlar için kapı; sürü için değil.
+  - Sığınağa ulaşan içeri girer ve sayılır.
+- **Yakalanma:** sürünün bulunduğu hücredeki vatandaş birim sayısıyla orantılı olasılıkla yakalanır ve 0,5 biyokütle verir. Bu, kodda tek bir yer (`CivilianSystem`); yaratık kimliği netleşince "enfekte olup sürüye katılır" yapılabilir.
+- **Sığınak yıkılınca:** içindekiler çevresine çıkar ve başka bir sığınağa koşar.
+- **Zafer (şehirde):** tüm vatandaşlar bitince. Sığınakları yıkmak tek başına zafer değil. Boş arazide kale kuralı aynı.
+- **Görünüm:**
+  - Vatandaşlar açık sarı-beyaz küçük kapsüller (GPU instancing, `CivilianView`).
+  - Üst çubukta "Vatandaş X (Y sığınakta)" yazar.
+- **Play kontrolü (Kadıköy, 10.000 birim):** 36. saniyede 158 vatandaş yakalanmış, 410'u sığınakta, 232'si yolda. Konsolda hata yok.
+- **Testler:** 104/104 geçiyor; 4'ü yeni vatandaş testi.
+- **Açık işler:**
+  - Vatandaşlar sürüden kaçmıyor, yalnızca sığınağa koşuyor (panik yarıçapı tasarımda vardı, yapılmadı).
+  - Sığınak kalmayınca kaçacak yerleri yok, olduğu yerde duruyorlar.
+  - Denge 4. işte yapılacak.
+
 ## Bilinen sorunlar / açık işler
 
 - **Köşe sıkışması:** Birimler kule ile sur arasındaki iç köşelere yığılabiliyor (bir hücrede 1.000+). Orada sadece birkaç birim saldırabildiği için sürü verim kaybediyor. Görsel olarak "tümsek" gibi duruyor ama oynanışta düzeltilmeli. İki aday çözüm var: kule segmentlerinin dış köşelerini pahlamak, ya da saldırı slotlarını hücre yerine duvar yüzeyi boyunca dağıtmak.

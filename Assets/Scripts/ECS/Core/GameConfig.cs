@@ -72,6 +72,17 @@ namespace HordeSimulator.ECS
         public float ArcherCost;             // per archer in it
         public float BarricadeCellCost;
 
+        // ---------- Civilians (İş 3) ----------
+        public int CiviliansBase;
+        public int CiviliansPerWave;
+        public int CiviliansMax;
+        public float CivilianShelteredShare; // already inside the shelters when the wave starts
+        public float CivilianSpeedMin;
+        public float CivilianSpeedMax;
+        public float CivilianMaxDelay;       // seconds after the siege starts before the last ones react
+        public float CivilianCatchRate;      // per horde unit in the same cell, per second
+        public float BiomassPerCivilian;
+
         public static GameConfig Default => new GameConfig
         {
             UnitBaseHealth = 10f,
@@ -126,7 +137,17 @@ namespace HordeSimulator.ECS
             SafeZoneCost = 30f,
             GarrisonCost = 8f,
             ArcherCost = 2f,
-            BarricadeCellCost = 0.6f
+            BarricadeCellCost = 0.6f,
+
+            CiviliansBase = 800,
+            CiviliansPerWave = 200,
+            CiviliansMax = 2000,
+            CivilianShelteredShare = 0.25f,
+            CivilianSpeedMin = 2.2f,
+            CivilianSpeedMax = 3.2f,
+            CivilianMaxDelay = 6f,
+            CivilianCatchRate = 0.6f,
+            BiomassPerCivilian = 0.5f
         };
     }
 

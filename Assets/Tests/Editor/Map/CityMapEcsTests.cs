@@ -58,6 +58,8 @@ namespace HordeSimulator.Tests
                 typeof(DefenderSystem),
                 typeof(UnitDamageSystem),
                 typeof(CorpseRampSystem),
+                typeof(CivilianSpawnSystem),
+                typeof(CivilianSystem),
                 typeof(EndSimulationEntityCommandBufferSystem),
             };
             DefaultWorldInitialization.AddSystemsToRootLevelSystemGroups(_world, systems);
@@ -185,9 +187,120 @@ namespace HordeSimulator.Tests
                 segs[s] = c;
             }
             Step(3);
+            KillAllCivilians();
+            Step(2);
             Assert.AreEqual(GamePhase.Victory, Game.Phase);
             Send(GameCommandType.Continue);
             Step(3);
+        }
+
+        private void KillAllCivilians()
+        {
+            Em.CompleteAllTrackedJobs();
+            Em.DestroyEntity(Em.CreateEntityQuery(typeof(CivilianTag)));
+            var segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            for (int s = 0; s < segs.Length; s++) { var c = segs[s]; c.Occupants = 0; segs[s] = c; }
+            var q = Em.CreateEntityQuery(typeof(GameState));
+            var g = q.GetSingleton<GameState>();
+            g.CiviliansAlive = 0;
+            g.CiviliansSheltered = 0;
+            q.SetSingleton(g);
+        }
+
+        private int CivilianCount => Em.CreateEntityQuery(typeof(CivilianTag)).CalculateEntityCount();
+
+        private int Occupants()
+        {
+            var segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            int n = 0;
+            for (int s = 0; s < segs.Length; s++) n += segs[s].Occupants;
+            return n;
+        }
+
+        [Test]
+        public void Civilians_SpawnOnWalkableCells_ShareInShelters()
+        {
+            BootCity();
+            var game = Game;
+            var cfg = Em.CreateEntityQuery(typeof(GameConfig)).GetSingleton<GameConfig>();
+            Assert.AreEqual(1, game.HasCivilians);
+            Assert.AreEqual(cfg.CiviliansBase, game.CiviliansAlive, "wave 1 count");
+            Assert.AreEqual(game.CiviliansAlive, CivilianCount + Occupants(), "alive = outside + sheltered");
+            Assert.Greater(Occupants(), 0, "a share starts inside the shelters");
+
+            var flow = Flow;
+            var xs = Em.CreateEntityQuery(typeof(CivilianTag), typeof(Unity.Transforms.LocalTransform))
+                .ToComponentDataArray<Unity.Transforms.LocalTransform>(Unity.Collections.Allocator.Temp);
+            foreach (var x in xs)
+                Assert.AreEqual(1, flow[(int)x.Position.z * 160 + (int)x.Position.x].IsWalkable, "civilians stand on walkable cells");
+            xs.Dispose();
+        }
+
+        [Test]
+        public void Civilians_FleeIntoShelters_DuringTheSiege()
+        {
+            BootCity(10);
+            int before = Occupants();
+            Send(GameCommandType.StartBattle);
+            Step(30 * 25);
+            Assert.Greater(Occupants(), before, "civilians reached the shelters");
+            Assert.AreEqual(Game.CiviliansAlive, CivilianCount + Occupants());
+        }
+
+        [Test]
+        public void Civilians_AreCaughtByTheHorde_ForBiomass()
+        {
+            BootCity(10);
+            // put the whole horde on top of a civilian
+            Em.CompleteAllTrackedJobs();
+            var civ = Em.CreateEntityQuery(typeof(CivilianTag), typeof(Unity.Transforms.LocalTransform))
+                .ToEntityArray(Unity.Collections.Allocator.Temp)[0];
+            var at = Em.GetComponentData<Unity.Transforms.LocalTransform>(civ).Position;
+            var units = Em.CreateEntityQuery(typeof(UnitComponent), typeof(Unity.Transforms.LocalTransform)).ToEntityArray(Unity.Collections.Allocator.Temp);
+            foreach (var u in units)
+            {
+                var t = Em.GetComponentData<Unity.Transforms.LocalTransform>(u);
+                t.Position = at;
+                Em.SetComponentData(u, t);
+            }
+            int alive = Game.CiviliansAlive;
+            Send(GameCommandType.StartBattle);
+            Step(30);
+            Assert.Greater(Game.CiviliansCaught, 0, "the horde catches civilians");
+            Assert.Less(Game.CiviliansAlive, alive);
+            Assert.Greater(Game.BiomassEarned, 0f);
+        }
+
+        [Test]
+        public void Civilians_FallenShelter_ReleasesItsPeople_AndIsNotAVictory()
+        {
+            BootCity(10);
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            Em.CompleteAllTrackedJobs();
+            var segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            int shelter = -1;
+            for (int s = 0; s < segs.Length; s++) if (segs[s].Kind == SegmentKind.SafeZone && segs[s].Occupants > 0) { shelter = s; break; }
+            Assert.GreaterOrEqual(shelter, 0);
+            int inside = segs[shelter].Occupants;
+            int outside = CivilianCount;
+            for (int s = 0; s < segs.Length; s++)
+            {
+                if (!SegmentKinds.IsObjective(segs[s].Kind)) continue; // every shelter falls
+                var c = segs[s];
+                c.Health = 0.001f;
+                c.AcidDps = 1000f;
+                c.AcidTime = 1f;
+                segs[s] = c;
+            }
+            Step(3);
+            Assert.AreEqual(0, Em.GetBuffer<WallSegment>(CastleEntity)[shelter].Occupants);
+            Assert.GreaterOrEqual(CivilianCount, outside + inside - 5, "its people came out (a few may be caught at once)");
+            Assert.AreEqual(GamePhase.Battle, Game.Phase, "shelters down is not a win while civilians live");
+
+            KillAllCivilians();
+            Step(2);
+            Assert.AreEqual(GamePhase.Victory, Game.Phase, "no civilian left = victory");
         }
 
         // ------------------------------------------------------------------ tests

@@ -237,9 +237,11 @@ namespace HordeSimulator.ECS
 
                 game.UnitsAlive = _units.CalculateEntityCount();
                 game.UnitsKilled = math.max(0, game.UnitsSpawned - game.UnitsAlive);
-                game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill;
+                game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill + game.CiviliansCaught * config.BiomassPerCivilian;
 
-                if (game.CitadelDestroyed == 1)
+                // city maps: every civilian must be gone; otherwise the citadel (empty field)
+                bool won = game.HasCivilians == 1 ? game.CiviliansAlive == 0 : game.CitadelDestroyed == 1;
+                if (won)
                     EndBattle(ref game, config, victory: true);
                 else if (game.UnitsAlive == 0 || game.BattleTime >= config.BattleTimeLimit)
                     EndBattle(ref game, config, victory: false);
@@ -265,6 +267,8 @@ namespace HordeSimulator.ECS
             game.DecoyTimeLeft = 0f;
             game.RequestCastleBuild = 1;
             game.RequestSpawn = 1;
+            game.RequestCivilians = 1;
+            game.CiviliansCaught = 0;
             game.SpawnChosen = 0; // the window (and grid coords) may change: default point until the player picks
             game.SpawnPainted = 0;
             paint.Clear();
@@ -363,7 +367,7 @@ namespace HordeSimulator.ECS
         private static void EndBattle(ref GameState game, in GameConfig config, bool victory)
         {
             game.Phase = victory ? GamePhase.Victory : GamePhase.Defeat;
-            game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill + (victory ? config.VictoryBiomassBonus * game.Wave : 0);
+            game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill + game.CiviliansCaught * config.BiomassPerCivilian + (victory ? config.VictoryBiomassBonus * game.Wave : 0);
             game.DecoyTimeLeft = 0f;
         }
 

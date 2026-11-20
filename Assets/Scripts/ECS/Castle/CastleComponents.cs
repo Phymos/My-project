@@ -55,6 +55,7 @@ namespace HordeSimulator.ECS
         public byte Destroyed;
         public byte IsRamp;           // corpse ramp formed over it (walkable, not destroyed)
         public byte CellList;         // 1 = its cells are listed in the SegmentCell buffer (Min/Max is only the bounding box)
+        public int Occupants;         // SafeZone: civilians hiding inside
 
         public int AttackersNow;      // units hitting it this frame
         public float Pressure;        // smoothed attackers + crowd in front (AI input)
