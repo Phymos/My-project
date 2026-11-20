@@ -57,7 +57,9 @@ namespace HordeSimulator.ECS
         LoadMap = 9,        // MapSelect only: MapData is ready, start a new run on it
         SetSpawnPoint = 10, // Preparation only: Position = chosen spawn point (world xz), see SpawnRules
         ChangeMap = 11,     // back to MapSelect from Preparation / Victory / Defeat
-        ResetSpawnPoint = 12 // Preparation only: drop the chosen point, respawn at SpawnRules.DefaultPoint (e.g. after a rule change)
+        ResetSpawnPoint = 12, // Preparation only: drop the chosen point / painted area, respawn at SpawnRules.DefaultPoint (e.g. after a rule change)
+        PaintSpawn = 13,    // Preparation only: Position = brush center (world xz), Arg = brush radius in cells; adds allowed cells (no respawn yet)
+        ApplySpawnPaint = 14 // Preparation only: end of a brush stroke, respawn the horde on the painted cells
     }
 
     /// <summary>Where the player may place the horde's spawn point on a city map.</summary>

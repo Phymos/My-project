@@ -14,7 +14,7 @@ namespace HordeSimulator.Presentation
     ///    darkens the window itself); repainted when MapState.Version changes; hidden on the empty battlefield;
     ///  * overlay (grid sized, rebuilt when the grid resizes): corpse piles (always), pressure heatmap
     ///    (toggle with H) and, in Preparation, the spawn mask (allowed = green, forbidden walkable = red)
-    ///    plus the outline of the horde area under the cursor (<see cref="SpawnRules.CollectSpawnCells"/>);
+    ///    plus the brush-painted spawn cells and the brush ring under the cursor;
     ///  * a beacon on the point the horde actually stands on during Preparation.
     /// </summary>
     public class GroundOverlayView : MonoBehaviour
@@ -34,6 +34,7 @@ namespace HordeSimulator.Presentation
         private static readonly Color32 MaskForbidden = new Color32(225, 55, 45, 70);
         private static readonly Color32 PreviewOk = new Color32(255, 255, 255, 230);
         private static readonly Color32 PreviewBad = new Color32(255, 90, 60, 230);
+        private static readonly Color32 Painted = new Color32(255, 214, 60, 200);
 
         // overlay (window sized)
         private Texture2D _texture;
@@ -98,8 +99,23 @@ namespace HordeSimulator.Presentation
             {
                 System.Array.Copy(_basePixels, _pixels, _pixels.Length); // cursor moved: only the outline changes
             }
-            if (prep && cursor.x >= 0 && HordeBridge.TryGetFlow(out var flow) && flow.Length == data.Width * data.Height)
-                PaintCursorArea(cursor, data.Width, data.Height, game, HordeBridge.Config, HordeBridge.Grid, flow);
+            if (prep)
+            {
+                // brush-painted spawn cells (≤ budget, cheap to redraw on every cursor move)
+                var paint = HordeBridge.SpawnPaint;
+                int n = data.Width * data.Height;
+                for (int i = 0; i < paint.Length; i++)
+                {
+                    int idx = paint[i].Index;
+                    if (idx >= 0 && idx < n) _pixels[idx] = Painted;
+                }
+                if (cursor.x >= 0)
+                {
+                    bool ok = HordeBridge.TryGetFlow(out var flow) && flow.Length == n &&
+                              SpawnRules.IsAllowed(cursor, data.Width, data.Height, HordeBridge.Grid.TargetCell, HordeBridge.Config, flow);
+                    PaintRing(cursor, HordeHUD.BrushRadius, data.Width, data.Height, ok ? PreviewOk : PreviewBad);
+                }
+            }
             _texture.SetPixels32(_pixels);
             _texture.Apply(false);
         }
@@ -151,43 +167,6 @@ namespace HordeSimulator.Presentation
                 }
                 _pixels[i] = c;
             }
-        }
-
-        /// <summary>Outline of the cells the horde would stand on if the player clicked here.</summary>
-        private void PaintCursorArea(int2 cursor, int width, int height, in GameState game, in GameConfig cfg,
-            in GridSettingsComponent grid, NativeArray<FlowFieldCellComponent> flow)
-        {
-            int perCell = math.max(1, cfg.UnitsPerSpawnCell);
-            int units = math.max(1, game.UnitsSpawned);
-            int cellCount = (units + perCell - 1) / perCell;
-            bool allowed = SpawnRules.IsAllowed(cursor, width, height, grid.TargetCell, cfg, flow);
-            var color = allowed ? PreviewOk : PreviewBad;
-
-            var cells = new NativeList<int>(cellCount, Allocator.Temp);
-            SpawnRules.CollectSpawnCells(cursor, cellCount, width, height, flow, cells);
-            if (cells.Length == 0)
-            {
-                // not even a walkable start: mark the cursor cell and an approximate circle
-                // radius ≈ √(units / UnitsPerSpawnCell / π)
-                float r = math.sqrt(cellCount / math.PI);
-                PaintRing(cursor, r, width, height, color);
-                cells.Dispose();
-                return;
-            }
-
-            var inSet = new NativeHashSet<int>(cells.Length, Allocator.Temp);
-            for (int i = 0; i < cells.Length; i++) inSet.Add(cells[i]);
-            for (int i = 0; i < cells.Length; i++)
-            {
-                int idx = cells[i];
-                int x = idx % width, z = idx / width;
-                bool edge = x == 0 || z == 0 || x == width - 1 || z == height - 1 ||
-                            !inSet.Contains(idx - 1) || !inSet.Contains(idx + 1) ||
-                            !inSet.Contains(idx - width) || !inSet.Contains(idx + width);
-                if (edge) _pixels[idx] = color;
-            }
-            inSet.Dispose();
-            cells.Dispose();
         }
 
         private void PaintRing(int2 center, float radius, int width, int height, Color32 color)

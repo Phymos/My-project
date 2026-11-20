@@ -49,8 +49,8 @@ namespace HordeSimulator.ECS
             int count = math.max(1, (spawn.UnitCount > 0 ? spawn.UnitCount : config.BaseUnitCount) + upgrades.ExtraUnits);
             var cells = new NativeList<int>(Allocator.Temp);
             int2 startCell = int2.zero;
-            bool usedChosen = false;
-            if (canSpawn) startCell = CollectCells(ref state, game, config, grid, count, cells, out usedChosen);
+            bool usedChosen = false, usedPaint = false;
+            if (canSpawn) startCell = CollectCells(ref state, game, config, grid, count, cells, out usedChosen, out usedPaint);
 
             // clearing always precedes spawning (respawn on spawn point change)
             if (game.RequestClearUnits == 1 || doSpawn)
@@ -115,7 +115,16 @@ namespace HordeSimulator.ECS
                 // keep the state honest: SpawnPoint is where the horde actually stands, SpawnChosen only
                 // stays 1 if the player's point was really used (it may have become unusable since)
                 gs.SpawnChosen = (byte)(usedChosen ? 1 : 0);
-                if (!usedChosen)
+                gs.SpawnPainted = (byte)(usedPaint ? 1 : 0);
+                if (usedPaint)
+                {
+                    // the beacon / HUD point is the painted area's centroid
+                    float2 sum = float2.zero;
+                    for (int i = 0; i < cells.Length; i++) sum += new float2(GridUtils.GridPos(cells[i], math.max(1, grid.GridWidth)));
+                    float cs = grid.CellSize > 0f ? grid.CellSize : 1f;
+                    gs.SpawnPoint = grid.GridOrigin.xz + (sum / cells.Length + 0.5f) * cs;
+                }
+                else if (!usedChosen)
                 {
                     float cellSize = grid.CellSize > 0f ? grid.CellSize : 1f;
                     gs.SpawnPoint = cells.Length > 0
@@ -141,9 +150,10 @@ namespace HordeSimulator.ECS
         /// it is the player's point (false when that point yields no cell any more: default fallback).
         /// </summary>
         private int2 CollectCells(ref SystemState state, in GameState game, in GameConfig config,
-            in GridSettingsComponent grid, int count, NativeList<int> cells, out bool usedChosen)
+            in GridSettingsComponent grid, int count, NativeList<int> cells, out bool usedChosen, out bool usedPaint)
         {
             usedChosen = false;
+            usedPaint = false;
             if (!SystemAPI.HasSingleton<FlowFieldTagComponent>()) return int2.zero;
             var buffer = SystemAPI.GetBuffer<FlowFieldCellComponent>(SystemAPI.GetSingletonEntity<FlowFieldTagComponent>());
             int width = grid.GridWidth, height = grid.GridHeight;
@@ -152,6 +162,24 @@ namespace HordeSimulator.ECS
 
             int perCell = math.max(1, config.UnitsPerSpawnCell);
             int cellCount = (count + perCell - 1) / perCell;
+
+            // brush-painted area: every painted cell that is still walkable and reachable
+            if (game.SpawnPainted == 1)
+            {
+                var paint = SystemAPI.GetBuffer<SpawnPaintCell>(SystemAPI.GetSingletonEntity<GameState>());
+                for (int i = 0; i < paint.Length; i++)
+                {
+                    int idx = paint[i].Index;
+                    if (idx < 0 || idx >= flow.Length) continue;
+                    var c = flow[idx];
+                    if (c.IsWalkable == 1 && c.Distance < float.MaxValue) cells.Add(idx);
+                }
+                if (cells.Length > 0)
+                {
+                    usedPaint = true;
+                    return GridUtils.GridPos(cells[0], width);
+                }
+            }
             if (game.SpawnChosen == 1)
             {
                 int2 chosen = GridUtils.WorldToGrid(new float3(game.SpawnPoint.x, 0f, game.SpawnPoint.y), grid.GridOrigin,

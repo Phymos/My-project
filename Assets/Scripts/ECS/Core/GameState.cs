@@ -17,6 +17,8 @@ namespace HordeSimulator.ECS
         public float2 SpawnPoint;
         /// <summary>1 = the player's point is in use; 0 → SpawnRules.DefaultPoint (also when the chosen point became unusable).</summary>
         public byte SpawnChosen;
+        /// <summary>1 = the horde stands on the brush-painted cells (<see cref="SpawnPaintCell"/>); has priority over SpawnChosen.</summary>
+        public byte SpawnPainted;
 
         public int RaidPoints;           // spent on ability charges, reset each wave
         public int UnitsSpawned;
@@ -47,6 +49,17 @@ namespace HordeSimulator.ECS
         public GameCommandType Type;
         public int Arg;
         public float2 Position;
+    }
+
+    /// <summary>
+    /// Spawn cells painted with the brush in Preparation (grid index, buffer on the Game entity).
+    /// At most ceil(UnitsSpawned / UnitsPerSpawnCell) cells, so the horde can't be spread thinner than that.
+    /// Cleared at every BeginPreparation (the window, hence the grid indices, may change).
+    /// </summary>
+    [InternalBufferCapacity(0)]
+    public struct SpawnPaintCell : IBufferElementData
+    {
+        public int Index;
     }
 
     /// <summary>Swarm ability charges bought for this wave (buffer on the Game entity).</summary>

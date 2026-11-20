@@ -103,6 +103,8 @@ namespace HordeSimulator.Presentation
         public static DynamicBuffer<DefenderElement> Defenders => EntityManager.GetBuffer<DefenderElement>(CastleEntity, true);
         public static DynamicBuffer<DefenseCharge> DefenseCharges => EntityManager.GetBuffer<DefenseCharge>(CastleEntity, true);
         public static DynamicBuffer<AbilityCharge> Charges => EntityManager.GetBuffer<AbilityCharge>(GameEntity, true);
+        /// <summary>Brush-painted spawn cells (grid indices of the current window).</summary>
+        public static DynamicBuffer<SpawnPaintCell> SpawnPaint => EntityManager.GetBuffer<SpawnPaintCell>(GameEntity, true);
 
         public static AbilityCharge GetCharge(AbilityType type)
         {

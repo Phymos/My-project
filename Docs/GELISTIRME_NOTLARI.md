@@ -31,7 +31,7 @@ Bu belge, Yavuz yokken yapılan geliştirmeyi özetliyor: ne eklendi, nasıl ça
 | Space | Duraklat |
 | 1 / 2 / 3 | 1x / 2x / 4x hız |
 | Z X C V B | Yetenekler (Asit, Kuduz Hücum, Sahte Akın, Zırh Kabuğu, Ceset Patlatma) |
-| Sol tık | Seçili yeteneği zemine kullan |
+| Sol tık | Hazırlık: çıkış alanını boya (sürükle) · Kuşatma: seçili yeteneği zemine kullan |
 | Esc / sağ tık | Hedeflemeyi iptal et |
 | H | Baskı ısı haritası aç/kapa |
 
@@ -98,7 +98,7 @@ Oyun artık boş arazi yerine **gerçek bir şehir** üzerinde oynanabiliyor: Op
 ### Nasıl oynanır
 1. Oyun açılınca **Harita Seç** paneli gelir (`MapSelectPanel`). Dört hazır şehir var: **Kadıköy, Paris Cité, Manhattan, Rothenburg**. Hazır şehirler internetsiz yüklenir (`StreamingAssets/Maps`).
 2. İstersen **arama kutusuna** yer adı yaz (Nominatim) ya da **enlem/boylam** gir. Veri Overpass'tan indirilir ve yerel önbelleğe yazılır. Uygun olmayan alan (az bina, ulaşılamaz, savunma yeri yok) Türkçe nedenle reddedilir.
-3. Hazırlıkta haritada **doğma maskesi** görünür: yeşil = sürü buradan başlayabilir, kırmızı = kaleye çok yakın ya da geçilmez. **Sol tıkla** doğma noktası seç. Çok yakın/geçilmez nokta reddedilir ve günlüğe yazılır. Seçmezsen en uzak izinli nokta kullanılır.
+3. Hazırlıkta haritada **doğma maskesi** görünür: yeşil = sürü buradan başlayabilir, kırmızı = kaleye çok yakın ya da geçilmez. **Sol tık + sürükle** ile sürünün çıkış alanını **fırçayla boya** (Küçük/Orta/Büyük fırça). Birden fazla alan boyanabilir; sürü boyalı hücrelere eşit dağılır. Boyanabilecek alan sınırlı: birim sayısı / 8 hücre (10.000 birim → 1250 hücre), yani sürü her yere inceltilemez. Yasak hücreler boyanmaz. **Temizle** boyayı siler ve sürüyü varsayılan noktaya (kaleye en uzak izinli yer) döndürür.
 4. **Kenar** anahtarı: açıkken sürü yalnızca pencere kenarından başlayabilir (kapalıyken serbest nokta).
 5. **Harita değiştir** düğmesi Harita Seç paneline döner. Yenilgide aynı haritada yeni run başlar, zaferde bir sonraki dalgada pencere büyür (160 → 200 → ... en çok 320 hücre, 1 hücre = 1 m).
 

@@ -35,6 +35,7 @@ namespace HordeSimulator.ECS
             var commands = SystemAPI.GetBuffer<GameCommand>(gameEntity);
             var charges = SystemAPI.GetBuffer<AbilityCharge>(gameEntity);
             var requests = SystemAPI.GetBuffer<AbilityRequest>(gameEntity);
+            var paint = SystemAPI.GetBuffer<SpawnPaintCell>(gameEntity);
             float dt = SystemAPI.Time.DeltaTime;
 
             // ---------------- Boot ----------------
@@ -106,6 +107,8 @@ namespace HordeSimulator.ECS
                             {
                                 game.SpawnPoint = cmd.Position;
                                 game.SpawnChosen = 1;
+                                game.SpawnPainted = 0;
+                                paint.Clear();
                                 game.RequestClearUnits = 1;
                                 game.RequestSpawn = 1;
                             }
@@ -123,6 +126,35 @@ namespace HordeSimulator.ECS
                     case GameCommandType.ResetSpawnPoint:
                         if (game.Phase == GamePhase.Preparation)
                         {
+                            game.SpawnChosen = 0;
+                            game.SpawnPainted = 0;
+                            paint.Clear();
+                            game.RequestClearUnits = 1;
+                            game.RequestSpawn = 1;
+                        }
+                        break;
+
+                    case GameCommandType.PaintSpawn:
+                        if (game.Phase == GamePhase.Preparation)
+                        {
+                            int budget = SpawnPaintBudget(game, config);
+                            PaintSpawnCells(ref state, cmd.Position, cmd.Arg, budget, config, paint, out bool anyAllowed);
+                            if (!anyAllowed)
+                            {
+                                var p = new float3(cmd.Position.x, 0f, cmd.Position.y);
+                                SystemAPI.GetBuffer<FxEvent>(gameEntity).Add(new FxEvent
+                                {
+                                    Type = FxType.SpawnRejected, From = p, To = p, Radius = 2f
+                                });
+                            }
+                            // strokes add up (several areas are fine); the horde moves on ApplySpawnPaint, not per dab
+                        }
+                        break;
+
+                    case GameCommandType.ApplySpawnPaint:
+                        if (game.Phase == GamePhase.Preparation && paint.Length > 0)
+                        {
+                            game.SpawnPainted = 1;
                             game.SpawnChosen = 0;
                             game.RequestClearUnits = 1;
                             game.RequestSpawn = 1;
@@ -151,13 +183,13 @@ namespace HordeSimulator.ECS
                         if (game.Phase == GamePhase.Victory)
                         {
                             game.Wave++;
-                            BeginPreparation(ref game, charges, config, upgrades, newRun: false);
+                            BeginPreparation(ref game, charges, paint, config, upgrades, newRun: false);
                         }
                         else if (game.Phase == GamePhase.Defeat)
                         {
                             game.Run++;
                             game.Wave = 1;
-                            BeginPreparation(ref game, charges, config, upgrades, newRun: true);
+                            BeginPreparation(ref game, charges, paint, config, upgrades, newRun: true);
                         }
                         break;
 
@@ -165,7 +197,7 @@ namespace HordeSimulator.ECS
                         if (game.Phase == GamePhase.MapSelect) break; // no map yet
                         game.Run++;
                         game.Wave = 1;
-                        BeginPreparation(ref game, charges, config, upgrades, newRun: true);
+                        BeginPreparation(ref game, charges, paint, config, upgrades, newRun: true);
                         break;
 
                     case GameCommandType.LoadMap:
@@ -174,7 +206,7 @@ namespace HordeSimulator.ECS
                         {
                             game.Run++;
                             game.Wave = 1;
-                            BeginPreparation(ref game, charges, config, upgrades, newRun: true);
+                            BeginPreparation(ref game, charges, paint, config, upgrades, newRun: true);
                         }
                         break;
 
@@ -219,7 +251,7 @@ namespace HordeSimulator.ECS
             SystemAPI.SetComponent(gameEntity, game);
         }
 
-        private static void BeginPreparation(ref GameState game, DynamicBuffer<AbilityCharge> charges,
+        private static void BeginPreparation(ref GameState game, DynamicBuffer<AbilityCharge> charges, DynamicBuffer<SpawnPaintCell> paint,
             in GameConfig config, in HordeUpgrades upgrades, bool newRun)
         {
             game.Phase = GamePhase.Preparation;
@@ -233,6 +265,8 @@ namespace HordeSimulator.ECS
             game.RequestCastleBuild = 1;
             game.RequestSpawn = 1;
             game.SpawnChosen = 0; // the window (and grid coords) may change: default point until the player picks
+            game.SpawnPainted = 0;
+            paint.Clear();
             if (newRun) game.NewRun = 1;
             game.RaidPoints = config.BaseRaidPoints + config.RaidPointsPerWave * (game.Wave - 1) + upgrades.BonusRaidPoints;
 
@@ -243,6 +277,54 @@ namespace HordeSimulator.ECS
                 c.Bought = 0;
                 charges[i] = c;
             }
+        }
+
+        /// <summary>Most cells the brush may paint: the horde can't be spread thinner than UnitsPerSpawnCell per cell.</summary>
+        public static int SpawnPaintBudget(in GameState game, in GameConfig config)
+        {
+            int perCell = math.max(1, config.UnitsPerSpawnCell);
+            int units = math.max(1, game.UnitsSpawned);
+            return (units + perCell - 1) / perCell;
+        }
+
+        /// <summary>
+        /// Adds every allowed (<see cref="SpawnRules.IsAllowed"/>) cell within <paramref name="radius"/> of the
+        /// brush center that isn't painted yet, until <paramref name="budget"/> cells are painted.
+        /// Returns how many were added; <paramref name="anyAllowed"/> tells whether the brush touched any allowed cell.
+        /// </summary>
+        private int PaintSpawnCells(ref SystemState state, float2 position, int radius, int budget, in GameConfig config,
+            DynamicBuffer<SpawnPaintCell> paint, out bool anyAllowed)
+        {
+            anyAllowed = false;
+            if (!SystemAPI.HasSingleton<GridSettingsComponent>() || !SystemAPI.HasSingleton<FlowFieldTagComponent>())
+                return 0;
+            var grid = SystemAPI.GetSingleton<GridSettingsComponent>();
+            var buffer = SystemAPI.GetBuffer<FlowFieldCellComponent>(SystemAPI.GetSingletonEntity<FlowFieldTagComponent>());
+            int width = grid.GridWidth, height = grid.GridHeight;
+            if (buffer.Length != width * height) return 0;
+            var flow = buffer.AsNativeArray();
+
+            int2 center = GridUtils.WorldToGrid(new float3(position.x, 0f, position.y), grid.GridOrigin,
+                grid.CellSize > 0f ? grid.CellSize : 1f);
+            int r = math.clamp(radius, 0, 12);
+            int added = 0;
+            for (int dz = -r; dz <= r; dz++)
+            for (int dx = -r; dx <= r; dx++)
+            {
+                if (dx * dx + dz * dz > r * r) continue;
+                var cell = center + new int2(dx, dz);
+                if (!SpawnRules.IsAllowed(cell, width, height, grid.TargetCell, config, flow)) continue;
+                anyAllowed = true;
+                if (paint.Length >= budget) continue;
+                int idx = cell.y * width + cell.x;
+                bool exists = false;
+                for (int i = 0; i < paint.Length; i++)
+                    if (paint[i].Index == idx) { exists = true; break; }
+                if (exists) continue;
+                paint.Add(new SpawnPaintCell { Index = idx });
+                added++;
+            }
+            return added;
         }
 
         /// <summary>

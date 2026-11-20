@@ -26,6 +26,13 @@ namespace HordeSimulator.Presentation
         private Texture2D _white;
         private readonly List<Rect> _panels = new List<Rect>();
         private AbilityType _targeting = AbilityType.None;
+        private static readonly int[] BrushSizes = { 2, 4, 7 };
+        private static readonly string[] BrushNames = { "Küçük", "Orta", "Büyük" };
+        private static int _brush = 4;
+        /// <summary>Current spawn brush radius in cells (GroundOverlayView draws the cursor ring with it).</summary>
+        public static int BrushRadius => _brush;
+        private bool _painting;
+        private Vector2Int _lastPaintCell = new Vector2Int(int.MinValue, int.MinValue);
         private Transform _targetPreview;
         private float _speed = 1f;
         private bool _paused;
@@ -58,6 +65,15 @@ namespace HordeSimulator.Presentation
                 _targeting = AbilityType.None;
                 _paused = false;
                 _speed = 1f;
+            }
+
+            // a stroke released outside the game view never gets an OnGUI MouseUp: finish it here
+            var mouse = Mouse.current;
+            if (_painting && (mouse == null || !mouse.leftButton.isPressed))
+            {
+                _painting = false;
+                _lastPaintCell = new Vector2Int(int.MinValue, int.MinValue);
+                if (game.Phase == GamePhase.Preparation) HordeBridge.Send(GameCommandType.ApplySpawnPaint);
             }
 
             UpdateTargetPreview(game);
@@ -197,15 +213,25 @@ namespace HordeSimulator.Presentation
             // ---- left: horde setup ----
             var r = new Rect(16, h - 430, 470, 414);
             Panel(r);
+            var cfg0 = HordeBridge.Config;
             GUI.Label(new Rect(r.x + 14, r.y + 10, 400, 30), "Sürü Hazırlığı", _title);
             GUI.Label(new Rect(r.x + 14, r.y + 44, 440, 24), $"Akın Puanı: {game.RaidPoints}   (tur başına hak satın al, bekleme süresi yok)", _small);
 
-            GUI.Label(new Rect(r.x + 14, r.y + 74, 440, 24), "Haritaya tıklayıp çıkış noktasını seç", _label);
-            GUI.Label(new Rect(r.x + 14, r.y + 102, 440, 24),
-                game.SpawnChosen == 1
-                    ? $"Çıkış noktası: seçildi ({game.SpawnPoint.x:0}, {game.SpawnPoint.y:0})"
-                    : $"Çıkış noktası: varsayılan, kaleye en uzak yer ({game.SpawnPoint.x:0}, {game.SpawnPoint.y:0})", _small);
-            GUI.Label(new Rect(r.x + 14, r.y + 122, 440, 22), "Yeşil: çıkılabilir · Kırmızı: yasak · Sarı direk: sürünün yeri", _small);
+            GUI.Label(new Rect(r.x + 14, r.y + 70, 440, 24), "Sol tık + sürükle: sürünün çıkış alanını boya", _label);
+            int painted = HordeBridge.SpawnPaint.Length;
+            int budget = GameFlowSystem.SpawnPaintBudget(game, cfg0);
+            GUI.Label(new Rect(r.x + 14, r.y + 94, 440, 22),
+                game.SpawnPainted == 1 || painted > 0
+                    ? $"Boyalı alan: {painted} / {budget} hücre" + (painted >= budget ? "  (dolu, Temizle ile baştan boya)" : "")
+                    : $"Çıkış: varsayılan, kaleye en uzak yer ({game.SpawnPoint.x:0}, {game.SpawnPoint.y:0})", _small);
+            GUI.Label(new Rect(r.x + 14, r.y + 120, 60, 22), "Fırça:", _small);
+            for (int i = 0; i < BrushSizes.Length; i++)
+            {
+                var br = new Rect(r.x + 64 + i * 62, r.y + 116, 56, 26);
+                if (Toggle(br, _brush == BrushSizes[i], BrushNames[i])) _brush = BrushSizes[i];
+            }
+            if (GUI.Button(new Rect(r.x + 264, r.y + 116, 96, 26), "Temizle", _button))
+                HordeBridge.Send(GameCommandType.ResetSpawnPoint);
 
             float y = r.y + 146;
             var cfg = HordeBridge.Config;
@@ -442,20 +468,39 @@ namespace HordeSimulator.Presentation
         private void HandleGroundClick(in GameState game)
         {
             var e = Event.current;
-            if (e.type != EventType.MouseDown) return;
 
-            // Preparation: left click on the ground picks where the horde emerges (validated by the simulation)
+            // Preparation: left-drag paints where the horde emerges (each cell validated by the simulation);
+            // the horde moves when the stroke ends
             if (game.Phase == GamePhase.Preparation)
             {
                 if (e.button != 0) return;
-                foreach (var p in _panels) if (p.Contains(e.mousePosition)) return;
-                if (StrategyCameraController.MouseGroundPoint(Camera.main, out var spawnPoint))
+                if (e.type == EventType.MouseUp || (e.rawType == EventType.MouseUp && _painting))
                 {
-                    HordeBridge.Send(GameCommandType.SetSpawnPoint, 0, spawnPoint);
+                    if (_painting) HordeBridge.Send(GameCommandType.ApplySpawnPaint);
+                    _painting = false;
+                    _lastPaintCell = new Vector2Int(int.MinValue, int.MinValue);
+                    return;
+                }
+                if (e.type == EventType.MouseDown)
+                {
+                    foreach (var p in _panels) if (p.Contains(e.mousePosition)) return;
+                    _painting = true;
+                }
+                if (!_painting || (e.type != EventType.MouseDown && e.type != EventType.MouseDrag)) return;
+                if (StrategyCameraController.MouseGroundPoint(Camera.main, out var paintPoint))
+                {
+                    var cell = new Vector2Int(Mathf.FloorToInt(paintPoint.x), Mathf.FloorToInt(paintPoint.z));
+                    if (cell != _lastPaintCell)
+                    {
+                        _lastPaintCell = cell;
+                        HordeBridge.Send(GameCommandType.PaintSpawn, _brush, paintPoint);
+                    }
                     e.Use();
                 }
                 return;
             }
+            if (_painting) { _painting = false; }
+            if (e.type != EventType.MouseDown) return;
 
             if (_targeting == AbilityType.None || game.Phase != GamePhase.Battle) return;
 

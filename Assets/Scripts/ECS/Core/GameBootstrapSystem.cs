@@ -54,6 +54,7 @@ namespace HordeSimulator.ECS
                 em.AddBuffer<GameCommand>(e);
                 em.AddBuffer<AbilityRequest>(e);
                 em.AddBuffer<FxEvent>(e);
+                em.AddBuffer<SpawnPaintCell>(e);
                 var charges = em.AddBuffer<AbilityCharge>(e);
                 AbilityCatalog.FillDefaultCharges(charges);
             }

@@ -163,6 +163,67 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void SpawnBrush_PaintsTwoAreas_RespectsBudgetAndRules()
+        {
+            CreateSceneSingletons(800);
+            Step(3);
+            int budget = GameFlowSystem.SpawnPaintBudget(Game, Em.CreateEntityQuery(typeof(GameConfig)).GetSingleton<GameConfig>());
+            Assert.AreEqual(100, budget, "800 units / 8 per cell");
+
+            // two separate strokes far from the citadel (50,74)
+            Send(GameCommandType.PaintSpawn, 4, new float2(15.5f, 5.5f));
+            Send(GameCommandType.PaintSpawn, 4, new float2(85.5f, 5.5f));
+            Step(1);
+            Assert.AreEqual(0, Game.SpawnPainted, "painting alone doesn't move the horde");
+            Send(GameCommandType.ApplySpawnPaint);
+            Step(2);
+
+            var game = Game;
+            var paint = Em.GetBuffer<SpawnPaintCell>(GameEntity);
+            Assert.AreEqual(1, game.SpawnPainted);
+            Assert.Greater(paint.Length, 60);
+            Assert.LessOrEqual(paint.Length, budget);
+            Assert.AreEqual(800, game.UnitsAlive);
+
+            var painted = new HashSet<int>();
+            for (int i = 0; i < paint.Length; i++) painted.Add(paint[i].Index);
+            var q = Em.CreateEntityQuery(typeof(UnitComponent), typeof(LocalTransform));
+            var ts = q.ToComponentDataArray<LocalTransform>(Allocator.Temp);
+            int left = 0, right = 0;
+            for (int i = 0; i < ts.Length; i++)
+            {
+                int x = (int)ts[i].Position.x, z = (int)ts[i].Position.z;
+                Assert.IsTrue(painted.Contains(z * 100 + x), "every unit stands on a painted cell");
+                if (x < 50) left++; else right++;
+            }
+            ts.Dispose();
+            Assert.Greater(left, 200, "horde split: left area");
+            Assert.Greater(right, 200, "horde split: right area");
+
+            // budget: more strokes never exceed it
+            Send(GameCommandType.PaintSpawn, 7, new float2(50.5f, 10.5f));
+            Send(GameCommandType.PaintSpawn, 7, new float2(30.5f, 12.5f));
+            Step(1);
+            Assert.LessOrEqual(Em.GetBuffer<SpawnPaintCell>(GameEntity).Length, budget);
+
+            // too close to the citadel: nothing added, rejection reported
+            int before = Em.GetBuffer<SpawnPaintCell>(GameEntity).Length;
+            Em.GetBuffer<FxEvent>(GameEntity).Clear();
+            Send(GameCommandType.ResetSpawnPoint);
+            Step(2);
+            Assert.AreEqual(0, Em.GetBuffer<SpawnPaintCell>(GameEntity).Length, "Temizle clears the paint");
+            Assert.AreEqual(0, Game.SpawnPainted);
+            Send(GameCommandType.PaintSpawn, 2, new float2(50.5f, 60.5f));
+            Step(1);
+            Assert.AreEqual(0, Em.GetBuffer<SpawnPaintCell>(GameEntity).Length, "forbidden cells are never painted");
+            var fx = Em.GetBuffer<FxEvent>(GameEntity);
+            bool rejected = false;
+            for (int i = 0; i < fx.Length; i++) rejected |= fx[i].Type == FxType.SpawnRejected;
+            Assert.IsTrue(rejected);
+            Assert.Greater(before, 0);
+        }
+
+        [Test]
         public void Spawn_ChosenPointUnusable_FallsBackHonestly()
         {
             CreateSceneSingletons(300);
