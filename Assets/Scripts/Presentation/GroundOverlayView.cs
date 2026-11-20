@@ -23,15 +23,15 @@ namespace HordeSimulator.Presentation
         public bool showHeatmap;
         public int corpseFullAt = 40;
 
-        public static readonly Color32 GroundColor = new Color32(146, 138, 116, 255);
-        public static readonly Color32 RoadColor = new Color32(62, 63, 68, 255);
-        public static readonly Color32 GreenColor = new Color32(82, 140, 66, 255);
-        public static readonly Color32 WaterColor = new Color32(0x2E, 0x6F, 0xD8, 255);
-        public static readonly Color32 BridgeColor = new Color32(118, 82, 50, 255);
-        public static readonly Color32 BuildingBaseColor = new Color32(48, 45, 44, 255);
+        public static readonly Color32 GroundColor = new Color32(31, 51, 73, 255);
+        public static readonly Color32 RoadColor = new Color32(47, 74, 101, 255);
+        public static readonly Color32 GreenColor = new Color32(48, 104, 84, 255);
+        public static readonly Color32 WaterColor = new Color32(20, 64, 130, 255);
+        public static readonly Color32 BridgeColor = new Color32(78, 92, 108, 255);
+        public static readonly Color32 BuildingBaseColor = new Color32(36, 48, 62, 255);
 
-        private static readonly Color32 MaskAllowed = new Color32(60, 210, 90, 70);
-        private static readonly Color32 MaskForbidden = new Color32(225, 55, 45, 70);
+        private static readonly Color32 MaskAllowed = new Color32(60, 210, 120, 45);
+        private static readonly Color32 MaskForbidden = new Color32(225, 70, 60, 45);
         private static readonly Color32 PreviewOk = new Color32(255, 255, 255, 230);
         private static readonly Color32 PreviewBad = new Color32(255, 90, 60, 230);
         private static readonly Color32 Painted = new Color32(255, 214, 60, 200);
@@ -52,6 +52,7 @@ namespace HordeSimulator.Presentation
         private CityMap _terrainCity;
         private Vector2Int _terrainSite;
         private int _terrainVersion = int.MinValue;
+        private int _terrainLayout = int.MinValue;
 
         // spawn beacon
         private Transform _beacon;
@@ -244,12 +245,14 @@ namespace HordeSimulator.Presentation
                 return;
             }
 
+            int layout = HordeBridge.Castle.LayoutVersion; // the safe zone moves when the AI re-plans
             if (_terrainCity != city || _terrainSite != HordeBridge.CurrentSite || _terrainTexture == null ||
-                map.Version != _terrainVersion)
+                map.Version != _terrainVersion || layout != _terrainLayout)
             {
                 var window = new RectInt(map.WindowMin.x, map.WindowMin.y, map.WindowSize, map.WindowSize);
                 BuildTerrain(city, HordeBridge.CurrentSite, window);
                 _terrainVersion = map.Version;
+                _terrainLayout = layout;
             }
 
             _terrainQuad.SetActive(true);
@@ -275,6 +278,10 @@ namespace HordeSimulator.Presentation
             }
 
             var plaza = PlazaRect(site);
+            var district = new RectInt();
+            var plan = CityDefensePlanner.LastPlan;
+            if (plan != null)
+                district = new RectInt(plan.District.XMin + window.xMin, plan.District.ZMin + window.yMin, plan.District.Width, plan.District.Height);
             var pixels = new Color32[size * size];
             for (int z = 0; z < size; z++)
             for (int x = 0; x < size; x++)
@@ -284,6 +291,8 @@ namespace HordeSimulator.Presentation
                 var cell = new Vector2Int(x, z);
                 if (plaza.Contains(cell)) t = CellType.Ground;
                 var c = ColorOf(t);
+                if (district.width > 0 && district.Contains(cell) && t != CellType.Water)
+                    c = Color32.Lerp(c, new Color32(70, 130, 185, 255), 0.35f); // the safe zone glows a little
                 pixels[i] = window.Contains(cell) ? c : Darken(c, CityView.OutsideBrightness);
             }
             _terrainTexture.SetPixels32(pixels);

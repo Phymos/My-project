@@ -185,14 +185,15 @@ namespace HordeSimulator.Presentation
         private static float HeightCells(BuildingInfo info, float metersPerCell)
         {
             float meters = info != null && info.HeightMeters > 0f ? info.HeightMeters : BuildingKinds.DefaultHeight;
-            return Mathf.Max(MinHeightCells, meters / metersPerCell);
+            // compressed heights: a calm, readable top-down city (towers don't hide the streets)
+            return Mathf.Clamp(meters / metersPerCell * 0.45f, MinHeightCells, 6f);
         }
 
         private void BuildGroup(CityMap city, BuildingKind kind, bool inside, bool district, List<Box> boxes, float metersPerCell)
         {
             var color = KindColor(kind);
-            if (district) color = Color.Lerp(color, new Color(0.55f, 0.8f, 1f), 0.45f);
-            if (!inside) color = new Color(color.r * OutsideBrightness, color.g * OutsideBrightness, color.b * OutsideBrightness);
+            if (district) color = Color.Lerp(color, Color.white, 0.18f);
+            if (!inside) color = new Color(0.40f, 0.41f, 0.44f);
             var material = MaterialFactory.Lit(color, 0.1f);
             int maxBoxes = MaxVerticesPerMesh / VerticesPerBox;
             int chunk = 0;
@@ -257,15 +258,12 @@ namespace HordeSimulator.Presentation
         }
 
         /// <summary>Building colors vary slightly by kind.</summary>
+        /// <summary>One calm beige for every building (kind only nudges it a little).</summary>
         public static Color KindColor(BuildingKind kind) => kind switch
         {
-            BuildingKind.Residential => new Color(0.80f, 0.72f, 0.62f),
-            BuildingKind.Commercial => new Color(0.66f, 0.69f, 0.74f),
-            BuildingKind.Religious => new Color(0.90f, 0.86f, 0.74f),
-            BuildingKind.School => new Color(0.82f, 0.64f, 0.50f),
-            BuildingKind.Hospital => new Color(0.88f, 0.88f, 0.90f),
-            BuildingKind.Industrial => new Color(0.60f, 0.58f, 0.54f),
-            _ => new Color(0.74f, 0.71f, 0.66f)
+            BuildingKind.Religious => new Color(0.82f, 0.75f, 0.62f),
+            BuildingKind.Industrial => new Color(0.72f, 0.66f, 0.56f),
+            _ => new Color(0.78f, 0.71f, 0.59f)
         };
 
         // ------------------------------------------------------------------ cleanup

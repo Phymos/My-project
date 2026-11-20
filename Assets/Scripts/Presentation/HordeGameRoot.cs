@@ -50,6 +50,11 @@ namespace HordeSimulator.Presentation
             AddIfMissing<HordeHUD>();
 
             var cam = Camera.main;
+            if (cam != null)
+            {
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.07f, 0.11f, 0.17f);
+            }
             if (cam != null && cam.GetComponent<StrategyCameraController>() == null)
                 cam.gameObject.AddComponent<StrategyCameraController>();
 

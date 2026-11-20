@@ -250,7 +250,7 @@ namespace HordeSimulator.Tests
         [Test]
         public void Civilians_AreCaughtByTheHorde_ForBiomass()
         {
-            BootCity(10);
+            BootCity(300); // civilians run from the horde: a dense crowd on top of one is needed
             // put the whole horde on top of a civilian
             Em.CompleteAllTrackedJobs();
             var civ = Em.CreateEntityQuery(typeof(CivilianTag), typeof(Unity.Transforms.LocalTransform))

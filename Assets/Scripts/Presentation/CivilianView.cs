@@ -8,13 +8,13 @@ using UnityEngine.Rendering;
 namespace HordeSimulator.Presentation
 {
     /// <summary>
-    /// Draws the civilians (city maps) as small light-yellow capsules with GPU instancing, straight from
+    /// Draws the civilians (city maps) as small bright white dots with GPU instancing, straight from
     /// their ECS positions every frame (no baked prefab needed). A few thousand at most.
     /// </summary>
     public class CivilianView : MonoBehaviour
     {
-        public Color color = new Color(1f, 0.97f, 0.8f);
-        public float scale = 0.85f;
+        public Color color = new Color(1f, 1f, 0.96f);
+        public float scale = 0.55f;
 
         private Mesh _mesh;
         private Material _material;
@@ -23,10 +23,10 @@ namespace HordeSimulator.Presentation
 
         private void Start()
         {
-            var tmp = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             _mesh = tmp.GetComponent<MeshFilter>().sharedMesh;
             Destroy(tmp);
-            _material = MaterialFactory.Instance(MaterialFactory.Lit(color));
+            _material = MaterialFactory.Instance(MaterialFactory.Unlit(color));
             _material.enableInstancing = true;
             _params = new RenderParams(_material) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
         }
@@ -38,12 +38,12 @@ namespace HordeSimulator.Presentation
             if (HordeBridge.Game.HasCivilians == 0) return;
 
             var positions = HordeBridge.CivilianTransforms(Allocator.Temp);
-            var s = new Vector3(scale, scale, scale);
+            var s = new Vector3(scale, scale * 0.6f, scale);
             _batch.Clear();
             for (int i = 0; i < positions.Length; i++)
             {
                 var p = positions[i].Position;
-                _batch.Add(Matrix4x4.TRS(new Vector3(p.x, scale, p.z), Quaternion.identity, s));
+                _batch.Add(Matrix4x4.TRS(new Vector3(p.x, 0.3f, p.z), Quaternion.identity, s));
                 if (_batch.Count == 1023)
                 {
                     Graphics.RenderMeshInstanced(_params, _mesh, 0, _batch);

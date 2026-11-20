@@ -1,3 +1,4 @@
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
@@ -14,8 +15,9 @@ namespace HordeSimulator.ECS
     ///  * horde units in the same cell catch them: p = 1 − e^(−rate·units·dt) → biomass (the single
     ///    "caught" point where infection can be added later);
     ///  * a shelter that falls releases its occupants around it; they run to another shelter.
-    /// About 2000 civilians: a plain main-thread loop is enough.
+    /// About 2000 civilians: a Burst-compiled main-thread loop is enough.
     /// </summary>
+    [BurstCompile]
     [UpdateInGroup(typeof(HordeSimulationGroup))]
     [UpdateAfter(typeof(UnitMovementSystem))]
     [UpdateBefore(typeof(UnitDamageSystem))]
@@ -41,6 +43,7 @@ namespace HordeSimulator.ECS
             if (SystemAPI.TryGetSingletonRW<CivilianField>(out var field)) field.ValueRW.Dispose();
         }
 
+        [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
             var gameEntity = SystemAPI.GetSingletonEntity<GameState>();
@@ -132,11 +135,27 @@ namespace HordeSimulator.ECS
                     }
                 }
 
-                if (civ.Mode == CivilianMode.Waiting && game.BattleTime >= civ.Delay) civ.Mode = CivilianMode.Fleeing;
-                if (civ.Mode != CivilianMode.Fleeing) continue;
+                // horde nearby? sparse look around (radius ≈ PanicRadius): direction away from the crowd
+                float2 away = float2.zero;
+                int threat = 0;
+                for (int sz = -PanicRadius; sz <= PanicRadius; sz += 2)
+                for (int sx = -PanicRadius; sx <= PanicRadius; sx += 2)
+                {
+                    int qx = cell.x + sx, qz = cell.y + sz;
+                    if (qx < 0 || qz < 0 || qx >= width || qz >= height) continue;
+                    int h = data.Density[qz * width + qx];
+                    if (h == 0) continue;
+                    float2 v = new float2(-sx, -sz);
+                    float l2 = math.lengthsq(v) + 1f;
+                    away += v * (h / l2);
+                    threat += h;
+                }
+
+                if (civ.Mode == CivilianMode.Waiting && (game.BattleTime >= civ.Delay || threat > 0)) civ.Mode = CivilianMode.Fleeing;
+                if (civ.Mode == CivilianMode.Waiting) continue;
 
                 int d = dist[idx];
-                if (d == int.MaxValue) { civ.Mode = CivilianMode.Panic; continue; }
+                if (d == int.MaxValue) civ.Mode = CivilianMode.Panic;
                 if (d == 0)
                 {
                     int s = target[idx];
@@ -151,24 +170,44 @@ namespace HordeSimulator.ECS
                     }
                 }
 
-                // step towards the lowest neighbour (no corner cutting)
-                int best = d, next = -1;
-                for (int dz = -1; dz <= 1; dz++)
-                for (int dx = -1; dx <= 1; dx++)
+                // towards the lowest neighbour of the escape field (no corner cutting)
+                float2 dir = float2.zero;
+                if (d != int.MaxValue)
                 {
-                    if (dx == 0 && dz == 0) continue;
-                    int nx = cell.x + dx, nz = cell.y + dz;
-                    if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
-                    if (dx != 0 && dz != 0 && (dist[cell.y * width + nx] == int.MaxValue || dist[nz * width + cell.x] == int.MaxValue)) continue;
-                    int j = nz * width + nx;
-                    if (dist[j] < best) { best = dist[j]; next = j; }
+                    int best = d, next = -1;
+                    for (int dz = -1; dz <= 1; dz++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        if (dx == 0 && dz == 0) continue;
+                        int nx = cell.x + dx, nz = cell.y + dz;
+                        if (nx < 0 || nz < 0 || nx >= width || nz >= height) continue;
+                        if (dx != 0 && dz != 0 && (dist[cell.y * width + nx] == int.MaxValue || dist[nz * width + cell.x] == int.MaxValue)) continue;
+                        int j = nz * width + nx;
+                        if (dist[j] < best) { best = dist[j]; next = j; }
+                    }
+                    if (next >= 0)
+                        dir = math.normalizesafe(new float2(next % width + 0.5f, next / width + 0.5f) - (p.xz - grid.GridOrigin.xz));
                 }
-                if (next < 0) continue;
-                float3 goal = grid.GridOrigin + new float3(next % width + 0.5f, p.y, next / width + 0.5f);
-                float3 delta = goal - p;
-                float len = math.length(delta);
-                float step = civ.Speed * dt;
-                xf.ValueRW.Position = len <= step ? goal : p + delta / len * step;
+                // the horde is close: run away from it (still drifting towards the shelter if there is one)
+                float speed = civ.Speed;
+                if (threat > 0 && math.lengthsq(away) > 1e-6f)
+                {
+                    dir = math.normalizesafe(dir + math.normalize(away) * (d == int.MaxValue ? 1f : 1.2f));
+                    speed *= 1.2f;
+                }
+                if (math.lengthsq(dir) < 1e-6f) continue;
+
+                float2 np = p.xz + dir * speed * dt;
+                if (!Passable(np, data, segments, grid, width, height))
+                {
+                    // slide along walls instead of stopping dead
+                    var xOnly = new float2(np.x, p.z);
+                    var zOnly = new float2(p.x, np.y);
+                    if (Passable(xOnly, data, segments, grid, width, height)) np = xOnly;
+                    else if (Passable(zOnly, data, segments, grid, width, height)) np = zOnly;
+                    else continue;
+                }
+                xf.ValueRW.Position = new float3(np.x, p.y, np.y);
             }
 
             // structural changes last
@@ -180,6 +219,22 @@ namespace HordeSimulator.ECS
             game.CiviliansAlive = math.max(0, alive);
             game.CiviliansCaught = caught;
             SystemAPI.SetComponent(gameEntity, game);
+        }
+
+        /// <summary>Cells (≈ meters / 2.5) within which civilians notice the horde and run from it.</summary>
+        public const int PanicRadius = 8;
+
+        /// <summary>Civilians walk on streets / open ground, through barricades and rubble, never through buildings.</summary>
+        private static bool Passable(float2 world, in BattlefieldData data, DynamicBuffer<WallSegment> segments,
+            in GridSettingsComponent grid, int width, int height)
+        {
+            int2 c = GridUtils.WorldToGrid(new float3(world.x, 0f, world.y), grid.GridOrigin, 1f);
+            if (c.x < 0 || c.y < 0 || c.x >= width || c.y >= height) return false;
+            int i = c.y * width + c.x;
+            int s = data.CellSegment[i];
+            if (s >= 0 && s < segments.Length) return segments[s].Kind == SegmentKind.Barricade || segments[s].Destroyed == 1;
+            return !data.Terrain.IsCreated || data.Terrain.Length != width * height ||
+                   HordeSimulator.Map.CellTypes.IsWalkable((HordeSimulator.Map.CellType)data.Terrain[i]);
         }
 
         /// <summary>Dijkstra from the doors (passable cells next to standing shelters) over civilian-passable cells.</summary>

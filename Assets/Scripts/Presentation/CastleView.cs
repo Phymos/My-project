@@ -26,9 +26,9 @@ namespace HordeSimulator.Presentation
         public Color acidColor = new Color(0.55f, 0.9f, 0.15f);
         public Color repairColor = new Color(0.3f, 1f, 0.45f);
         public Color rampColor = new Color(0.35f, 0.12f, 0.12f);
-        public Color safeZoneColor = new Color(0.30f, 0.62f, 0.95f);
-        public Color garrisonColor = new Color(0.78f, 0.40f, 0.26f);
-        public Color barricadeColor = new Color(0.95f, 0.78f, 0.25f);
+        public Color safeZoneColor = new Color(1f, 0.82f, 0.18f);
+        public Color garrisonColor = new Color(0.62f, 0.42f, 0.9f);
+        public Color barricadeColor = new Color(0.75f, 0.95f, 1f);
 
         private class SegmentVisual
         {

@@ -265,9 +265,9 @@ namespace HordeSimulator.Presentation
                 var t = map.Get(x, z);
                 var color = GroundOverlayView.ColorOf(t);
                 if (defended.TryGetValue(z * map.Size + x, out var kind))
-                    color = kind == SegmentKind.SafeZone ? new Color32(77, 158, 242, 255)
-                        : kind == SegmentKind.Garrison ? new Color32(230, 110, 60, 255)
-                        : new Color32(255, 205, 50, 255);
+                    color = kind == SegmentKind.SafeZone ? new Color32(255, 210, 45, 255)
+                        : kind == SegmentKind.Garrison ? new Color32(160, 110, 230, 255)
+                        : new Color32(190, 240, 255, 255);
                 pixels[py * PreviewPixels + px] = color;
             }
 
@@ -393,7 +393,7 @@ namespace HordeSimulator.Presentation
                 GUI.Label(pr, _busy ? _progress : "Bir şehir seç ya da koordinat gir", _centerSmall);
             }
             py += ps + 8;
-            GUI.Label(new Rect(px, py, ps + 100, 20), "Beyaz: tüm alan · Gri: 1. tur · Camgöbeği: güvenli bölge · Mavi: sığınak · Turuncu: okçu · Sarı: barikat", _small);
+            GUI.Label(new Rect(px, py, ps + 100, 20), "Beyaz: tüm alan · Gri: 1. tur · Camgöbeği: güvenli bölge · Sarı: sığınak · Mor: okçu · Açık mavi: barikat", _small);
             py += 26;
             if (_map != null && _checked)
                 GUI.Label(new Rect(px, py, ps + 100, 48), _suitability.Ok ? "Uygun ✓" : _suitability.ReasonTr,

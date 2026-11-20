@@ -246,10 +246,16 @@ Tasarım: `Docs/specs/2026-11-20-vatandaslar-tasarim.md`. Yavuz "istediğin gibi
   - Üst çubukta "Vatandaş X (Y sığınakta)" yazar.
 - **Play kontrolü (Kadıköy, 10.000 birim):** 36. saniyede 158 vatandaş yakalanmış, 410'u sığınakta, 232'si yolda. Konsolda hata yok.
 - **Testler:** 104/104 geçiyor; 4'ü yeni vatandaş testi.
-- **Açık işler:**
-  - Vatandaşlar sürüden kaçmıyor, yalnızca sığınağa koşuyor (panik yarıçapı tasarımda vardı, yapılmadı).
-  - Sığınak kalmayınca kaçacak yerleri yok, olduğu yerde duruyorlar.
-  - Denge 4. işte yapılacak.
+- **Güncelleme:**
+  - Vatandaşlar 8 hücre (~20 m) içindeki sürüyü fark edip ondan **kaçıyor**; sığınak varsa ona doğru kaymaya devam ediyorlar, yoksa sadece uzaklaşıyorlar.
+  - Görünüşleri kapsül yerine küçük beyaz noktalar.
+  - Sistem Burst ile derleniyor.
+- **Şehir görünümü yenilendi** (Yavuz'un referans görseli):
+  - Lacivert zemin, mavi-gri yollar, koyu mavi su, sakin yeşil parklar.
+  - Binalar tek renk bej ve daha alçak; dış şehir gri.
+  - Sığınaklar sarı, okçulu binalar mor, barikatlar açık camgöbeği; bölge zemini hafif mavi, sınırı camgöbeği.
+  - Sürü zehir yeşili; kamera arka planı koyu lacivert.
+- **Açık işler:** denge 4. işte yapılacak.
 
 ## Bilinen sorunlar / açık işler
 
