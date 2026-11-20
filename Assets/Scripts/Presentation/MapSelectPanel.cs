@@ -163,13 +163,18 @@ namespace HordeSimulator.Presentation
 
                 _progress = "Uygunluk denetleniyor...";
                 var map = result.Map;
-                var verdict = await Task.Run(() => MapSuitability.Check(map, Mathf.Min(window, map.Size)), ct);
+                int win = Mathf.Min(window, map.Size);
+                var config = HordeBridge.IsReady ? HordeBridge.Config : GameConfig.Default;
+                var verdict = await Task.Run(() => MapSuitability.Check(map, win), ct);
+                if (op != _op) return;
+                // what the defense AI would build in wave 1 (the real build runs again when the wave starts)
+                var plan = verdict.Ok ? await Task.Run(() => PreviewPlan(map, win, config), ct) : null;
                 if (op != _op) return;
 
                 _map = map;
                 _suitability = verdict;
                 _checked = true;
-                BuildPreview(map, Mathf.Min(window, map.Size), verdict);
+                BuildPreview(map, win, verdict, plan);
             }
             catch (OperationCanceledException)
             {
@@ -209,7 +214,25 @@ namespace HordeSimulator.Presentation
 
         // ------------------------------------------------------------------ preview
 
-        private void BuildPreview(CityMap map, int window, in SuitabilityResult verdict)
+        /// <summary>Wave-1 defense plan on the centered window (same input the ECS build uses).</summary>
+        private static DefensePlan PreviewPlan(CityMap map, int window, GameConfig config)
+        {
+            int w0 = (map.Size - window) / 2;
+            var t = new byte[window * window];
+            var ids = new int[window * window];
+            for (int z = 0; z < window; z++)
+            for (int x = 0; x < window; x++)
+            {
+                int m = (z + w0) * map.Size + x + w0;
+                t[z * window + x] = map.Cells[m];
+                ids[z * window + x] = map.BuildingByCell != null ? map.BuildingByCell[m] : -1;
+            }
+            var heights = new float[map.Buildings.Count];
+            for (int i = 0; i < heights.Length; i++) heights[i] = map.Buildings[i].HeightMeters;
+            return CityDefensePlanner.Plan(t, ids, heights, window, window, 1, config, null);
+        }
+
+        private void BuildPreview(CityMap map, int window, in SuitabilityResult verdict, DefensePlan plan)
         {
             if (_preview == null)
             {
@@ -223,31 +246,32 @@ namespace HordeSimulator.Presentation
 
             var pixels = new Color32[PreviewPixels * PreviewPixels];
             float k = map.Size / (float)PreviewPixels;
-            var plaza = verdict.Ok || verdict.Site != default ? GroundOverlayView.PlazaRect(verdict.Site) : new RectInt();
+            int w0 = (map.Size - window) / 2;
+            // defended structures of the wave-1 plan, in full-map cells
+            var defended = new Dictionary<int, SegmentKind>();
+            if (plan != null)
+                foreach (var st in plan.Structures)
+                    foreach (int c in st.Cells)
+                        defended[(c / window + w0) * map.Size + c % window + w0] = st.Kind;
             for (int py = 0; py < PreviewPixels; py++)
             for (int px = 0; px < PreviewPixels; px++)
             {
                 int x = Mathf.Min(map.Size - 1, (int)(px * k));
                 int z = Mathf.Min(map.Size - 1, (int)(py * k));
                 var t = map.Get(x, z);
-                if (plaza.Contains(new Vector2Int(x, z))) t = CellType.Ground;
-                pixels[py * PreviewPixels + px] = GroundOverlayView.ColorOf(t);
+                var color = GroundOverlayView.ColorOf(t);
+                if (defended.TryGetValue(z * map.Size + x, out var kind))
+                    color = kind == SegmentKind.SafeZone ? new Color32(77, 158, 242, 255)
+                        : kind == SegmentKind.Garrison ? new Color32(230, 110, 60, 255)
+                        : new Color32(140, 95, 50, 255);
+                pixels[py * PreviewPixels + px] = color;
             }
 
-            // whole area (white) and the wave-1 window (yellow), the defense site (red)
+            // whole area (white) and the wave-1 window (yellow)
             Frame(pixels, 0, 0, PreviewPixels - 1, PreviewPixels - 1, new Color32(255, 255, 255, 255));
-            int w0 = (map.Size - window) / 2;
             int f0 = Mathf.RoundToInt(w0 / k), f1 = Mathf.RoundToInt((w0 + window) / k) - 1;
             Frame(pixels, f0, f0, f1, f1, new Color32(255, 220, 40, 255));
             Frame(pixels, f0 + 1, f0 + 1, f1 - 1, f1 - 1, new Color32(255, 220, 40, 255));
-            if (verdict.Site != default)
-            {
-                int sx = Mathf.RoundToInt(verdict.Site.x / k), sz = Mathf.RoundToInt(verdict.Site.y / k);
-                for (int dz = -3; dz <= 3; dz++)
-                for (int dx = -3; dx <= 3; dx++)
-                    SetPixel(pixels, sx + dx, sz + dz, new Color32(220, 30, 30, 255));
-            }
-
             _preview.SetPixels32(pixels);
             _preview.Apply(false);
         }
@@ -358,7 +382,7 @@ namespace HordeSimulator.Presentation
                 GUI.Label(pr, _busy ? _progress : "Bir şehir seç ya da koordinat gir", _centerSmall);
             }
             py += ps + 8;
-            GUI.Label(new Rect(px, py, ps + 100, 20), "Beyaz çerçeve: tüm alan · Sarı: 1. tur alanı · Kırmızı: kale", _small);
+            GUI.Label(new Rect(px, py, ps + 100, 20), "Beyaz: tüm alan · Sarı: 1. tur · Mavi: sığınak · Turuncu: okçu · Kahve: barikat", _small);
             py += 26;
             if (_map != null && _checked)
                 GUI.Label(new Rect(px, py, ps + 100, 48), _suitability.Ok ? "Uygun ✓" : _suitability.ReasonTr,
