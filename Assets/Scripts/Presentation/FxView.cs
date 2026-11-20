@@ -116,7 +116,12 @@ namespace HordeSimulator.Presentation
                     break;
                 case FxType.SegmentDestroyed:
                     SpawnRing(at, new Color(0.75f, 0.7f, 0.6f, 0.8f), 1f, 6f, 1.0f);
-                    AddLog((SegmentKind)(int)e.To.y == SegmentKind.Citadel ? "CITADEL YIKILDI!" : "Sur yıkıldı — gedik açıldı!",
+                    var kind = (SegmentKind)(int)e.To.y;
+                    AddLog(kind == SegmentKind.Citadel ? "CITADEL YIKILDI!"
+                        : kind == SegmentKind.SafeZone ? "SIĞINAK YIKILDI!"
+                        : kind == SegmentKind.Garrison ? "Okçulu bina yıkıldı"
+                        : kind == SegmentKind.Barricade ? "Barikat kırıldı — sokak açıldı"
+                        : "Sur yıkıldı — gedik açıldı!",
                         new Color(1f, 1f, 0.6f));
                     break;
                 case FxType.AcidSplash:

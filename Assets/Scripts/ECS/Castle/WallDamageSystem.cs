@@ -70,6 +70,8 @@ namespace HordeSimulator.ECS
                 for (int x = seg.Min.x; x <= seg.Max.x; x++)
                 {
                     if (x < 0 || z < 0 || x >= width || z >= height) continue;
+                    // irregular city structures: the bounding box may cover other buildings / streets
+                    if (seg.CellList == 1 && data.CellSegment[z * width + x] != s) continue;
                     attackers += math.min(data.Attackers[z * width + x], config.MaxAttackersPerCell);
                 }
                 seg.AttackersNow = attackers;

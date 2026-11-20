@@ -26,12 +26,17 @@ namespace HordeSimulator.ECS
         /// <summary>Copies a rasterized city into Persistent arrays (caller owns them, see <see cref="DisposeArrays"/>).</summary>
         public static MapData FromCity(HordeSimulator.Map.CityMap city, int2 site)
         {
-            var heights = new NativeArray<float>(math.max(1, city.Buildings.Count), Allocator.Persistent);
-            for (int i = 0; i < city.Buildings.Count; i++) heights[i] = city.Buildings[i].HeightMeters;
+            int n = city.Size * city.Size;
+            int count = city.Buildings != null ? city.Buildings.Count : 0;
+            var heights = new NativeArray<float>(math.max(1, count), Allocator.Persistent);
+            for (int i = 0; i < count; i++) heights[i] = city.Buildings[i].HeightMeters;
+            var ids = new NativeArray<int>(n, Allocator.Persistent);
+            for (int i = 0; i < n; i++)
+                ids[i] = city.BuildingByCell != null && i < city.BuildingByCell.Length ? city.BuildingByCell[i] : -1;
             return new MapData
             {
                 Cells = new NativeArray<byte>(city.Cells, Allocator.Persistent),
-                BuildingIds = new NativeArray<int>(city.BuildingByCell, Allocator.Persistent),
+                BuildingIds = ids,
                 BuildingHeights = heights,
                 Size = city.Size,
                 SiteCenter = site,

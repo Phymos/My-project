@@ -82,7 +82,11 @@ namespace HordeSimulator.Presentation
 
         private void Rebuild()
         {
-            foreach (var s in _segments) if (s.Root != null) Destroy(s.Root);
+            foreach (var s in _segments)
+            {
+                if (s.Root != null) Destroy(s.Root);
+                if (s.Material != null) Destroy(s.Material);
+            }
             foreach (var a in _archers) if (a != null) Destroy(a);
             foreach (var m in _meshes) if (m != null) Destroy(m);
             _meshes.Clear();

@@ -128,6 +128,12 @@ namespace HordeSimulator.ECS
                 {
                     var seg = segments[best];
                     float2 foot = seg.Center + seg.Outward * 2.5f;
+                    if (seg.CellList == 1)
+                    {
+                        // city structure: no outward side, pour on the densest crowd pressing against it
+                        float reach = math.cmax(seg.Max - seg.Min) * 0.5f + 4f;
+                        if (TowerSystem.FindDensest(data, seg.Center, reach, out float2 crowd, out _)) foot = crowd;
+                    }
                     decision = Strike(DefenseAbilityType.BoilingOil, foot, OilRadius, OilDelay, best);
                     decided = true;
                 }
@@ -138,7 +144,8 @@ namespace HordeSimulator.ECS
             {
                 var hot = segments[castle.ValueRO.HottestSegment];
                 float2 probe = hot.Center + hot.Outward * 6f;
-                if (TowerSystem.FindDensest(data, probe, 9f, out float2 target, out int cluster) &&
+                float probeRadius = hot.CellList == 1 ? math.cmax(hot.Max - hot.Min) * 0.5f + 9f : 9f;
+                if (TowerSystem.FindDensest(data, probe, probeRadius, out float2 target, out int cluster) &&
                     cluster * 2 >= CatapultMinCluster)
                 {
                     decision = Strike(DefenseAbilityType.Catapult, target, CatapultRadius, CatapultDelay,

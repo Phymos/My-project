@@ -183,10 +183,15 @@ namespace HordeSimulator.Presentation
         }
 
         /// <summary>Back to the map selection (from Preparation / Victory / Defeat).</summary>
-        public static void ChangeMap() => Send(GameCommandType.ChangeMap);
+        public static void ChangeMap()
+        {
+            CityDefensePlanner.LastPlan = null;
+            Send(GameCommandType.ChangeMap);
+        }
 
         private static void ReplaceMapData(MapData data)
         {
+            CityDefensePlanner.LastPlan = null; // the next castle build plans again (or builds the old castle)
             var em = EntityManager;
             if (_mapDataQuery.IsEmpty)
             {
