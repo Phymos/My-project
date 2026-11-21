@@ -106,6 +106,19 @@ namespace HordeSimulator.Presentation
                     SpawnRing(at, new Color(1f, 0.6f, 0.1f, 0.7f), 0.3f, e.Radius, 0.6f);
                     AddLog("Komutan kaynar katran döktü", new Color(1f, 0.65f, 0.2f));
                     break;
+                case FxType.AirBomb:
+                    SpawnRing(at, new Color(1f, 0.25f, 0.1f, 0.95f), 0.5f, e.Radius * 1.6f, 0.9f);
+                    SpawnRing(at, new Color(1f, 0.85f, 0.4f, 0.8f), 0.3f, e.Radius * 0.8f, 0.5f);
+                    AddLog("Hava bombası düştü!", new Color(1f, 0.4f, 0.3f));
+                    break;
+                case FxType.FireBomb:
+                    SpawnRing(at, new Color(1f, 0.45f, 0.05f, 0.85f), 0.5f, e.Radius * 1.2f, 0.8f);
+                    AddLog("Alev bombardımanı! Sokak yanıyor", new Color(1f, 0.55f, 0.15f));
+                    break;
+                case FxType.ArtilleryShell:
+                    SpawnRing(at, new Color(0.95f, 0.35f, 0.55f, 0.9f), 0.4f, e.Radius * 1.4f, 0.6f);
+                    if (e.To.y > 0.5f) AddLog("Topçu barajı başladı!", new Color(1f, 0.45f, 0.65f));
+                    break;
                 case FxType.Repair:
                     SpawnRing(at, new Color(0.3f, 1f, 0.45f, 0.7f), 0.5f, e.Radius * 1.5f, 0.8f);
                     AddLog("Kale duvarı tamir ediyor", new Color(0.45f, 1f, 0.55f));

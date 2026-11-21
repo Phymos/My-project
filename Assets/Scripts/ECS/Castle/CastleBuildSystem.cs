@@ -118,7 +118,8 @@ namespace HordeSimulator.ECS
                 CastleLayout.Translate(segments, towers, mapState.CastleOffset);
                 if (cityDefense) FillTerrain(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState, clearPlaza: true);
             }
-            CastleLayout.FillDefenseCharges(ctx.Wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity));
+            CastleLayout.FillDefenseCharges(ctx.Wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity),
+                CastleLayout.HasSafeZone(SystemAPI.GetBuffer<WallSegment>(castleEntity)));
 
             SystemAPI.GetBuffer<DamageZone>(castleEntity).Clear();
             SystemAPI.GetBuffer<PendingStrike>(castleEntity).Clear();
@@ -213,7 +214,8 @@ namespace HordeSimulator.ECS
                 }
             }
 
-            CastleLayout.FillDefenseCharges(wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity));
+            CastleLayout.FillDefenseCharges(wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity),
+                CastleLayout.HasSafeZone(SystemAPI.GetBuffer<WallSegment>(castleEntity)));
             SystemAPI.GetBuffer<DamageZone>(castleEntity).Clear();
             SystemAPI.GetBuffer<PendingStrike>(castleEntity).Clear();
             SystemAPI.GetBuffer<DefenderElement>(castleEntity).Clear();

@@ -118,13 +118,30 @@ namespace HordeSimulator.ECS
         }
 
         /// <summary>Commander charges per wave. Gradual: new tools appear as waves go on.</summary>
-        public static void FillDefenseCharges(int wave, DynamicBuffer<DefenseCharge> charges)
+        public static void FillDefenseCharges(int wave, DynamicBuffer<DefenseCharge> charges, bool city = false)
         {
             charges.Clear();
+            if (city)
+            {
+                // a siege round: modern bombardments instead of catapults and knights (İş 4c)
+                charges.Add(new DefenseCharge { Type = DefenseAbilityType.FieldRepair, Charges = 1 + (wave >= 3 ? 1 : 0) });
+                charges.Add(new DefenseCharge { Type = DefenseAbilityType.BoilingOil, Charges = 1 + (wave >= 4 ? 1 : 0) });
+                charges.Add(new DefenseCharge { Type = DefenseAbilityType.AirBomb, Charges = 1 + (wave >= 3 ? 1 : 0) + (wave >= 5 ? 1 : 0) });
+                charges.Add(new DefenseCharge { Type = DefenseAbilityType.FireBomb, Charges = (wave >= 2 ? 1 : 0) + (wave >= 5 ? 1 : 0) });
+                charges.Add(new DefenseCharge { Type = DefenseAbilityType.Artillery, Charges = (wave >= 3 ? 1 : 0) + (wave >= 6 ? 1 : 0) });
+                return;
+            }
             charges.Add(new DefenseCharge { Type = DefenseAbilityType.BoilingOil, Charges = 1 + (wave >= 3 ? 1 : 0) + (wave >= 6 ? 1 : 0) });
             charges.Add(new DefenseCharge { Type = DefenseAbilityType.FieldRepair, Charges = 1 + (wave >= 3 ? 1 : 0) });
             charges.Add(new DefenseCharge { Type = DefenseAbilityType.Catapult, Charges = (wave >= 2 ? 1 : 0) + (wave >= 5 ? 1 : 0) + (wave >= 7 ? 1 : 0) });
             charges.Add(new DefenseCharge { Type = DefenseAbilityType.Sortie, Charges = (wave >= 4 ? 1 : 0) + (wave >= 7 ? 1 : 0) });
+        }
+
+        public static bool HasSafeZone(DynamicBuffer<WallSegment> segments)
+        {
+            for (int i = 0; i < segments.Length; i++)
+                if (segments[i].Kind == SegmentKind.SafeZone) return true;
+            return false;
         }
 
         // ------------------------------------------------------------------

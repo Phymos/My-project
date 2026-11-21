@@ -1,4 +1,5 @@
 using Unity.Burst;
+using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 
@@ -113,6 +114,28 @@ namespace HordeSimulator.ECS
                 }
             }
 
+            // 1b) city bombardments (bomb / fire / artillery), see Bombardment
+            if (!decided)
+            {
+                int3 bc = new int3(Count(charges, DefenseAbilityType.AirBomb), Count(charges, DefenseAbilityType.FireBomb),
+                    Count(charges, DefenseAbilityType.Artillery));
+                if (math.any(bc > 0))
+                {
+                    var picked = new NativeList<PendingStrike>(Bombardment.ArtilleryShells, Allocator.Temp);
+                    var type = Bombardment.Decide(data.DensityPrev, data.Width, data.Height, segments.AsNativeArray(),
+                        zones.AsNativeArray(), bc, picked);
+                    if (type != DefenseAbilityType.None)
+                    {
+                        for (int k = 0; k < picked.Length; k++) strikes.Add(picked[k]);
+                        Spend(charges, type);
+                        castle.ValueRW.LastActionTime = game.BattleTime;
+                        picked.Dispose();
+                        return;
+                    }
+                    picked.Dispose();
+                }
+            }
+
             // 2) boiling oil on the wall with the most units hammering it
             if (!decided && Has(charges, DefenseAbilityType.BoilingOil))
             {
@@ -213,6 +236,21 @@ namespace HordeSimulator.ECS
                     fx.Add(new FxEvent { Type = FxType.OilPour, From = at, To = at, Radius = s.Radius });
                     break;
 
+                case DefenseAbilityType.AirBomb:
+                    zones.Add(Bombardment.Zone(s));
+                    fx.Add(new FxEvent { Type = FxType.AirBomb, From = at, To = at, Radius = s.Radius });
+                    break;
+
+                case DefenseAbilityType.FireBomb:
+                    zones.Add(Bombardment.Zone(s));
+                    fx.Add(new FxEvent { Type = FxType.FireBomb, From = at, To = at, Radius = s.Radius });
+                    break;
+
+                case DefenseAbilityType.Artillery:
+                    zones.Add(Bombardment.Zone(s));
+                    fx.Add(new FxEvent { Type = FxType.ArtilleryShell, From = at, To = new float3(at.x, s.Segment == 0 ? 1f : 0f, at.z), Radius = s.Radius });
+                    break;
+
                 case DefenseAbilityType.FieldRepair:
                     if (s.Segment >= 0 && s.Segment < segments.Length)
                     {
@@ -252,6 +290,13 @@ namespace HordeSimulator.ECS
             for (int i = 0; i < charges.Length; i++)
                 if (charges[i].Type == type) return charges[i].Charges > 0;
             return false;
+        }
+
+        private static int Count(DynamicBuffer<DefenseCharge> charges, DefenseAbilityType type)
+        {
+            for (int i = 0; i < charges.Length; i++)
+                if (charges[i].Type == type) return charges[i].Charges;
+            return 0;
         }
 
         private static void Spend(DynamicBuffer<DefenseCharge> charges, DefenseAbilityType type)

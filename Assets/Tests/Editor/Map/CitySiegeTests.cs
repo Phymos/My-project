@@ -207,7 +207,13 @@ namespace HordeSimulator.Tests
 
             float end = MeanCitadelDistance();
             var game = Game;
-            Debug.Log("[MapReport] city=kadikoy siege60 " +
+            string ai = "";
+            using (var q = Em.CreateEntityQuery(typeof(CastleTag)))
+            {
+                var castle = q.GetSingletonEntity();
+                foreach (var c in Em.GetBuffer<DefenseCharge>(castle)) ai += $"{c.Type}:{c.Used}/{c.Used + c.Charges} ";
+            }
+            Debug.Log("[MapReport] city=kadikoy siege60 ai=[" + ai + "] " +
                       $"startDist={start.ToString("0.0", Inv)} endDist={end.ToString("0.0", Inv)} " +
                       $"closed={((1f - end / start) * 100f).ToString("0", Inv)}% blockedUnitsMax={maxBad} " +
                       $"alive={game.UnitsAlive}/{game.UnitsSpawned} phase={game.Phase} sim={watch.ElapsedMilliseconds}ms/{seconds * 30}f");

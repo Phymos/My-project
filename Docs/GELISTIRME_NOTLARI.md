@@ -313,3 +313,13 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
   - 5. turdan itibaren ayrı kaynakla ikinci bir mahalle açar (2 sığınak, kendi barikatları). Dışarıdaki vatandaşlar ara sırada en yakın sığınağa (yenisi de dahil) girer.
   - Yeni yapılar segment buffer'larının sonuna eklenir (`CityDefensePlanner.Append`); yapı indeksi = segment indeksi kuralı korunur.
 - **Bütçe:** `DefenseBudgetBase` 140'tan 180'e çıktı. Kadıköy 1. tur: 29 girişten 28'i görülüyor, 2 darboğaz tutuluyor, harcanan 173/180.
+
+### İş 4c: bombardımanlar (21 Kasım)
+- Şehir turlarında komutanın mancınık ve şövalye çıkışı yerine üç bombardımanı var (`ECS/Defense/Bombardment.cs`, saf fonksiyonlar, testli):
+  - **Hava Bombası:** tek, ağır patlama (yarıçap 5, 80 hasar, en çok 300 birim). En kalabalık kümenin kütle merkezine atılır.
+  - **Alev Bombardımanı:** 8 sn yanan, yavaşlatan geniş alan (yarıçap 6). Barikata ya da sığınağa yığılan kalabalığın üstüne atılır. Aynı yer zaten yanıyorsa atılmaz.
+  - **Topçu Barajı:** 6 mermi, ana kütlenin üstüne sırayla düşer (her biri kendi uyarı halkasıyla).
+- Hepsinin önce uyarı halkası çıkar (2–2.5 sn). Haklar tur başına (`CastleLayout.FillDefenseCharges(..., city: true)`): bomba 1/2/3 (tur 1/3/5), alev 0/1/2 (tur 2/5), topçu 0/1/2 (tur 3/6). Acil tamir ve kaynar katran şehirde de duruyor.
+- İnsan gibi zamanlama: az birime harcamaz (bomba için en az 45, topçu için 150 birim), son hakkını 1.5 kat büyük hedefe saklar, ama bir sığınak saldırı altındaysa eşikler 0.45 katına iner (vatandaşları korumak için son hakkını da harcar). Sıra: topçu > bomba > alev > katran.
+- Kadıköy 1. tur, 60 sn: bomba 1/1, katran 1/1 kullanıldı.
+- Kale (boş alan) haritasında değişiklik yok.

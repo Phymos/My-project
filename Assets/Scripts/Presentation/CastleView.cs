@@ -496,6 +496,11 @@ namespace HordeSimulator.Presentation
                 t.gameObject.SetActive(true);
                 t.position = new Vector3(z.Center.x, 0.04f, z.Center.y);
                 t.localScale = new Vector3(z.Radius * 2f, 0.01f, z.Radius * 2f);
+                // fire flickers orange, oil stays dark tar
+                if (z.Source == (byte)DefenseAbilityType.FireBomb)
+                    SetDiscColor(t, new Color(1f, 0.35f + 0.15f * Mathf.Sin(Time.time * 9f + i), 0.05f, 0.55f));
+                else
+                    SetDiscColor(t, new Color(0.08f, 0.06f, 0.04f, 0.75f));
             }
             for (; n < _zoneDiscs.Count; n++) _zoneDiscs[n].gameObject.SetActive(false);
         }
@@ -525,6 +530,9 @@ namespace HordeSimulator.Presentation
             DefenseAbilityType.BoilingOil => new Color(1f, 0.55f, 0.05f),
             DefenseAbilityType.FieldRepair => new Color(0.3f, 1f, 0.4f),
             DefenseAbilityType.Sortie => new Color(1f, 0.9f, 0.2f),
+            DefenseAbilityType.AirBomb => new Color(1f, 0.1f, 0.1f),
+            DefenseAbilityType.FireBomb => new Color(1f, 0.4f, 0f),
+            DefenseAbilityType.Artillery => new Color(0.95f, 0.25f, 0.6f),
             _ => Color.white
         };
 

@@ -289,6 +289,7 @@ namespace HordeSimulator.Presentation
         {
             var plan = CityDefensePlanner.LastPlan;
             if (plan != null) r.height += 20 * plan.Reasons.Count + 10;
+            r.height += 26 * Mathf.Max(0, HordeBridge.DefenseCharges.Length - 4);
             Panel(r);
             GUI.Label(new Rect(r.x + 14, r.y + 10, 340, 30), plan != null ? "Şehir Savunması" : "Kale Komutanı", _title);
 
@@ -590,6 +591,9 @@ namespace HordeSimulator.Presentation
             DefenseAbilityType.BoilingOil => "Kaynar Katran",
             DefenseAbilityType.FieldRepair => "Acil Tamirat",
             DefenseAbilityType.Sortie => "Hurra Saldırısı",
+            DefenseAbilityType.AirBomb => "Hava Bombası",
+            DefenseAbilityType.FireBomb => "Alev Bombardımanı",
+            DefenseAbilityType.Artillery => "Topçu Barajı",
             _ => t.ToString()
         };
 

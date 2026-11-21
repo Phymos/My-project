@@ -32,7 +32,11 @@ namespace HordeSimulator.ECS
         BoilingOil = 2,
         FieldRepair = 3,
         Sortie = 4,
-        Count = 5
+        // city bombardments (İş 4c), see Bombardment
+        AirBomb = 5,
+        FireBomb = 6,
+        Artillery = 7,
+        Count = 8
     }
 
     public enum SegmentKind : byte
@@ -96,6 +100,9 @@ namespace HordeSimulator.ECS
         Carapace = 10,
         SortieHorn = 11,
         RampFormed = 12,
-        SpawnRejected = 13   // From = rejected spawn point (log: "Buradan çıkılamaz")
+        SpawnRejected = 13,  // From = rejected spawn point (log: "Buradan çıkılamaz")
+        AirBomb = 14,
+        FireBomb = 15,
+        ArtilleryShell = 16  // To.y = 1 on the first shell of a barrage (one log line)
     }
 }
