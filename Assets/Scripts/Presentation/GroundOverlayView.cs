@@ -51,6 +51,14 @@ namespace HordeSimulator.Presentation
         private Texture2D _terrainTint; // crisp ground: safe district + window brightness per cell
         private CityMap _maskCity;      // crisp ground: masks built for this city / plaza
         private RectInt _maskPlaza;
+
+        // crisp ground: where the horde is now (R, smoothed) and where it has been (G, kept for the whole city)
+        private Texture2D _hordeTexture;
+        private float[] _mass, _trail;
+        private byte[] _hordeBytes;
+        private CityMap _hordeCity;
+        /// <summary>Trail gained per second by a cell with units in it (full after ~1.5 s of a crowd, ~6 s of a few units).</summary>
+        public float trailPerSecond = 0.18f;
         private GameObject _terrainQuad;
         private CityMap _terrainCity;
         private Vector2Int _terrainSite;
@@ -259,6 +267,7 @@ namespace HordeSimulator.Presentation
             }
 
             _terrainQuad.SetActive(true);
+            if (GroundShader != null) UpdateHorde(city, map);
             float s = city.Size;
             _terrainQuad.transform.position = new Vector3(s * 0.5f - map.WindowMin.x, 0.01f, s * 0.5f - map.WindowMin.y);
         }
@@ -389,6 +398,64 @@ namespace HordeSimulator.Presentation
             m.SetColor("_RoadColor", RoadColor);
             m.SetColor("_BridgeColor", BridgeColor);
             m.SetColor("_SafeColor", new Color32(70, 130, 185, 255));
+            m.SetColor("_HordeColor", new Color32(70, 128, 34, 255));
+            m.SetColor("_TrailColor", new Color32(52, 74, 38, 255));
+            m.SetFloat("_CellCount", city.Size);
+        }
+
+        /// <summary>
+        /// The horde on the ground: a smoothed density carpet under the units (crowds read as one living mass)
+        /// and a trail that stays where they have walked, so the city slowly turns the horde's colour.
+        /// Full-map cells like the tint; the trail is kept for the whole siege and cleared with a new city.
+        /// </summary>
+        private void UpdateHorde(CityMap city, in MapState map)
+        {
+            int size = city.Size, n = size * size;
+            if (_hordeCity != city || _mass == null || _mass.Length != n)
+            {
+                _hordeCity = city;
+                _mass = new float[n];
+                _trail = new float[n];
+                _hordeBytes = new byte[n * 4];
+                if (_hordeTexture != null) Destroy(_hordeTexture);
+                _hordeTexture = new Texture2D(size, size, TextureFormat.RGBA32, false, true)
+                {
+                    filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "CityHorde"
+                };
+                _terrainMaterial.SetTexture("_HordeTex", _hordeTexture);
+            }
+
+            var data = HordeBridge.Battlefield;
+            if (!data.IsCreated) return;
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return; // paused: nothing moves
+            float follow = 1f - Mathf.Exp(-dt * 10f);
+            bool battle = HordeBridge.Game.Phase == GamePhase.Battle; // standing around in Preparation leaves no mark
+            for (int f = 0; f < n; f++) _mass[f] *= 1f - follow; // everywhere: no ghosts when the window moves
+            int w = data.Width, h = data.Height;
+            var density = data.Density;
+            for (int z = 0; z < h; z++)
+            {
+                int fz = z + map.WindowMin.y;
+                if (fz < 0 || fz >= size) continue;
+                for (int x = 0; x < w; x++)
+                {
+                    int fx = x + map.WindowMin.x;
+                    if (fx < 0 || fx >= size) continue;
+                    int units = density[z * w + x];
+                    if (units <= 0) continue;
+                    int f = fz * size + fx;
+                    _mass[f] += Mathf.Clamp01(units / 5f) * follow;
+                    if (battle) _trail[f] = Mathf.Min(1f, _trail[f] + trailPerSecond * Mathf.Min(units, 6) * dt);
+                }
+            }
+            for (int f = 0, b = 0; f < n; f++, b += 4)
+            {
+                _hordeBytes[b] = (byte)(_mass[f] * 255f);
+                _hordeBytes[b + 1] = (byte)(_trail[f] * 255f);
+            }
+            _hordeTexture.SetPixelData(_hordeBytes, 0);
+            _hordeTexture.Apply(false);
         }
 
         /// <summary>Fallback without the shader: one colour per pixel (blurs when the camera comes close).</summary>
@@ -494,6 +561,7 @@ namespace HordeSimulator.Presentation
             if (_terrainTexture != null) Destroy(_terrainTexture);
             if (_terrainMaterial != null) Destroy(_terrainMaterial);
             if (_terrainTint != null) Destroy(_terrainTint);
+            if (_hordeTexture != null) Destroy(_hordeTexture);
             if (_beacon != null) Destroy(_beacon.gameObject);
         }
     }

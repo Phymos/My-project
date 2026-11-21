@@ -366,3 +366,11 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
 - Binalar OSM kimliğinden 4 hafif tondan birini alıyor (bitişik binalar ayırt ediliyor).
 - **Bina bilgisi:** sol tık (yetenek seçili değilken; hazırlıkta binaya tıklamak boyama yerine bilgi açar) → sol üstte panel: isim/adres, tür (OSM building değeri), yükseklik/kat, taban alanı, savunmadaki rolü (sığınaksa içerideki vatandaş sayısı, okçu, sağlamlık, saldıran birim). Çatıda sarı çerçeve. Esc veya boş yere tık kapatır. `BuildingInspector`. `BuildingInfo` artık `Name`, `Address`, `Levels`, `TypeTag` taşıyor.
 - Sıradaki: his (ışık, sürü izi).
+
+## Görsel yenileme 3: sürünün izi ve kütlesi
+
+- `GroundOverlayView.UpdateHorde`: tam harita boyunda bir doku (R = sürünün şu an olduğu yer, 10/sn yumuşatılmış; G = iz). Her kare `Density`'den güncellenir; oyun durunca (dt = 0) değişmez.
+- **İz:** sadece savaşta birikir (`trailPerSecond` 0,18 × hücredeki birim, en fazla 6), kalıcıdır, şehir değişince sıfırlanır; turlar boyunca şehir yavaş yavaş sürünün rengine (yosun yeşili) boyanır.
+- **Kütle:** birimlerin altında açık yeşil, birbirine kaynayan bir halı; kalabalık tek tek nokta değil canlı bir kütle gibi okunur.
+- Shader'da iki oktavlı gürültü hücre kenarlarını organik kırar. Ayarlar materyalde: `_TrailAmount` 0,6, `_MassAmount` 0,85, `_HordeColor`, `_TrailColor`.
+- Oyunda denenmedi; renk ve yoğunluk muhtemelen oyunda ayar ister.

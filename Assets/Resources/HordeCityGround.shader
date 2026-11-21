@@ -15,6 +15,12 @@ Shader "HordeSimulator/CityGround"
         _SafeColor ("Safe district", Color) = (0.27, 0.51, 0.73, 1)
         _SafeAmount ("Safe district tint", Range(0, 1)) = 0.35
         _ShadowStrength ("Shadow strength", Range(0, 1)) = 0.45
+        _HordeTex ("Horde (R live mass, G trail)", 2D) = "black" {}
+        _HordeColor ("Horde mass", Color) = (0.06, 0.22, 0.02, 1)
+        _TrailColor ("Horde trail", Color) = (0.03, 0.07, 0.02, 1)
+        _TrailAmount ("Trail strength", Range(0, 1)) = 0.6
+        _MassAmount ("Mass strength", Range(0, 1)) = 0.85
+        _CellCount ("Map size in cells", Float) = 320
     }
 
     SubShader
@@ -35,6 +41,12 @@ Shader "HordeSimulator/CityGround"
             half4 _SafeColor;
             half _SafeAmount;
             half _ShadowStrength;
+            float4 _HordeTex_ST;
+            half4 _HordeColor;
+            half4 _TrailColor;
+            half _TrailAmount;
+            half _MassAmount;
+            float _CellCount;
         CBUFFER_END
         ENDHLSL
 
@@ -53,6 +65,18 @@ Shader "HordeSimulator/CityGround"
 
             TEXTURE2D(_MaskTex); SAMPLER(sampler_MaskTex);
             TEXTURE2D(_TintTex); SAMPLER(sampler_TintTex);
+            TEXTURE2D(_HordeTex); SAMPLER(sampler_HordeTex);
+
+            float Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+
+            // smooth value noise, two octaves: breaks the one-cell blocks of the horde texture into organic edges
+            float Noise(float2 p)
+            {
+                float2 i = floor(p), f = frac(p);
+                float2 u = f * f * (3 - 2 * f);
+                float a = Hash(i), b = Hash(i + float2(1, 0)), c = Hash(i + float2(0, 1)), d = Hash(i + float2(1, 1));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
 
             struct Attributes
             {
@@ -97,6 +121,15 @@ Shader "HordeSimulator/CityGround"
 
                 half4 t = SAMPLE_TEXTURE2D(_TintTex, sampler_TintTex, input.uv);
                 c = lerp(c, _SafeColor.rgb, _SafeAmount * t.r * (1 - water * (1 - bridge))); // water keeps its colour
+                // the horde: where it has been (trail, stays) and where it is now (a living carpet under the units)
+                float2 hd = SAMPLE_TEXTURE2D(_HordeTex, sampler_HordeTex, input.uv).rg;
+                float2 cell = input.uv * _CellCount;
+                float n = Noise(cell * 0.9) * 0.65 + Noise(cell * 2.7) * 0.35 - 0.5;
+                half land = 1 - water * (1 - bridge);
+                half trail = smoothstep(0.08, 0.45, hd.y + n * 0.3) * land;
+                c = lerp(c, _TrailColor.rgb, trail * _TrailAmount);
+                half mass = smoothstep(0.12, 0.42, hd.x + n * 0.22);
+                c = lerp(c, _HordeColor.rgb, mass * _MassAmount);
                 c *= t.g;
 
                 half shadow = MainLightRealtimeShadow(TransformWorldToShadowCoord(input.positionWS));
