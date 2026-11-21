@@ -17,7 +17,7 @@ namespace HordeSimulator.Presentation
             int n = (int)(seconds * Rate);
             var s = new float[n];
             var rnd = new System.Random(11);
-            float brown = 0f, lp = 0f;
+            float brown = 0f, lp = 0f, dark = 0f;
             var voice = new[] { 52f, 61f, 73f, 87f };
             var phase = new float[voice.Length];
             for (int i = 0; i < n; i++)
@@ -37,7 +37,9 @@ namespace HordeSimulator.Presentation
                     growl += saw * gate * gate;
                 }
                 lp += (growl * 0.25f - lp) * 0.04f; // dark, muffled voices
-                s[i] = (brown * 3.2f + lp * 0.9f) * swell;
+                // the noise only as a dark floor (filtered hard): a bright brown noise reads as wind
+                dark += (brown - dark) * 0.015f;
+                s[i] = (dark * 6f + lp * 1.1f) * swell;
             }
             s = Loop(s, Rate / 4);
             Normalize(s, 0.8f);

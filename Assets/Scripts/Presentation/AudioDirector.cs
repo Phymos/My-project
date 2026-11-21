@@ -24,7 +24,7 @@ namespace HordeSimulator.Presentation
         private AudioSource _loop, _ui;
         private AudioSource[] _pool;
         private int _next;
-        private float _shotBudget = 6f, _arrowBudget = 3f;
+        private float _shotBudget = 6f, _arrowBudget = 1f;
         private bool _muted;
 
         private void Start()
@@ -117,7 +117,7 @@ namespace HordeSimulator.Presentation
 
             float dt = Time.unscaledDeltaTime;
             _shotBudget = Mathf.Min(6f, _shotBudget + dt * 10f);
-            _arrowBudget = Mathf.Min(3f, _arrowBudget + dt * 3f);
+            _arrowBudget = Mathf.Min(1f, _arrowBudget + dt * 0.5f); // a volley now and then, not a constant hiss
 
             // the horde: louder and a little lower as it grows (log: 100 units is already a crowd)
             float target = 0f, pitch = 1f;
@@ -126,8 +126,8 @@ namespace HordeSimulator.Presentation
                 var game = HordeBridge.Game;
                 float units = Mathf.Max(1, game.UnitsAlive);
                 float size = Mathf.Clamp01(Mathf.Log10(units) / 4.3f);
-                if (game.Phase == GamePhase.Battle && Time.timeScale > 0f) target = 0.12f + 0.5f * size;
-                else if (game.Phase == GamePhase.Preparation && game.UnitsAlive > 0) target = 0.06f;
+                // a bed under the growls, not the main sound; silent in preparation
+                if (game.Phase == GamePhase.Battle && Time.timeScale > 0f) target = 0.04f + 0.18f * size;
                 pitch = Mathf.Lerp(1.05f, 0.85f, size) * Mathf.Lerp(0.8f, 1f, Mathf.Clamp01(Time.timeScale)); // slow motion drops it
             }
             float master = _muted ? 0f : masterVolume;
@@ -186,7 +186,7 @@ namespace HordeSimulator.Presentation
                     Play(_boom, at, 1f, Random.Range(0.9f, 1.05f));
                     break;
                 case FxType.FireBomb:
-                    Play(_arrows, at, 0.6f, 0.5f);
+                    Play(_arrows, at, 0.3f, 0.6f);
                     Play(_boom, at, 0.45f, 0.7f);
                     break;
                 case FxType.ArtilleryShell:
@@ -222,7 +222,7 @@ namespace HordeSimulator.Presentation
                     if (_arrowBudget >= 1f)
                     {
                         _arrowBudget -= 1f;
-                        Play(_arrows, at, 0.22f, Random.Range(0.9f, 1.25f));
+                        Play(_arrows, at, 0.1f, Random.Range(1.2f, 1.5f)); // short and high: arrows, not wind
                     }
                     break;
             }
