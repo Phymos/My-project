@@ -141,7 +141,7 @@ namespace HordeSimulator.ECS
             SpawnEdgeDepth = 3,
             UnitsPerSpawnCell = 8,
 
-            DefenseBudgetBase = 140f,
+            DefenseBudgetBase = 180f,
             DefenseBudgetPerWave = 30f,
             SafeZoneCost = 30f,
             GarrisonCost = 8f,

@@ -300,3 +300,16 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
 - **Sürü:** Hayatta kalanlar (`CarriedUnits`) bir sonraki turun doğan sayısına eklenir. Doğma seçimi korunur (pencere değişmiyor).
 - **Ödül:** Şehir düşerse bonus = `VictoryBiomassBonus` × (7 − tur). Biyokütle ve yükseltmeler her yeni şehir kuşatmasında sıfırlanır (`HordeMeta.ResetSiege`); boş arazi eski kalıcı ilerlemeyi kullanıyor.
 - **Not:** Pencerenin dalga başına büyümesi (`MapWindowGrowth`) şehirde artık devreye girmiyor: kuşatma boyunca harita 600 m'de sabit, çünkü kalıcı hasar ızgara koordinatlarına bağlı. HUD ordunun kaç tur sonra geleceğini gösteriyor; ordunun kendisi 4d'de.
+
+### İş 4b: yapay zekâ yerleşimi (21 Kasım)
+- **Okçular insan gibi yerleşir (`PlaceGarrisons`):**
+  1. Önce her sokak girişi (barikat) en az bir okçu binasından görülecek şekilde küçük gözcü postları kurulur (`PostArchers` = 3). Bu, açgözlü bir küme örtme algoritmasıyla yapılır.
+  2. Darboğazlar tutulur (`Chokepoints`). Darboğaz, birçok yaklaşım yolunun geçtiği (trafik ≥ 3), ≤ 5 hücre genişliğinde ve mahalleden en az 25 hücre (`ChokepointDistance`) uzaktaki yerdir; köprüler ×2,5 sayılır. En iyi darboğaz için girişler örtülürken bir post kadar bütçe ayrılır.
+  3. Kalan bütçe yaklaşım trafiğine göre dengeli dağıtılır.
+- **Hafıza artık yerleşimi etkilemiyor:** Sürünün daha önce geldiği yön yerleşimde kullanılmaz; oyuncu taraf değiştirerek yapay zekâyı kandıramaz. Bunu bir test kontrol ediyor.
+- **Turlar arası takviye (`CityDefensePlanner.Reinforce`, `Refit` içinde):**
+  - Plan yeniden yapılmaz. Yapay zekâ her tur `DefenseBudgetPerWave` kadar ek bütçe alır.
+  - Düşen okçu binalarının yerine, görülmeyen girişlere yeni postlar kurar. Enkaz yeniden kullanılmaz.
+  - 5. turdan itibaren ayrı kaynakla ikinci bir mahalle açar (2 sığınak, kendi barikatları). Dışarıdaki vatandaşlar ara sırada en yakın sığınağa (yenisi de dahil) girer.
+  - Yeni yapılar segment buffer'larının sonuna eklenir (`CityDefensePlanner.Append`); yapı indeksi = segment indeksi kuralı korunur.
+- **Bütçe:** `DefenseBudgetBase` 140'tan 180'e çıktı. Kadıköy 1. tur: 29 girişten 28'i görülüyor, 2 darboğaz tutuluyor, harcanan 173/180.

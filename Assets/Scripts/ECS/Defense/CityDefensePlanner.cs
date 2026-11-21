@@ -59,8 +59,10 @@ namespace HordeSimulator.ECS
     ///    tall buildings, central, few and narrow entrances; from wave 5 a second district;
     /// 2) seal each district: every street leaving it gets a barricade (so it can't be bypassed);
     ///    its biggest buildings are the shelters (objectives);
-    /// 3) trace shortest paths from 24 window-edge entries (weighted by the horde's past directions) →
-    ///    per-cell traffic; garrison archers in buildings near the district that see the most of it;
+    /// 3) trace shortest paths from 24 evenly spread window-edge entries → per-cell traffic; garrisons like a
+    ///    human defender: every entrance watched, chokepoints (bridges, narrow busy streets) held, the rest along
+    ///    the traffic. The horde's past directions are NOT used (changing sides must not fool the AI);
+    ///    between rounds <see cref="Reinforce"/> fills the holes;
     /// 4) pick among the best few plans with a seeded, score-weighted random choice (a new run on the
     ///    same city defends somewhere else; seed 0 = always the best plan).
     /// Plain managed C#, once per wave (≈0.5 s on 320²).
@@ -71,6 +73,10 @@ namespace HordeSimulator.ECS
         public const int CandidateCount = 6;
         public const int RandomPool = 4;
         public const int MaxGarrisons = 20;
+        /// <summary>At most this many chokepoints (bridges, narrow busy streets) are held.</summary>
+        public const int MaxChokepoints = 3;
+        /// <summary>Chokepoints lie at least this many cells (path) out from a district.</summary>
+        public const int ChokepointDistance = 25;
         public const int MaxBarricadeLength = 8;
         public const int MinDistrictBuildings = 5;
         /// <summary>From this wave on the AI fortifies a second, smaller district (2 of the shelters).</summary>
@@ -125,7 +131,7 @@ namespace HordeSimulator.ECS
         /// <param name="terrain">window cell types (<see cref="CellType"/>)</param>
         /// <param name="buildingIds">window building id per cell (-1 none)</param>
         /// <param name="heights">height (m) per building id; may be null</param>
-        /// <param name="dirMemory">8 counters: how often the horde came from each direction (may be null)</param>
+        /// <param name="dirMemory">kept for callers; placement deliberately ignores it</param>
         /// <param name="seed">0 = always the best plan; otherwise a score-weighted pick among the best few</param>
         public static DefensePlan Plan(byte[] terrain, int[] buildingIds, float[] heights, int width, int height,
             int wave, in GameConfig cfg, int[] dirMemory, int seed = 0)
@@ -159,6 +165,20 @@ namespace HordeSimulator.ECS
             return second == null ? chosen : ctx.Build(new List<District> { main, second }, wave, budget);
         }
 
+        /// <summary>
+        /// Between rounds of a city siege: adds garrisons (and from round 5 a second district) to
+        /// <paramref name="plan"/> in place. <paramref name="fallen"/>[k] = structure k is rubble.
+        /// Returns the index of the first new structure (== old count).
+        /// </summary>
+        public static int Reinforce(DefensePlan plan, byte[] terrain, int[] buildingIds, float[] heights, int width, int height,
+            int round, in GameConfig cfg, bool[] fallen)
+        {
+            int from = plan.Structures.Count;
+            if (plan.DistrictMask == null || plan.DistrictMask.Length != width * height) return from;
+            new Ctx(terrain, buildingIds, heights, width, height, cfg, null).Reinforce(plan, round, fallen);
+            return from;
+        }
+
         /// <summary>Score-weighted random pick among the best few: never a bad place, not always the same place (seed 0 = best).</summary>
         private static DefensePlan Pick(List<DefensePlan> plans, int seed)
         {
@@ -186,8 +206,6 @@ namespace HordeSimulator.ECS
             private readonly byte[] _terrain;
             private readonly int _w, _h;
             private readonly GameConfig _cfg;
-            private readonly float[] _entryWeight = new float[8];
-            private readonly int[] _memory;
             private readonly List<Building> _buildings = new List<Building>();
             private readonly Dictionary<int, Building> _byId = new Dictionary<int, Building>();
             private readonly bool[] _walkable;
@@ -205,7 +223,6 @@ namespace HordeSimulator.ECS
                 _w = w;
                 _h = h;
                 _cfg = cfg;
-                _memory = memory;
                 _walkable = new bool[w * h];
                 for (int i = 0; i < w * h; i++)
                 {
@@ -224,10 +241,6 @@ namespace HordeSimulator.ECS
                     b.Min = math.min(b.Min, c);
                     b.Max = math.max(b.Max, c);
                 }
-                int total = 0;
-                if (memory != null) for (int d = 0; d < 8 && d < memory.Length; d++) total += memory[d];
-                for (int d = 0; d < 8; d++)
-                    _entryWeight[d] = 1f + (total > 0 && memory != null && d < memory.Length ? 3f * memory[d] / total : 0f);
             }
 
             private bool In(int x, int z) => x >= 0 && z >= 0 && x < _w && z < _h;
@@ -496,15 +509,129 @@ namespace HordeSimulator.ECS
                     plan.BudgetUsed += run.Count * _cfg.BarricadeCellCost;
                 }
 
-                // traffic towards the districts (through their barricades)
-                Trace(ds, barricade, out _, out var traffic);
+                // traffic towards the districts (through their barricades), then the garrisons
+                var seeds = new List<int>();
+                foreach (var d in ds)
+                {
+                    int before = seeds.Count;
+                    foreach (int j in d.Region) if (!d.Border.Contains(j)) seeds.Add(j);
+                    if (seeds.Count == before) seeds.AddRange(d.Region);
+                }
+                Trace(seeds, barricade, out var dist, out var traffic);
+                var g = PlaceGarrisons(plan, traffic, dist, new HashSet<int>(shelterIds), new List<float2>());
 
-                // garrisons near a district that see the most traffic
+                plan.Score = ds[0].Score + g.TrafficGain / 20f + 2f * g.Chokepoints;
+                Explain(plan, ds, perDistrict, g);
+                return plan;
+            }
+
+            /// <summary>What <see cref="PlaceGarrisons"/> achieved (for the score and the reasons).</summary>
+            public struct GarrisonResult
+            {
+                public int Added, Archers, Entrances, Watched, Chokepoints, Bridges;
+                public float TrafficGain;
+            }
+
+            private int ArchersOf(Building b) => math.clamp((int)math.round(b.Cells.Count / 8f + b.Height / 8f), 2, 8);
+            private float CostOf(Building b, int maxArchers = 8) => _cfg.GarrisonCost + _cfg.ArcherCost * math.min(maxArchers, ArchersOf(b));
+
+            /// <summary>Watch posts (entrances, chokepoints) are small: coverage first, firepower later.</summary>
+            private const int PostArchers = 3;
+
+            private void AddGarrison(DefensePlan plan, Building b, HashSet<int> used, List<float2> watchers, ref GarrisonResult g,
+                int maxArchers = 8)
+            {
+                int archers = math.min(maxArchers, ArchersOf(b));
+                used.Add(b.Id);
+                plan.Structures.Add(Structure(SegmentKind.Garrison, b, archers));
+                plan.BudgetUsed += _cfg.GarrisonCost + _cfg.ArcherCost * archers;
+                watchers.Add(b.Center);
+                g.Added++;
+                g.Archers += archers;
+            }
+
+            private static bool Watched(List<float2> watchers, float2 p, float r2)
+            {
+                foreach (var w in watchers) if (math.distancesq(w, p) <= r2) return true;
+                return false;
+            }
+
+            /// <summary>
+            /// Garrisons the way a human defender places them (never where the horde came from last time: changing
+            /// sides must not fool the AI):
+            /// 1) every street entrance (barricade) is watched by at least one garrison (greedy set cover);
+            /// 2) chokepoints are held: bridges and narrow streets many approach paths share;
+            /// 3) the rest of the budget follows the approach traffic evenly (diminishing returns per area).
+            /// Garrisons need not stand inside the district. <paramref name="watchers"/> are standing garrisons.
+            /// </summary>
+            private GarrisonResult PlaceGarrisons(DefensePlan plan, float[] traffic, int[] dist, HashSet<int> used, List<float2> watchers)
+            {
+                var g = new GarrisonResult();
+                float r = _cfg.TowerRange, r2 = r * r;
+                int startCount = plan.Structures.Count;
+
+                // chokepoints are found first: a post for the best one is kept back while the entrances are covered
+                var chokes = Chokepoints(traffic, dist, plan, MaxChokepoints);
+                float reserve = chokes.Count > 0 && !Watched(watchers, new float2(chokes[0].cell % _w + 0.5f, chokes[0].cell / _w + 0.5f), r2)
+                    ? _cfg.GarrisonCost + _cfg.ArcherCost * PostArchers : 0f;
+
+                // 1) entrances
+                var open = new List<float2>();
+                foreach (var st in plan.Structures)
+                {
+                    if (st.Kind != SegmentKind.Barricade) continue;
+                    g.Entrances++;
+                    if (!Watched(watchers, st.Center, r2)) open.Add(st.Center);
+                }
+                while (open.Count > 0 && g.Added < MaxGarrisons)
+                {
+                    Building pick = null;
+                    int pickCount = 0;
+                    float pickValue = 0f;
+                    foreach (var b in _buildings)
+                    {
+                        if (used.Contains(b.Id) || b.Cells.Count < 4 || plan.BudgetUsed + CostOf(b, PostArchers) > plan.Budget - reserve) continue;
+                        int count = 0;
+                        foreach (var e in open) if (math.distancesq(b.Center, e) <= r2) count++;
+                        if (count == 0) continue;
+                        float value = math.min(PostArchers, ArchersOf(b)) / CostOf(b, PostArchers); // more entrances first, then value
+                        if (count > pickCount || (count == pickCount && value > pickValue)) { pick = b; pickCount = count; pickValue = value; }
+                    }
+                    if (pick == null) break;
+                    AddGarrison(plan, pick, used, watchers, ref g, PostArchers);
+                    open.RemoveAll(e => math.distancesq(pick.Center, e) <= r2);
+                }
+                g.Watched = g.Entrances - open.Count;
+
+                // 2) chokepoints
+                foreach (var (cell, bridge) in chokes)
+                {
+                    var p = new float2(cell % _w + 0.5f, cell / _w + 0.5f);
+                    if (Watched(watchers, p, r2)) { g.Chokepoints++; if (bridge) g.Bridges++; continue; }
+                    Building pick = null;
+                    float pickValue = 0f;
+                    foreach (var b in _buildings)
+                    {
+                        if (used.Contains(b.Id) || b.Cells.Count < 4 || plan.BudgetUsed + CostOf(b, PostArchers) > plan.Budget) continue;
+                        if (math.distancesq(b.Center, p) > r2) continue;
+                        float value = math.min(PostArchers, ArchersOf(b)) / CostOf(b, PostArchers);
+                        if (value > pickValue) { pick = b; pickValue = value; }
+                    }
+                    if (pick == null) continue;
+                    AddGarrison(plan, pick, used, watchers, ref g, PostArchers);
+                    g.Chokepoints++;
+                    if (bridge) g.Bridges++;
+                }
+
+                // 3) remaining budget along the approach traffic
                 var hot = new List<int>();
                 for (int i = 0; i < traffic.Length; i++) if (traffic[i] > 0f) hot.Add(i);
                 var weight = new float[hot.Count];
-                for (int i = 0; i < hot.Count; i++) weight[i] = traffic[hot[i]];
-                float r = _cfg.TowerRange, r2 = r * r;
+                for (int i = 0; i < hot.Count; i++)
+                {
+                    var p = new float2(hot[i] % _w + 0.5f, hot[i] / _w + 0.5f);
+                    weight[i] = traffic[hot[i]] * (Watched(watchers, p, r2) ? 0.5f : 1f);
+                }
                 const int Bin = 16;
                 int bw = (_w + Bin - 1) / Bin, bh = (_h + Bin - 1) / Bin;
                 var bins = new List<int>[bw * bh];
@@ -514,13 +641,13 @@ namespace HordeSimulator.ECS
                     (bins[k] ??= new List<int>()).Add(i);
                 }
                 var near = new List<RectIntLite>();
-                foreach (var d in ds)
-                    near.Add(new RectIntLite { XMin = d.Rect.XMin - 10, ZMin = d.Rect.ZMin - 10, XMax = d.Rect.XMax + 10, ZMax = d.Rect.ZMax + 10 });
+                foreach (var d in plan.Districts)
+                    near.Add(new RectIntLite { XMin = d.XMin - 10, ZMin = d.ZMin - 10, XMax = d.XMax + 10, ZMax = d.ZMax + 10 });
                 var sees = new Dictionary<int, List<int>>();
                 foreach (var b in _buildings)
                 {
                     var c = b.Center;
-                    if (shelterIds.Contains(b.Id) || b.Cells.Count < 4) continue;
+                    if (used.Contains(b.Id) || b.Cells.Count < 4) continue;
                     bool isNear = false;
                     foreach (var nr in near) isNear |= nr.Contains((int)c.x, (int)c.y);
                     if (!isNear) continue;
@@ -540,38 +667,153 @@ namespace HordeSimulator.ECS
                     }
                     if (list != null) sees[b.Id] = list;
                 }
-
-                var used = new HashSet<int>(shelterIds);
-                float covered = 0f;
-                for (int g = 0; g < MaxGarrisons; g++)
+                while (g.Added < MaxGarrisons)
                 {
                     Building pick = null;
                     float pickGain = 0f, pickValue = 0f;
-                    int pickArchers = 0;
                     foreach (var b in _buildings)
                     {
                         if (used.Contains(b.Id) || !sees.TryGetValue(b.Id, out var seen)) continue;
-                        int archers = math.clamp((int)math.round(b.Cells.Count / 8f + b.Height / 8f), 2, 8);
-                        float cost = _cfg.GarrisonCost + _cfg.ArcherCost * archers;
-                        if (plan.BudgetUsed + cost > budget) continue;
+                        float cost = CostOf(b);
+                        if (plan.BudgetUsed + cost > plan.Budget) continue;
                         float gain = 0f;
                         foreach (int i in seen) gain += weight[i];
                         // inside / on the district edge: archers behind the barricades are preferred
                         if (plan.DistrictBuildings.Contains(b.Id)) gain *= 1.3f;
-                        float value = gain * (0.5f + archers / 8f) / cost;
-                        if (value > pickValue) { pick = b; pickValue = value; pickGain = gain; pickArchers = archers; }
+                        float value = gain * (0.5f + ArchersOf(b) / 8f) / cost;
+                        if (value > pickValue) { pick = b; pickValue = value; pickGain = gain; }
                     }
                     if (pick == null || pickGain < 1f) break;
-                    used.Add(pick.Id);
-                    plan.Structures.Add(Structure(SegmentKind.Garrison, pick, pickArchers));
-                    plan.BudgetUsed += _cfg.GarrisonCost + _cfg.ArcherCost * pickArchers;
-                    covered += pickGain;
+                    AddGarrison(plan, pick, used, watchers, ref g);
+                    g.TrafficGain += pickGain;
                     foreach (int i in sees[pick.Id]) weight[i] *= 0.5f;
                 }
+                return g;
+            }
 
-                plan.Score = ds[0].Score + covered / 20f;
-                Explain(plan, ds, perDistrict);
-                return plan;
+            /// <summary>
+            /// Up to <paramref name="max"/> chokepoints, best first, ≥ 15 cells apart: cells many approach paths share
+            /// (traffic ≥ 3) on narrow ground (≤ 5 cells across), at least <see cref="ChokepointDistance"/> cells out
+            /// from the districts (near them every path converges anyway, the entrance posts cover that); bridges
+            /// count extra.
+            /// </summary>
+            private List<(int cell, bool bridge)> Chokepoints(float[] traffic, int[] dist, DefensePlan plan, int max)
+            {
+                var all = new List<(float score, int cell, bool bridge)>();
+                for (int i = 0; i < traffic.Length; i++)
+                {
+                    if (traffic[i] < 3f || !_walkable[i] || (plan.DistrictMask != null && plan.DistrictMask[i])) continue;
+                    if (dist[i] < ChokepointDistance * StraightCost || dist[i] == int.MaxValue) continue;
+                    int x = i % _w, z = i / _w;
+                    int across = math.min(Span(x, z, 1, 0), Span(x, z, 0, 1));
+                    if (across > 5) continue;
+                    bool bridge = (CellType)_terrain[i] == CellType.Bridge;
+                    all.Add((traffic[i] / across * (bridge ? 2.5f : 1f), i, bridge));
+                }
+                all.Sort((a, b) => b.score.CompareTo(a.score));
+                var picked = new List<(int cell, bool bridge)>();
+                foreach (var c in all)
+                {
+                    bool far = true;
+                    foreach (var p in picked)
+                    {
+                        int dx = p.cell % _w - c.cell % _w, dz = p.cell / _w - c.cell / _w;
+                        far &= dx * dx + dz * dz >= 15 * 15;
+                    }
+                    if (!far) continue;
+                    picked.Add((c.cell, c.bridge));
+                    if (picked.Count >= max) break;
+                }
+                return picked;
+            }
+
+            /// <summary>Walkable cells in a row through (x, z) along (dx, dz), both ways, at most 13.</summary>
+            private int Span(int x, int z, int dx, int dz)
+            {
+                int n = 1;
+                for (int s = 1; s <= 6; s++) { int nx = x + dx * s, nz = z + dz * s; if (!In(nx, nz) || !_walkable[nz * _w + nx]) break; n++; }
+                for (int s = 1; s <= 6; s++) { int nx = x - dx * s, nz = z - dz * s; if (!In(nx, nz) || !_walkable[nz * _w + nx]) break; n++; }
+                return n;
+            }
+
+            /// <summary>
+            /// Between rounds (İş 4b): the AI keeps its plan, gets <see cref="GameConfig.DefenseBudgetPerWave"/> more,
+            /// fortifies a second district from round <see cref="SecondDistrictWave"/> on (its own allowance) and
+            /// fills the holes: entrances no standing garrison watches, unheld chokepoints, then traffic.
+            /// Fallen structures (rubble) are never reused. Appends to <paramref name="plan"/>.Structures.
+            /// </summary>
+            public void Reinforce(DefensePlan plan, int round, bool[] fallen)
+            {
+                plan.Budget += _cfg.DefenseBudgetPerWave;
+                var used = new HashSet<int>();
+                var watchers = new List<float2>();
+                for (int k = 0; k < plan.Structures.Count; k++)
+                {
+                    var st = plan.Structures[k];
+                    if (st.BuildingId >= 0) used.Add(st.BuildingId);
+                    bool down = fallen != null && k < fallen.Length && fallen[k];
+                    if (st.Kind == SegmentKind.Garrison && !down) watchers.Add(st.Center);
+                }
+
+                string second = null;
+                if (round >= SecondDistrictWave && plan.Districts.Count == 1)
+                {
+                    int half = math.max(12, (int)(DistrictHalfSize(round) * 0.6f));
+                    float allowance = Budget(_cfg, round);
+                    District best = null;
+                    foreach (var d in Districts(half, allowance, avoid: plan.District))
+                    {
+                        int free = 0;
+                        foreach (var b in d.Buildings) if (!used.Contains(b.Id)) free++;
+                        if (free >= 2 && (best == null || d.Score > best.Score)) best = d;
+                    }
+                    if (best != null)
+                    {
+                        plan.Districts.Add(best.Rect);
+                        foreach (int i in best.Region) plan.DistrictMask[i] = true;
+                        foreach (var b in best.Buildings)
+                        {
+                            plan.DistrictBuildings.Add(b.Id);
+                            foreach (int i in b.Cells) plan.DistrictMask[i] = true;
+                        }
+                        var byBulk = new List<Building>(best.Buildings);
+                        byBulk.Sort((a, b) => (b.Cells.Count * (1f + b.Height / 20f)).CompareTo(a.Cells.Count * (1f + a.Height / 20f)));
+                        int n = 0;
+                        for (int i = 0; i < byBulk.Count && n < 2; i++)
+                        {
+                            if (!used.Add(byBulk[i].Id)) continue;
+                            plan.Structures.Add(Structure(SegmentKind.SafeZone, byBulk[i], archers: 0));
+                            n++;
+                        }
+                        plan.SafeZones += n;
+                        float cost = _cfg.SafeZoneCost;
+                        foreach (var run in best.Entrances)
+                        {
+                            var st = new PlannedStructure { Kind = SegmentKind.Barricade };
+                            st.Cells.AddRange(run);
+                            Bounds(st);
+                            plan.Structures.Add(st);
+                            cost += run.Count * _cfg.BarricadeCellCost;
+                        }
+                        plan.Budget += cost; // a fallback district comes with its own resources
+                        plan.BudgetUsed += cost;
+                        var center = new float2(_w * 0.5f, _h * 0.5f);
+                        second = $"İkinci güvenli bölge açıldı ({DirectionNames[Direction(center, best.Rect.Center)]}, {n} sığınak, {best.Entrances.Count} giriş kapatıldı)";
+                    }
+                }
+
+                var barricade = new bool[_w * _h];
+                foreach (var st in plan.Structures)
+                    if (st.Kind == SegmentKind.Barricade) foreach (int c in st.Cells) barricade[c] = true;
+                var seeds = new List<int>();
+                for (int i = 0; i < _w * _h; i++)
+                    if (plan.DistrictMask[i] && _walkable[i] && !barricade[i]) seeds.Add(i);
+                if (seeds.Count == 0) return;
+                Trace(seeds, barricade, out var dist, out var traffic);
+                var g = PlaceGarrisons(plan, traffic, dist, used, watchers);
+
+                plan.Reasons.Add($"Tur {round} takviyesi: +{g.Added} okçulu bina ({g.Archers} okçu), " +
+                                 $"{g.Watched}/{g.Entrances} giriş görüş altında" + (second != null ? $"; {second}" : ""));
             }
 
             private PlannedStructure Structure(SegmentKind kind, Building b, int archers)
@@ -595,20 +837,17 @@ namespace HordeSimulator.ECS
                 st.Center = new float2((st.Min.x + st.Max.x + 1) * 0.5f, (st.Min.y + st.Max.y + 1) * 0.5f);
             }
 
-            /// <summary>Dijkstra from the walkable inside of the districts (barricades cost extra), then path traffic from the edge entries.</summary>
-            private void Trace(List<District> ds, bool[] barricade, out int[] dist, out float[] traffic)
+            /// <summary>
+            /// Dijkstra from <paramref name="seeds"/> (the walkable inside of the districts; barricades cost extra),
+            /// then path traffic from 24 evenly spread window-edge entries (all weighted the same).
+            /// </summary>
+            private void Trace(List<int> seeds, bool[] barricade, out int[] dist, out float[] traffic)
             {
                 int n = _w * _h;
                 dist = new int[n];
                 for (int i = 0; i < n; i++) dist[i] = int.MaxValue;
                 var heap = new MinHeapLong();
-                foreach (var d in ds)
-                {
-                    bool any = false;
-                    foreach (int j in d.Region)
-                        if (!d.Border.Contains(j)) { dist[j] = 0; heap.Push(0, j); any = true; }
-                    if (!any) foreach (int j in d.Region) { dist[j] = 0; heap.Push(0, j); }
-                }
+                foreach (int j in seeds) { dist[j] = 0; heap.Push(0, j); }
                 while (heap.Count > 0)
                 {
                     heap.Pop(out long d, out int i);
@@ -628,17 +867,15 @@ namespace HordeSimulator.ECS
                 }
 
                 traffic = new float[n];
-                var center = new float2(_w * 0.5f, _h * 0.5f);
                 int perimeter = 2 * (_w + _h) - 4;
                 for (int e = 0; e < EntryCount; e++)
                 {
                     int start = EntryCell(e * perimeter / EntryCount, dist);
                     if (start < 0) continue;
-                    float wgt = _entryWeight[Direction(center, new float2(start % _w, start / _w))];
                     int cur = start;
                     for (int steps = 0; steps < n && dist[cur] > 0; steps++)
                     {
-                        traffic[cur] += wgt;
+                        traffic[cur] += 1f;
                         int x = cur % _w, z = cur / _w, next = -1, nd = dist[cur];
                         for (int k = 0; k < 8; k++)
                         {
@@ -672,7 +909,7 @@ namespace HordeSimulator.ECS
                 return -1;
             }
 
-            private void Explain(DefensePlan plan, List<District> ds, int[] shelters)
+            private void Explain(DefensePlan plan, List<District> ds, int[] shelters, GarrisonResult g)
             {
                 var center = new float2(_w * 0.5f, _h * 0.5f);
                 for (int k = 0; k < ds.Count; k++)
@@ -683,18 +920,8 @@ namespace HordeSimulator.ECS
                     plan.Reasons.Add($"{which}: {d.Buildings.Count} binalı mahalle (~{meters:0} m, {DirectionNames[Direction(center, d.Rect.Center)]}), {shelters[k]} sığınak binası");
                     plan.Reasons.Add($"{d.Entrances.Count} sokak girişi barikatla kapatıldı ({d.EntranceCells} hücre): bölge etrafından dolaşılamaz");
                 }
-
-                int garrisons = 0, archers = 0;
-                foreach (var st in plan.Structures)
-                    if (st.Kind == SegmentKind.Garrison) { garrisons++; archers += st.Archers; }
-                plan.Reasons.Add($"{garrisons} okçulu bina, toplam {archers} okçu: yaklaşım sokaklarını görüyor");
-
-                if (_memory != null)
-                {
-                    int top = -1, max = 0;
-                    for (int k = 0; k < 8 && k < _memory.Length; k++) if (_memory[k] > max) { max = _memory[k]; top = k; }
-                    if (top >= 0) plan.Reasons.Add($"Hafıza: sürü daha önce {DirectionNames[top]} yönünden geldi, o yön güçlendirildi");
-                }
+                plan.Reasons.Add($"{g.Added} okçulu bina, {g.Archers} okçu: {g.Watched}/{g.Entrances} giriş görüş altında" +
+                                 (g.Chokepoints > 0 ? $", {g.Chokepoints} darboğaz tutuldu" + (g.Bridges > 0 ? $" ({g.Bridges} köprü)" : "") : ""));
                 plan.Reasons.Add($"Bütçe: {plan.BudgetUsed:0}/{plan.Budget:0}");
             }
 
@@ -760,11 +987,22 @@ namespace HordeSimulator.ECS
             segments.Clear();
             segmentCells.Clear();
             towers.Clear();
+            return Append(plan, 0, cfg, wave, segments, segmentCells, towers);
+        }
+
+        /// <summary>
+        /// Appends plan.Structures[<paramref name="from"/>..] to the castle buffers (structure index == segment
+        /// index, the views rely on it). Returns the first shelter among them (-1 none).
+        /// </summary>
+        public static int Append(DefensePlan plan, int from, in GameConfig cfg, int wave,
+            DynamicBuffer<WallSegment> segments, DynamicBuffer<SegmentCell> segmentCells, DynamicBuffer<TowerElement> towers)
+        {
             float healthMul = 1f + cfg.CastleHealthGrowthPerWave * (wave - 1);
             float towerMul = 1f + cfg.TowerGrowthPerWave * (wave - 1);
             int primary = -1;
-            foreach (var st in plan.Structures)
+            for (int k = from; k < plan.Structures.Count; k++)
             {
+                var st = plan.Structures[k];
                 int n = st.Cells.Count;
                 float hp = st.Kind switch
                 {

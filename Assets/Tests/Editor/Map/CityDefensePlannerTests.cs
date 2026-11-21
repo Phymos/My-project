@@ -129,6 +129,9 @@ namespace HordeSimulator.Tests
             Assert.IsFalse(plan.IsEmpty);
             Assert.AreEqual(city.Size, plan.MaskWidth);
             AssertSealed(city.Cells, plan, city.Size);
+            var w1 = CityDefensePlanner.Plan(city.Cells, city.BuildingByCell, city.Buildings.Select(b => b.HeightMeters).ToArray(),
+                city.Size, city.Size, 1, GameConfig.Default, null);
+            Debug.Log("[MapReport] kadikoyWave1 " + string.Join(" | ", w1.Reasons));
         }
 
         [Test]
@@ -202,12 +205,90 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
-        public void Planner_MemoryIsMentioned()
+        public void Planner_MemoryDoesNotMovePlacement()
         {
             StreetGrid(out var t, out var ids, out var h);
             var south = new int[8]; south[6] = 5;
-            var plan = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, south);
-            Assert.IsTrue(plan.Reasons.Any(r => r.Contains("Hafıza")), "the AI explains it remembered");
+            var a = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null);
+            var b = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, south);
+            CollectionAssert.AreEqual(
+                a.Structures.Where(s => s.Kind == SegmentKind.Garrison).Select(s => s.BuildingId).ToArray(),
+                b.Structures.Where(s => s.Kind == SegmentKind.Garrison).Select(s => s.BuildingId).ToArray(),
+                "the horde changing sides must not fool the AI");
+        }
+
+        private static void AssertEntrancesWatched(DefensePlan plan, bool[] fallen = null)
+        {
+            float r2 = GameConfig.Default.TowerRange * GameConfig.Default.TowerRange;
+            var watchers = plan.Structures.Select((s, k) => (s, k))
+                .Where(p => p.s.Kind == SegmentKind.Garrison && (fallen == null || p.k >= fallen.Length || !fallen[p.k]))
+                .Select(p => p.s.Center).ToList();
+            foreach (var e in plan.Structures.Where(s => s.Kind == SegmentKind.Barricade))
+                Assert.IsTrue(watchers.Any(w => Unity.Mathematics.math.distancesq(w, e.Center) <= r2),
+                    $"entrance at {e.Center} is watched by a garrison");
+        }
+
+        [Test]
+        public void Planner_EveryEntranceIsWatched()
+        {
+            StreetGrid(out var t, out var ids, out var h);
+            var plan = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null);
+            AssertEntrancesWatched(plan);
+            Assert.IsTrue(plan.Reasons.Any(r => r.Contains("giriş görüş altında")));
+        }
+
+        [Test]
+        public void Planner_HoldsTheBridge()
+        {
+            // street grid cut by a river (z 100..107), one 3-wide bridge at x 48..50
+            const int M = 160;
+            var t = new byte[M * M];
+            var ids = new int[M * M];
+            int next = 0;
+            var blockId = new Dictionary<int, int>();
+            for (int z = 0; z < M; z++)
+            for (int x = 0; x < M; x++)
+            {
+                int i = z * M + x;
+                ids[i] = -1;
+                if (z >= 100 && z < 108) { t[i] = (byte)(x >= 48 && x < 51 ? CellType.Bridge : CellType.Water); continue; }
+                bool ring = x < 2 || z < 2 || x >= M - 2 || z >= M - 2; // a ring road: every edge entry is a street
+                if (ring || x % 16 < 3 || z % 16 < 3) { t[i] = (byte)CellType.Road; continue; }
+                int key = (z / 16) * 100 + x / 16;
+                if (!blockId.TryGetValue(key, out int id)) blockId[key] = id = next++;
+                t[i] = (byte)CellType.Building;
+                ids[i] = id;
+            }
+            var h = Enumerable.Repeat(9f, next).ToArray();
+            var plan = CityDefensePlanner.Plan(t, ids, h, M, M, 1, GameConfig.Default, null);
+            Assert.IsFalse(plan.IsEmpty);
+            Assert.IsTrue(plan.Reasons.Any(r => r.Contains("köprü")), "the only bridge is a chokepoint: " + string.Join(" | ", plan.Reasons));
+        }
+
+        [Test]
+        public void Reinforce_FillsHoles_AndOpensASecondDistrictFromRound5()
+        {
+            StreetGrid320(out var t, out var ids, out var h);
+            var plan = CityDefensePlanner.Plan(t, ids, h, 320, 320, 1, GameConfig.Default, null);
+            Assert.AreEqual(1, plan.Districts.Count);
+
+            // round 2: every garrison fell
+            var fallen = plan.Structures.Select(s => s.Kind == SegmentKind.Garrison).ToArray();
+            int from = CityDefensePlanner.Reinforce(plan, t, ids, h, 320, 320, 2, GameConfig.Default, fallen);
+            var added = plan.Structures.Skip(from).ToList();
+            Assert.IsNotEmpty(added, "the AI replaces lost garrisons");
+            Assert.IsTrue(added.All(s => s.Kind == SegmentKind.Garrison));
+            var fallenIds = new HashSet<int>(plan.Structures.Take(from).Where(s => s.Kind == SegmentKind.Garrison).Select(s => s.BuildingId));
+            Assert.IsFalse(added.Any(s => fallenIds.Contains(s.BuildingId)), "rubble is not reused");
+            Assert.LessOrEqual(plan.BudgetUsed, plan.Budget + 0.01f);
+            Assert.IsTrue(plan.Reasons.Any(r => r.Contains("Tur 2 takviyesi")));
+
+            // round 5: a second district
+            var none = new bool[plan.Structures.Count];
+            from = CityDefensePlanner.Reinforce(plan, t, ids, h, 320, 320, 5, GameConfig.Default, none);
+            Assert.AreEqual(2, plan.Districts.Count, "a fallback district from round 5");
+            Assert.AreEqual(2, plan.Structures.Skip(from).Count(s => s.Kind == SegmentKind.SafeZone));
+            AssertSealed(t, plan, 320);
         }
 
         [Test]
@@ -220,7 +301,7 @@ namespace HordeSimulator.Tests
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var plan = CityDefensePlanner.Plan(city.Cells, ids, h, city.Size, city.Size, 5, GameConfig.Default, null);
             sw.Stop();
-            Debug.Log($"[MapReport] planner320 ms={sw.ElapsedMilliseconds} districts={plan.Districts.Count} zones={plan.SafeZones} structures={plan.Structures.Count}");
+            Debug.Log($"[MapReport] planner320 ms={sw.ElapsedMilliseconds} districts={plan.Districts.Count} zones={plan.SafeZones} structures={plan.Structures.Count} reasons={string.Join(" | ", plan.Reasons)}");
             Assert.AreEqual(CityDefensePlanner.ShelterCount(5), plan.SafeZones);
             Assert.Less(sw.ElapsedMilliseconds, 1000);
         }

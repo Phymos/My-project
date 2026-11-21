@@ -189,6 +189,30 @@ namespace HordeSimulator.ECS
                 segments[s] = seg;
             }
 
+            // the AI fills the holes with this round's budget (never re-plans: the damage stays)
+            var plan = CityDefensePlanner.LastPlan;
+            MapData map = SystemAPI.TryGetSingleton(out MapData foundMap) ? foundMap : default;
+            var mapState = SystemAPI.HasSingleton<MapState>() ? SystemAPI.GetSingleton<MapState>() : default;
+            if (plan != null && plan.Structures.Count == segments.Length && MapBuildSystem.HasCity(map) &&
+                map.BuildingIds.IsCreated && map.BuildingIds.Length == map.Size * map.Size)
+            {
+                var fallen = new bool[segments.Length];
+                for (int s = 0; s < segments.Length; s++) fallen[s] = segments[s].Destroyed != 0;
+                WindowArrays(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState, out var t, out var ids, out var heights);
+                int from = CityDefensePlanner.Reinforce(plan, t, ids, heights, grid.GridWidth, grid.GridHeight, wave, config, fallen);
+                if (plan.Structures.Count > from)
+                    CityDefensePlanner.Append(plan, from, config, wave, segments, segmentCells,
+                        SystemAPI.GetBuffer<TowerElement>(castleEntity));
+                if (plan.Districts.Count > 1)
+                {
+                    var g = grid;
+                    var s2 = plan.Districts[1];
+                    g.SecondProtect = new int4((int2)s2.Center, s2.Width / 2, s2.Height / 2);
+                    SystemAPI.SetSingleton(g);
+                    grid = g;
+                }
+            }
+
             CastleLayout.FillDefenseCharges(wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity));
             SystemAPI.GetBuffer<DamageZone>(castleEntity).Clear();
             SystemAPI.GetBuffer<PendingStrike>(castleEntity).Clear();
@@ -247,13 +271,13 @@ namespace HordeSimulator.ECS
                 state.EntityManager.AddComponent<FlowFieldDirtyTag>(ffEntity);
         }
 
-        /// <summary>Copies the window's terrain / building ids and runs the city defense AI.</summary>
-        private static DefensePlan PlanCity(NativeArray<byte> terrain, int width, int height, in MapData map,
-            in MapState mapState, int wave, in GameConfig config, in CastleMemory memory, int seed)
+        /// <summary>Managed copies of the window's cell types, building ids (-1 none) and the building heights.</summary>
+        private static void WindowArrays(NativeArray<byte> terrain, int width, int height, in MapData map, in MapState mapState,
+            out byte[] t, out int[] ids, out float[] heights)
         {
             int n = width * height;
-            var t = new byte[n];
-            var ids = new int[n];
+            t = new byte[n];
+            ids = new int[n];
             for (int z = 0; z < height; z++)
             for (int x = 0; x < width; x++)
             {
@@ -262,7 +286,14 @@ namespace HordeSimulator.ECS
                 int mx = x + mapState.WindowMin.x, mz = z + mapState.WindowMin.y;
                 ids[i] = mx >= 0 && mz >= 0 && mx < map.Size && mz < map.Size ? map.BuildingIds[mz * map.Size + mx] : -1;
             }
-            float[] heights = map.BuildingHeights.IsCreated ? map.BuildingHeights.ToArray() : null;
+            heights = map.BuildingHeights.IsCreated ? map.BuildingHeights.ToArray() : null;
+        }
+
+        /// <summary>Copies the window's terrain / building ids and runs the city defense AI.</summary>
+        private static DefensePlan PlanCity(NativeArray<byte> terrain, int width, int height, in MapData map,
+            in MapState mapState, int wave, in GameConfig config, in CastleMemory memory, int seed)
+        {
+            WindowArrays(terrain, width, height, map, mapState, out var t, out var ids, out var heights);
             var dirs = new int[8];
             for (int d = 0; d < 8; d++) dirs[d] = memory.SpawnDir(d);
             return CityDefensePlanner.Plan(t, ids, heights, width, height, wave, config, dirs, seed);
