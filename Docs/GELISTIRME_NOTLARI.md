@@ -391,3 +391,9 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
 - Sığınak (ve citadel) düşünce `FxView.BigMoment` → HUD'da büyük başlık ("SIĞINAK DÜŞTÜ – Vatandaşlar sokağa döküldü", ~2,8 sn) ve 0,8 sn boyunca seçili hızın 1/4'ü ağır çekim (sadece savaşta, duraklatılmışken değil).
 - Bomba, top mermisi ve mancınık da küçük toz/taş patlaması çıkarır.
 
+## Görsel yenileme 6: ses
+
+- Projede ses dosyası yok; Unity AI ses üretici abonelik istiyor. Sesler `SoundSynth` ile kodda sentezleniyor (~0,35 sn açılışta): sürü uğultusu (dikişsiz döngü), patlama, gümleme, yıkım (gümleme + düşen taş tıkırtıları), silah sesi, ok yağmuru, büyük an için karanlık bir akor.
+- `AudioDirector` (HordeGameRoot ekler): sürü uğultusu savaşta sürü büyüklüğüne göre (log) yükselir ve kalınlaşır, duraklatınca susar, ağır çekimde pesleşir. Olay sesleri dünyada konumlu (spatialBlend 0,55, min 90 m); silah sesi en fazla ~10/sn, ok sesi ~3/sn. `FxView.Played` olayını dinler. **K** sesi kapatır/açar.
+- **Gerçek seslerle değiştirme:** `Assets/Resources/Audio/` altına aynı adla bir ses dosyası koyunca o kullanılır: `horde_loop`, `explosion`, `thud`, `collapse`, `gunshot`, `arrows`, `stinger`. Çığlık/kalabalık sesleri sentezle iyi olmaz; gerçek kayıt gerekir (ör. CC0 paketler).
+

@@ -37,6 +37,9 @@ namespace HordeSimulator.Presentation
         /// <summary>A moment worth stopping for (a shelter falls): big title and subtitle for the HUD's banner.</summary>
         public static event System.Action<string, string> BigMoment;
 
+        /// <summary>Every fx event as it is shown (sound listens here).</summary>
+        public static event System.Action<FxEvent> Played;
+
         private CollapseEffects _collapse;
         private const int MaxLog = 7;
 
@@ -98,6 +101,7 @@ namespace HordeSimulator.Presentation
 
         private void Handle(in FxEvent e)
         {
+            Played?.Invoke(e);
             Vector3 at = e.From;
             switch (e.Type)
             {

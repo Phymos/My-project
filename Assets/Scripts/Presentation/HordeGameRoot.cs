@@ -49,6 +49,7 @@ namespace HordeSimulator.Presentation
             GetComponent<MapSelectPanel>().Init(MapService);
             AddIfMissing<HordeHUD>();
             AddIfMissing<SceneMood>();
+            AddIfMissing<AudioDirector>();
 
             var cam = Camera.main;
             if (cam != null)
