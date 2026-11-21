@@ -141,7 +141,13 @@ namespace HordeSimulator.Map
                 DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Bridge);
             }
 
-            if (cellsOnly) return map;
+            if (cellsOnly)
+            {
+                // a dual carriageway is two parallel ways: drawn, a thin sliver of paper ran down the middle of
+                // the street. Close gaps up to ~4 m wide that have road on both sides (drawing only).
+                CloseRoadGaps(cells, size, Mathf.Max(1, Mathf.RoundToInt(widthScale * 0.75f)));
+                return map;
+            }
             FinalizeBuildings(map, buildingIdByCell, buildingOsmIds, buildingTags, drawn);
             ComputeNearestRoads(map);
             return map;
@@ -319,10 +325,77 @@ namespace HordeSimulator.Map
             }
             switch (Tag(tags, "footway"))
             {
-                case "sidewalk": case "crossing": case "traffic_island": return true;
+                case "sidewalk": case "crossing": case "traffic_island": case "link": return true;
+            }
+            switch (Tag(tags, "service"))
+            {
+                case "parking_aisle": case "driveway": return true;
             }
             string indoor = Tag(tags, "indoor");
-            return indoor != null && indoor != "no";
+            if (indoor != null && indoor != "no") return true;
+            // short footpath stubs (a sidewalk's link to a door, a missing crossing tag): with the sidewalks gone
+            // they were left as lone pale blobs and dead ends
+            string h = Tag(tags, "highway");
+            return (h == "footway" || h == "path" || h == "pedestrian") && LengthMeters(w) < 20.0;
+        }
+
+        /// <summary>Morphological closing (square, radius r) of the road mask; only plain ground turns into road.</summary>
+        static void CloseRoadGaps(byte[] cells, int size, int r)
+        {
+            int n = size * size;
+            var road = new bool[n];
+            for (int i = 0; i < n; i++) road[i] = cells[i] == (byte)CellType.Road || cells[i] == (byte)CellType.Bridge;
+            var grown = Dilate(road, size, r);
+            // erosion = complement of the dilated complement
+            for (int i = 0; i < n; i++) grown[i] = !grown[i];
+            var closed = Dilate(grown, size, r);
+            for (int i = 0; i < n; i++)
+                if (!closed[i] && cells[i] == (byte)CellType.Ground) cells[i] = (byte)CellType.Road;
+        }
+
+        /// <summary>Separable square max filter: a running count over each row, then each column.</summary>
+        static bool[] Dilate(bool[] src, int size, int r)
+        {
+            var tmp = new bool[src.Length];
+            var dst = new bool[src.Length];
+            for (int z = 0; z < size; z++)
+            {
+                int row = z * size, count = 0;
+                for (int x = 0; x < System.Math.Min(r, size); x++) if (src[row + x]) count++;
+                for (int x = 0; x < size; x++)
+                {
+                    int add = x + r, rem = x - r - 1;
+                    if (add < size && src[row + add]) count++;
+                    if (rem >= 0 && src[row + rem]) count--;
+                    tmp[row + x] = count > 0;
+                }
+            }
+            for (int x = 0; x < size; x++)
+            {
+                int count = 0;
+                for (int z = 0; z < System.Math.Min(r, size); z++) if (tmp[z * size + x]) count++;
+                for (int z = 0; z < size; z++)
+                {
+                    int add = z + r, rem = z - r - 1;
+                    if (add < size && tmp[add * size + x]) count++;
+                    if (rem >= 0 && tmp[rem * size + x]) count--;
+                    dst[z * size + x] = count > 0;
+                }
+            }
+            return dst;
+        }
+
+        static double LengthMeters(OsmWay w)
+        {
+            double len = 0;
+            var g = w.Geometry;
+            for (int i = 1; i < g.Count; i++)
+            {
+                double dy = (g[i].Lat - g[i - 1].Lat) * 111320.0;
+                double dx = (g[i].Lon - g[i - 1].Lon) * 111320.0 * System.Math.Cos(g[i].Lat * System.Math.PI / 180.0);
+                len += System.Math.Sqrt(dx * dx + dy * dy);
+            }
+            return len;
         }
 
         static bool IsPedestrianArea(Dictionary<string, string> tags)
