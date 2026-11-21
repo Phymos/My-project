@@ -349,3 +349,11 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
   - `CityArcherMul` = 2: şehir okçularının ok sayısı. `ShelterArchers` = 4: sığınaklar çatıdan kendini savunur (bütçeden yemez). `CityShelterHealthMul` = 1.5.
   - Önceki hâlinde sabırlı bir oyuncu Kadıköy'ü tek turda (~6 dk) alıyordu; savunma sürünün yalnızca %30'unu öldürüyordu.
 - **Kampanya raporu** `CitySiegeTests.CitySiege_Campaign_Report` (Kadıköy, Paris, Rothenburg; pasif oyuncu ve "her 20 sn'de sığınağın yanına tünel kazan" botu; tur başına 600 sn sınır). Tek doğrulama: hiçbir şehir 1. turda düşmüyor. Güncel sonuç: Kadıköy 2. tur (pasif) / 4. tur (tünel), Rothenburg 2. tur, Paris 6 turda düşmüyor (köprüler tutuluyor, 2. turdan sonra hiç ilerleme yok). Sistem çok hassas; asıl ayar oyun testinde yapılmalı.
+
+## Görsel yenileme 1: keskin zemin
+
+- **Hata düzeltildi:** ince çizim haritası (`DetailScale` 4) yol/köprü/nehir genişliklerini oyun hücresi cinsinden kullanıyordu; hepsi 4 kat ince (çoğu tek piksel) çiziliyordu. `MapRasterizer.RasterizeCore(widthScale)`.
+- **Zemin artık mesafe alanıyla (SDF) çiziliyor:** `TerrainSdf` (Burst, ~0,45 sn / şehir, şehir başına bir kez) her katman için (R park, G su, B yol, A köprü) kenara uzaklığı dokuya yazar; `Assets/Resources/HordeCityGround.shader` 0,5 eşiğinde tek ekran pikseliyle keser. Her yakınlıkta keskin, yumuşak hatlı kenar; bina gölgeleri zemine düşer (`_ShadowStrength`).
+- Dalga başına sadece hücre başına "tint" dokusu (güvenli bölge rengi, pencere dışı karartma) yeniden yazılır.
+- Shader bulunamazsa/desteklenmezse eski piksel doku yolu (`BuildPixelTerrain`) kullanılır.
+- Sıradaki: binalar (korunan binalar şehir binalarıyla aynı boy ölçeği %45 değil; küp yığını yerine gerçek şekil; iç içe OSM kayıtları), sonra his (ışık, sürü izi).

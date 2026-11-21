@@ -48,6 +48,9 @@ namespace HordeSimulator.Presentation
         // terrain (full city)
         private Texture2D _terrainTexture;
         private Material _terrainMaterial;
+        private Texture2D _terrainTint; // crisp ground: safe district + window brightness per cell
+        private CityMap _maskCity;      // crisp ground: masks built for this city / plaza
+        private RectInt _maskPlaza;
         private GameObject _terrainQuad;
         private CityMap _terrainCity;
         private Vector2Int _terrainSite;
@@ -260,6 +263,24 @@ namespace HordeSimulator.Presentation
             _terrainQuad.transform.position = new Vector3(s * 0.5f - map.WindowMin.x, 0.01f, s * 0.5f - map.WindowMin.y);
         }
 
+        private static Shader _groundShader;
+        private static bool _groundShaderLoaded;
+
+        /// <summary>Crisp ground shader (Resources/HordeCityGround); null when missing or unsupported (old texture then).</summary>
+        private static Shader GroundShader
+        {
+            get
+            {
+                if (!_groundShaderLoaded)
+                {
+                    _groundShaderLoaded = true;
+                    _groundShader = Resources.Load<Shader>("HordeCityGround");
+                    if (_groundShader != null && !_groundShader.isSupported) _groundShader = null;
+                }
+                return _groundShader;
+            }
+        }
+
         private void BuildTerrain(CityMap city, Vector2Int site, RectInt window)
         {
             _terrainCity = city;
@@ -270,6 +291,110 @@ namespace HordeSimulator.Presentation
             int scale = fine ? city.DetailScale : 1;
             int texSize = size * scale;
 
+            if (_terrainQuad == null)
+            {
+                _terrainQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                _terrainQuad.name = "CityTerrain";
+                Destroy(_terrainQuad.GetComponent<Collider>());
+                var r = _terrainQuad.GetComponent<Renderer>();
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = true;
+                _terrainQuad.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                if (GroundShader != null) _terrainMaterial = new Material(GroundShader);
+                else _terrainMaterial = MaterialFactory.Instance(MaterialFactory.Unlit(Color.white));
+                _terrainMaterial.name = "CityTerrain";
+                r.sharedMaterial = _terrainMaterial;
+            }
+            _terrainQuad.transform.localScale = new Vector3(size, size, 1f);
+
+            var plaza = PlazaRect(site);
+            if (GroundShader != null) BuildCrispTerrain(city, window, plaza, fine, scale, texSize);
+            else BuildPixelTerrain(city, window, plaza, fine, scale, texSize);
+        }
+
+        /// <summary>
+        /// Distance-field masks (fine resolution) + a per-cell tint (safe district, darker outside the wave's
+        /// window), drawn by HordeSimulator/CityGround: sharp edges at any zoom, building shadows on the ground.
+        /// </summary>
+        private void BuildCrispTerrain(CityMap city, RectInt window, RectInt plaza, bool fine, int scale, int texSize)
+        {
+            // the masks only change with the city (and the castle plaza); the tint below changes every wave
+            if (_maskCity != city || _maskPlaza != plaza || _terrainTexture == null || _terrainTexture.width != texSize)
+            {
+                BuildMasks(city, plaza, fine, scale, texSize);
+                _maskCity = city;
+                _maskPlaza = plaza;
+            }
+            TintAndBind(city, window);
+        }
+
+        private void BuildMasks(CityMap city, RectInt plaza, bool fine, int scale, int texSize)
+        {
+            int size = city.Size;
+            var types = new byte[texSize * texSize];
+            for (int z = 0; z < texSize; z++)
+            for (int x = 0; x < texSize; x++)
+            {
+                int i = z * texSize + x;
+                var cell = new Vector2Int(x / scale, z / scale);
+                byte t = fine ? city.Detail[i] : city.Cells[cell.y * size + cell.x];
+                if (plaza.Contains(cell)) t = (byte)CellType.Ground;
+                types[i] = t;
+            }
+            var masks = TerrainSdf.Build(types, texSize);
+            if (_terrainTexture == null || _terrainTexture.width != texSize)
+            {
+                if (_terrainTexture != null) Destroy(_terrainTexture);
+                // linear: the distance values must not be gamma corrected
+                _terrainTexture = new Texture2D(texSize, texSize, TextureFormat.RGBA32, false, true)
+                {
+                    filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, anisoLevel = 4, name = "CityTerrainMasks"
+                };
+            }
+            _terrainTexture.SetPixels32(masks);
+            _terrainTexture.Apply(false);
+        }
+
+        private void TintAndBind(CityMap city, RectInt window)
+        {
+            int size = city.Size;
+            var plan = CityDefensePlanner.LastPlan;
+            var tint = new Color32[size * size];
+            byte outside = (byte)Mathf.RoundToInt(255f * CityView.OutsideBrightness);
+            for (int z = 0; z < size; z++)
+            for (int x = 0; x < size; x++)
+            {
+                bool district = plan != null && plan.InDistrict(x - window.xMin, z - window.yMin);
+                bool inside = window.Contains(new Vector2Int(x, z));
+                tint[z * size + x] = new Color32(district ? (byte)255 : (byte)0, inside ? (byte)255 : outside, 0, 255);
+            }
+            if (_terrainTint == null || _terrainTint.width != size)
+            {
+                if (_terrainTint != null) Destroy(_terrainTint);
+                // sRGB like the old darkened pixels: brightness 0.38 means the same as before
+                _terrainTint = new Texture2D(size, size, TextureFormat.RGBA32, false)
+                {
+                    filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "CityTerrainTint"
+                };
+            }
+            _terrainTint.SetPixels32(tint);
+            _terrainTint.Apply(false);
+
+            var m = _terrainMaterial;
+            m.SetTexture("_MaskTex", _terrainTexture);
+            m.SetTexture("_TintTex", _terrainTint);
+            m.SetColor("_GroundColor", GroundColor);
+            m.SetColor("_GreenColor", GreenColor);
+            m.SetColor("_WaterColor", WaterColor);
+            m.SetColor("_RoadColor", RoadColor);
+            m.SetColor("_BridgeColor", BridgeColor);
+            m.SetColor("_SafeColor", new Color32(70, 130, 185, 255));
+        }
+
+        /// <summary>Fallback without the shader: one colour per pixel (blurs when the camera comes close).</summary>
+        private void BuildPixelTerrain(CityMap city, RectInt window, RectInt plaza, bool fine, int scale, int texSize)
+        {
+            int size = city.Size;
             if (_terrainTexture == null || _terrainTexture.width != texSize || _terrainTexture.height != texSize)
             {
                 if (_terrainTexture != null) Destroy(_terrainTexture);
@@ -282,7 +407,6 @@ namespace HordeSimulator.Presentation
                 };
             }
 
-            var plaza = PlazaRect(site);
             var plan = CityDefensePlanner.LastPlan;
             var pixels = new Color32[texSize * texSize];
             var safeTint = new Color32(70, 130, 185, 255);
@@ -302,21 +426,6 @@ namespace HordeSimulator.Presentation
             }
             _terrainTexture.SetPixels32(pixels);
             _terrainTexture.Apply(false);
-
-            if (_terrainQuad == null)
-            {
-                _terrainQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                _terrainQuad.name = "CityTerrain";
-                Destroy(_terrainQuad.GetComponent<Collider>());
-                var r = _terrainQuad.GetComponent<Renderer>();
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                r.receiveShadows = true;
-                _terrainQuad.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-                _terrainMaterial = MaterialFactory.Instance(MaterialFactory.Unlit(Color.white));
-                _terrainMaterial.name = "CityTerrain";
-                r.sharedMaterial = _terrainMaterial;
-            }
-            _terrainQuad.transform.localScale = new Vector3(size, size, 1f);
             SetTexture(_terrainMaterial, _terrainTexture);
         }
 
@@ -384,6 +493,7 @@ namespace HordeSimulator.Presentation
             if (_terrainQuad != null) Destroy(_terrainQuad);
             if (_terrainTexture != null) Destroy(_terrainTexture);
             if (_terrainMaterial != null) Destroy(_terrainMaterial);
+            if (_terrainTint != null) Destroy(_terrainTint);
             if (_beacon != null) Destroy(_beacon.gameObject);
         }
     }
