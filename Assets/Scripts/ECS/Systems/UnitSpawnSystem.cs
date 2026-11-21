@@ -46,7 +46,8 @@ namespace HordeSimulator.ECS
             bool canSpawn = doSpawn && spawn.UnitPrefab != Entity.Null && em.Exists(spawn.UnitPrefab);
 
             // pick the cells first (reads the flow field); structural changes come after
-            int count = math.max(1, (spawn.UnitCount > 0 ? spawn.UnitCount : config.BaseUnitCount) + upgrades.ExtraUnits);
+            int count = math.max(1, (spawn.UnitCount > 0 ? spawn.UnitCount : config.BaseUnitCount) + upgrades.ExtraUnits
+                                    + math.max(0, game.CarriedUnits)); // city siege: last round's survivors
             var cells = new NativeList<int>(Allocator.Temp);
             int2 startCell = int2.zero;
             bool usedChosen = false, usedPaint = false;

@@ -84,8 +84,20 @@ namespace HordeSimulator.Presentation
 
             var game = HordeBridge.Game;
 
+            // every city siege starts from zero: biomass / upgrades only live inside one siege
+            if (game.Run != _siegeRun && game.Phase == GamePhase.Preparation)
+            {
+                _siegeRun = game.Run;
+                if (HordeBridge.CurrentCity != null && HordeMeta.ResetSiege())
+                {
+                    RefreshUpgrades();
+                    HordeBridge.Send(GameCommandType.ResetSpawnPoint); // respawn without the old upgrades
+                }
+            }
+
             // bank biomass once per finished battle
-            if ((game.Phase == GamePhase.Victory || game.Phase == GamePhase.Defeat) && game.ResultBanked == 0)
+            if ((game.Phase == GamePhase.Victory || game.Phase == GamePhase.Defeat || game.Phase == GamePhase.RoundOver) &&
+                game.ResultBanked == 0)
             {
                 HordeMeta.BankResult(game);
                 HordeBridge.MarkResultBanked();
@@ -100,6 +112,8 @@ namespace HordeSimulator.Presentation
         }
 
         /// <summary>Re-sends upgrades (after buying one) so the next spawn uses them.</summary>
+        private int _siegeRun = -1;
+
         public void RefreshUpgrades()
         {
             HordeBridge.SetUpgrades(HordeMeta.ToUpgrades());

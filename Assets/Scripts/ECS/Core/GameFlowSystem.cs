@@ -7,7 +7,10 @@ namespace HordeSimulator.ECS
     /// <summary>
     /// The game loop state machine:
     /// Boot → MapSelect → (LoadMap) Preparation → Battle → Victory/Defeat → Preparation.
-    /// A defeat / new run stays on the same map; ChangeMap goes back to MapSelect.
+    /// City sieges (İş 4, Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md): a battle that neither kills
+    /// every civilian nor is the last round ends in RoundOver → Continue → next round on the same, damaged
+    /// city (no rebuild: RequestRefit); after MaxRounds the city is saved (Defeat). A fallen city → Continue →
+    /// MapSelect. A defeat / new run stays on the same map; ChangeMap goes back to MapSelect.
     /// Consumes <see cref="GameCommand"/>s from the UI and turns ability usages into
     /// <see cref="AbilityRequest"/>s (charge bookkeeping lives here, effects in SwarmAbilitySystem).
     /// </summary>
@@ -177,11 +180,26 @@ namespace HordeSimulator.ECS
                         break;
 
                     case GameCommandType.Surrender:
-                        if (game.Phase == GamePhase.Battle) EndBattle(ref game, config, victory: false);
+                        // city siege: "Geri çekil" ends the round, the survivors come back next round
+                        if (game.Phase == GamePhase.Battle) EndRound(ref game, config);
                         break;
 
                     case GameCommandType.Continue:
-                        if (game.Phase == GamePhase.Victory)
+                        if (game.Phase == GamePhase.RoundOver)
+                        {
+                            game.Wave++;
+                            BeginRound(ref game, charges, config, upgrades);
+                        }
+                        else if (game.Phase == GamePhase.Victory && game.HasCivilians == 1)
+                        {
+                            // the city fell: no persistence between cities, pick the next one
+                            game.Phase = GamePhase.MapSelect;
+                            game.RequestSpawn = 0;
+                            game.RequestClearUnits = 1;
+                            game.DecoyTimeLeft = 0f;
+                            game.CarriedUnits = 0;
+                        }
+                        else if (game.Phase == GamePhase.Victory)
                         {
                             game.Wave++;
                             BeginPreparation(ref game, charges, paint, config, upgrades, newRun: false);
@@ -213,7 +231,7 @@ namespace HordeSimulator.ECS
 
                     case GameCommandType.ChangeMap:
                         if (game.Phase == GamePhase.Preparation || game.Phase == GamePhase.Victory ||
-                            game.Phase == GamePhase.Defeat)
+                            game.Phase == GamePhase.Defeat || game.Phase == GamePhase.RoundOver)
                         {
                             game.Phase = GamePhase.MapSelect;
                             game.RequestSpawn = 0;
@@ -243,8 +261,10 @@ namespace HordeSimulator.ECS
                 bool won = game.HasCivilians == 1 ? game.CiviliansAlive == 0 : game.CitadelDestroyed == 1;
                 if (won)
                     EndBattle(ref game, config, victory: true);
-                else if (game.UnitsAlive == 0 || game.BattleTime >= config.BattleTimeLimit)
-                    EndBattle(ref game, config, victory: false);
+                else if (game.UnitsAlive == 0)
+                    EndRound(ref game, config);
+                else if (game.HasCivilians == 0 && game.BattleTime >= config.BattleTimeLimit)
+                    EndBattle(ref game, config, victory: false); // the empty field keeps its time limit
             }
             else if (game.Phase == GamePhase.Preparation && game.RequestSpawn == 0)
             {
@@ -273,6 +293,8 @@ namespace HordeSimulator.ECS
             game.SpawnChosen = 0; // the window (and grid coords) may change: default point until the player picks
             game.SpawnPainted = 0;
             paint.Clear();
+            game.CarriedUnits = 0;
+            game.RequestRefit = 0;
             if (newRun) game.NewRun = 1;
             game.RaidPoints = config.BaseRaidPoints + config.RaidPointsPerWave * (game.Wave - 1) + upgrades.BonusRaidPoints;
 
@@ -368,8 +390,58 @@ namespace HordeSimulator.ECS
         private static void EndBattle(ref GameState game, in GameConfig config, bool victory)
         {
             game.Phase = victory ? GamePhase.Victory : GamePhase.Defeat;
-            game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill + game.CiviliansCaught * config.BiomassPerCivilian + (victory ? config.VictoryBiomassBonus * game.Wave : 0);
+            // a city pays more the sooner it falls; the empty field pays more for later waves
+            int bonus = !victory ? 0
+                : game.HasCivilians == 1 ? config.VictoryBiomassBonus * math.max(1, config.MaxRounds + 1 - game.Wave)
+                : config.VictoryBiomassBonus * game.Wave;
+            game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill + game.CiviliansCaught * config.BiomassPerCivilian + bonus;
             game.DecoyTimeLeft = 0f;
+        }
+
+        /// <summary>
+        /// The horde is spent or retreats. City siege before the last round: RoundOver (the survivors are carried
+        /// over); otherwise the battle is lost (the city is saved / the castle held).
+        /// </summary>
+        private static void EndRound(ref GameState game, in GameConfig config)
+        {
+            if (game.HasCivilians == 1 && game.Wave < math.max(1, config.MaxRounds))
+            {
+                game.Phase = GamePhase.RoundOver;
+                game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill + game.CiviliansCaught * config.BiomassPerCivilian;
+                game.CarriedUnits = game.UnitsAlive;
+                game.DecoyTimeLeft = 0f;
+                return;
+            }
+            EndBattle(ref game, config, victory: false);
+        }
+
+        /// <summary>
+        /// Next round of a city siege: same window, same city, no new civilians; the defense is repaired
+        /// (RequestRefit), the horde respawns with the survivors. The spawn choice is kept (same grid).
+        /// </summary>
+        private static void BeginRound(ref GameState game, DynamicBuffer<AbilityCharge> charges, in GameConfig config,
+            in HordeUpgrades upgrades)
+        {
+            game.Phase = GamePhase.Preparation;
+            game.BattleTime = 0f;
+            game.UnitsKilled = 0;
+            game.BiomassEarned = 0f;
+            game.CitadelDestroyed = 0;
+            game.ResultBanked = 0;
+            game.DecoyTimeLeft = 0f;
+            game.RequestRefit = 1;
+            game.RequestClearUnits = 1;
+            game.RequestSpawn = 1;
+            game.CiviliansCaught = 0;
+            game.CiviliansEscaped = 0;
+            game.RaidPoints = config.BaseRaidPoints + config.RaidPointsPerWave * (game.Wave - 1) + upgrades.BonusRaidPoints;
+            for (int i = 0; i < charges.Length; i++)
+            {
+                var c = charges[i];
+                c.Charges = 0;
+                c.Bought = 0;
+                charges[i] = c;
+            }
         }
 
         private static int FindCharge(DynamicBuffer<AbilityCharge> charges, AbilityType type)

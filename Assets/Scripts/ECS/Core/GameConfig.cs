@@ -49,6 +49,10 @@ namespace HordeSimulator.ECS
         public int RaidPointsPerWave;
         public float BiomassPerKill;
         public int VictoryBiomassBonus;
+        // city siege (İş 4): a city falls over several rounds, damage persists
+        public int MaxRounds;                // the city is saved if civilians remain after this round
+        public int ArmyRound;                // the army arrives after this round (4d)
+        public float RoundRepair;            // fraction of missing health repaired between rounds
         public int MaxChargesPerAbility;
 
         // ---------- Corpses ----------
@@ -120,6 +124,9 @@ namespace HordeSimulator.ECS
             RaidPointsPerWave = 2,
             BiomassPerKill = 0.05f,
             VictoryBiomassBonus = 150,
+            MaxRounds = 6,
+            ArmyRound = 4,
+            RoundRepair = 0.5f,
             MaxChargesPerAbility = 3,
 
             EnableCorpseRamps = 0,

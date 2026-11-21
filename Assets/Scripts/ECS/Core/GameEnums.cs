@@ -8,7 +8,8 @@ namespace HordeSimulator.ECS
         Battle = 2,      // horde flows, castle AI reacts
         Victory = 3,     // citadel destroyed
         Defeat = 4,      // horde wiped out or time limit reached
-        MapSelect = 5    // waiting for the player to pick a city (or the empty field)
+        MapSelect = 5,   // waiting for the player to pick a city (or the empty field)
+        RoundOver = 6    // city siege: a round ended (horde spent / retreated), the siege goes on (İş 4)
     }
 
     /// <summary>Swarm (player) abilities. Charge based, no cooldowns.</summary>

@@ -78,6 +78,20 @@ namespace HordeSimulator.Presentation
             }
         }
 
+        /// <summary>
+        /// A new city siege starts from zero (İş 4: no persistence between cities): biomass and upgrade levels are
+        /// dropped, stats are kept. Returns true if anything was reset.
+        /// </summary>
+        public static bool ResetSiege()
+        {
+            var d = Data;
+            bool any = d.Biomass > 0f;
+            for (int i = 0; i < d.Levels.Length; i++) { any |= d.Levels[i] != 0; d.Levels[i] = 0; }
+            d.Biomass = 0f;
+            Save();
+            return any;
+        }
+
         public static void ResetAll()
         {
             _data = new HordeMetaData();

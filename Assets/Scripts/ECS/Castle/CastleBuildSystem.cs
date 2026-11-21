@@ -29,6 +29,14 @@ namespace HordeSimulator.ECS
 
         public void OnUpdate(ref SystemState state)
         {
+            {
+                var gs = SystemAPI.GetSingleton<GameState>();
+                if (gs.RequestRefit == 1 && gs.RequestCastleBuild == 0)
+                {
+                    Refit(ref state, math.max(1, gs.Wave));
+                    return;
+                }
+            }
             var game = SystemAPI.GetSingletonRW<GameState>();
             if (game.ValueRO.RequestCastleBuild == 0) return;
 
@@ -138,6 +146,103 @@ namespace HordeSimulator.ECS
             game.ValueRW.RequestCastleBuild = 0;
 
             // structural change last: it invalidates the RefRW / buffer handles above
+            if (!state.EntityManager.HasComponent<FlowFieldDirtyTag>(ffEntity))
+                state.EntityManager.AddComponent<FlowFieldDirtyTag>(ffEntity);
+        }
+
+        /// <summary>
+        /// City siege, between rounds (İş 4): no new plan, the damaged city stays. Standing structures get
+        /// <see cref="GameConfig.RoundRepair"/> of their missing health back, fallen barricades are rebuilt at that
+        /// fraction (the streets are closed again), fallen shelters / garrisons stay rubble. Commander charges
+        /// refill, corpses are cleared, and civilians still outside take shelter during the lull.
+        /// </summary>
+        private void Refit(ref SystemState state, int wave)
+        {
+            var config = SystemAPI.GetSingleton<GameConfig>();
+            var grid = SystemAPI.GetSingleton<GridSettingsComponent>();
+            state.EntityManager.CompleteAllTrackedJobs();
+            var battlefield = SystemAPI.GetSingletonRW<BattlefieldData>();
+            state.CompleteDependency();
+            var data = battlefield.ValueRW;
+            var castleEntity = SystemAPI.GetSingletonEntity<CastleTag>();
+            var castle = SystemAPI.GetComponentRW<CastleState>(castleEntity);
+            var segments = SystemAPI.GetBuffer<WallSegment>(castleEntity);
+            var segmentCells = SystemAPI.GetBuffer<SegmentCell>(castleEntity);
+
+            float k = math.saturate(config.RoundRepair);
+            for (int s = 0; s < segments.Length; s++)
+            {
+                var seg = segments[s];
+                seg.AcidDps = 0f;
+                seg.AcidTime = 0f;
+                seg.RepairTime = 0f;
+                seg.AttackersNow = 0;
+                seg.Pressure = 0f;
+                seg.HitFlash = 0f;
+                seg.IsRamp = 0; // corpses are cleared below
+                if (seg.Destroyed == 0) seg.Health += (seg.MaxHealth - seg.Health) * k;
+                else if (seg.Kind == SegmentKind.Barricade)
+                {
+                    seg.Destroyed = 0;
+                    seg.Health = seg.MaxHealth * k;
+                }
+                segments[s] = seg;
+            }
+
+            CastleLayout.FillDefenseCharges(wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity));
+            SystemAPI.GetBuffer<DamageZone>(castleEntity).Clear();
+            SystemAPI.GetBuffer<PendingStrike>(castleEntity).Clear();
+            SystemAPI.GetBuffer<DefenderElement>(castleEntity).Clear();
+            for (int i = 0; i < data.Corpses.Length; i++) data.Corpses[i] = 0;
+
+            var ffEntity = SystemAPI.GetSingletonEntity<FlowFieldTagComponent>();
+            var flow = SystemAPI.GetBuffer<FlowFieldCellComponent>(ffEntity);
+            FlowFieldSystem.EnsureSized(flow, grid.GridWidth * grid.GridHeight);
+            CastleLayout.StampGrid(segments, data.CellSegment, data.Terrain, flow, grid.GridWidth, grid.GridHeight, config,
+                segmentCells);
+
+            castle.ValueRW.LayoutVersion++;
+            castle.ValueRW.SegmentsDestroyed = 0;
+            castle.ValueRW.CostsDirty = 0;
+            castle.ValueRW.FlowRefreshTimer = 0f;
+            castle.ValueRW.ThinkTimer = 0f;
+            castle.ValueRW.LastActionTime = -100f;
+            castle.ValueRW.HottestSegment = -1;
+
+            // civilians still outside reach the nearest standing shelter during the lull
+            var civQuery = SystemAPI.QueryBuilder().WithAll<CivilianTag, Unity.Transforms.LocalTransform>().Build();
+            var civs = civQuery.ToComponentDataArray<Unity.Transforms.LocalTransform>(Allocator.Temp);
+            int sheltered = 0;
+            if (civs.Length > 0)
+            {
+                for (int c = 0; c < civs.Length; c++)
+                {
+                    float2 p = civs[c].Position.xz - grid.GridOrigin.xz;
+                    int best = -1;
+                    float bestD = float.MaxValue;
+                    for (int s = 0; s < segments.Length; s++)
+                    {
+                        var seg = segments[s];
+                        if (seg.Kind != SegmentKind.SafeZone || seg.Destroyed != 0) continue;
+                        float d = math.distancesq(seg.Center, p);
+                        if (d < bestD) { bestD = d; best = s; }
+                    }
+                    if (best < 0) break;
+                    var b = segments[best];
+                    b.Occupants++;
+                    segments[best] = b;
+                    sheltered++;
+                }
+            }
+            civs.Dispose();
+
+            var game = SystemAPI.GetSingletonRW<GameState>();
+            game.ValueRW.CitadelDestroyed = 0;
+            game.ValueRW.RequestRefit = 0;
+            game.ValueRW.CiviliansSheltered += sheltered;
+
+            // structural changes last
+            if (sheltered > 0) state.EntityManager.DestroyEntity(civQuery);
             if (!state.EntityManager.HasComponent<FlowFieldDirtyTag>(ffEntity))
                 state.EntityManager.AddComponent<FlowFieldDirtyTag>(ffEntity);
         }

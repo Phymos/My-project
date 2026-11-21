@@ -501,45 +501,102 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
-        public void City_Wave2_GrowsTo200_BuildingStaysInPlace()
+        public void City_Fallen_ContinueGoesToMapSelect()
         {
             BootCity(50);
-            var map1 = Map;
-            var plaza1 = PlazaInWindow(map1);
-            var data1 = Battlefield;
+            WinWaveNoContinue();
+            Assert.AreEqual(GamePhase.Victory, Game.Phase);
+            Send(GameCommandType.Continue);
+            Step(2);
+            Assert.AreEqual(GamePhase.MapSelect, Game.Phase, "no persistence between cities: pick the next one");
+        }
 
-            // a few building cells (outside the plaza) in wave-1 window coordinates
-            var buildings = new List<int2>();
-            for (int z = 5; z < 155 && buildings.Count < 20; z += 7)
-                for (int x = 5; x < 155 && buildings.Count < 20; x += 11)
-                    if (!plaza1.Contains(new Vector2Int(x, z)) && data1.Terrain[z * 160 + x] == (byte)CellType.Building)
-                        buildings.Add(new int2(x, z));
-            Assert.Greater(buildings.Count, 5);
+        private void WinWaveNoContinue()
+        {
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            Em.CompleteAllTrackedJobs();
+            var segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            for (int s = 0; s < segs.Length; s++)
+            {
+                if (!SegmentKinds.IsObjective(segs[s].Kind)) continue;
+                var c = segs[s];
+                c.Health = 0.001f;
+                c.AcidDps = 1000f;
+                c.AcidTime = 1f;
+                segs[s] = c;
+            }
+            Step(3);
+            KillAllCivilians();
+            Step(2);
+        }
 
-            WinWave();
+        private void SetWave(int wave)
+        {
+            var q = Em.CreateEntityQuery(typeof(GameState));
+            var g = q.GetSingleton<GameState>();
+            g.Wave = wave;
+            q.SetSingleton(g);
+        }
+
+        [Test]
+        public void City_Round_DamagePersists_BarricadesRebuilt_SurvivorsCarried()
+        {
+            BootCity(50);
+            var plan = CityDefensePlanner.LastPlan;
+            int version = HordeBridgeFreeLayoutVersion();
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            Em.CompleteAllTrackedJobs();
+            var segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            int barricade = -1, shelter = -1;
+            for (int s = 0; s < segs.Length; s++)
+            {
+                if (barricade < 0 && segs[s].Kind == SegmentKind.Barricade) barricade = s;
+                if (shelter < 0 && segs[s].Kind == SegmentKind.SafeZone) shelter = s;
+            }
+            Assert.GreaterOrEqual(barricade, 0);
+            Assert.GreaterOrEqual(shelter, 0);
+            foreach (int s in new[] { barricade, shelter })
+            {
+                var c = segs[s];
+                c.Health = 0.001f;
+                c.AcidDps = 1000f;
+                c.AcidTime = 1f;
+                segs[s] = c;
+            }
+            Step(3);
+            Assert.AreEqual(1, Em.GetBuffer<WallSegment>(CastleEntity)[barricade].Destroyed);
+            int alive = Game.CiviliansAlive;
+
+            Send(GameCommandType.Surrender); // "Geri çekil"
+            Step(1);
+            Assert.AreEqual(GamePhase.RoundOver, Game.Phase, "retreat ends the round, not the siege");
+            int carried = Game.CarriedUnits;
+            Assert.AreEqual(Game.UnitsAlive, carried);
+            alive = Game.CiviliansAlive;
+
+            Send(GameCommandType.Continue);
+            Step(2);
             Assert.AreEqual(GamePhase.Preparation, Game.Phase);
             Assert.AreEqual(2, Game.Wave);
-            var grid = Grid;
-            var map2 = Map;
-            Assert.AreEqual(200, grid.GridWidth);
-            Assert.AreEqual(200, grid.GridHeight);
-            Assert.AreEqual(new int2(60, 60), map2.WindowMin);
-            Assert.Greater(map2.Version, map1.Version);
-            Assert.AreEqual(map1.CastleOffset + new int2(20, 20), map2.CastleOffset);
-            Assert.AreEqual(200 * 200, Flow.Length);
+            Assert.AreEqual(1, Game.Run, "same siege");
+            Assert.AreSame(plan, CityDefensePlanner.LastPlan, "no new plan between rounds");
+            Assert.AreEqual(160, Grid.GridWidth, "the window stays during a siege");
+            Assert.AreEqual(alive, Game.CiviliansAlive, "dead civilians stay dead, nobody new arrives");
+            Assert.AreEqual(50 + carried, Game.UnitsSpawned, "survivors join the new arrivals");
 
-            var data2 = Battlefield;
-            var flow = Flow;
-            Assert.AreEqual(200, data2.Width);
-            foreach (var b in buildings)
-            {
-                int i = (b.y + 20) * 200 + b.x + 20;
-                Assert.AreEqual((byte)CellType.Building, data2.Terrain[i], $"building {b} moved");
-                Assert.AreEqual(0, flow[i].IsWalkable);
-            }
-            // the AI re-plans every wave on the bigger window (the district may move); it is a city plan again
-            Assert.IsNotNull(CityDefensePlanner.LastPlan);
+            segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            Assert.AreEqual(0, segs[barricade].Destroyed, "fallen barricades are rebuilt");
+            Assert.AreEqual(segs[barricade].MaxHealth * 0.5f, segs[barricade].Health, 0.01f);
+            Assert.AreEqual(1, segs[shelter].Destroyed, "a fallen shelter stays rubble");
+            Assert.AreEqual(0, CivilianCount, "civilians took shelter during the lull");
+            Assert.AreEqual(Game.CiviliansAlive, Game.CiviliansSheltered);
+            Assert.Greater(HordeBridgeFreeLayoutVersion(), version);
         }
+
+        private int HordeBridgeFreeLayoutVersion() =>
+            Em.GetComponentData<CastleState>(CastleEntity).LayoutVersion;
 
         [Test]
         public void City_Defeat_StaysOnSameMap_ChangeMapToEmptyRestoresGrid()
@@ -549,13 +606,26 @@ namespace HordeSimulator.Tests
             Step(1);
             Send(GameCommandType.Surrender);
             Step(1);
+            Assert.AreEqual(GamePhase.RoundOver, Game.Phase);
+            Send(GameCommandType.Continue);
+            Step(2);
+            Assert.AreEqual(GamePhase.Preparation, Game.Phase);
+            Assert.AreEqual(2, Game.Wave);
+
+            // the last round: the city is saved
+            SetWave(GameConfig.Default.MaxRounds);
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            Send(GameCommandType.Surrender);
+            Step(1);
+            Assert.AreEqual(GamePhase.Defeat, Game.Phase, "after the last round the city is saved");
             Send(GameCommandType.Continue);
             Step(2);
             Assert.AreEqual(GamePhase.Preparation, Game.Phase, "defeat does not go back to map select");
             Assert.AreEqual(2, Game.Run);
+            Assert.AreEqual(1, Game.Wave);
             Assert.AreEqual(160, Grid.GridWidth);
             Assert.AreEqual(1, Map.HasCity);
-
             Send(GameCommandType.ChangeMap);
             Step(1);
             Assert.AreEqual(GamePhase.MapSelect, Game.Phase);

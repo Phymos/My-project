@@ -41,6 +41,8 @@ namespace HordeSimulator.ECS
         public byte CitadelDestroyed;    // set by WallDamageSystem
         public byte ResultBanked;        // presentation sets when biomass was saved
         public byte NewRun;              // castle memory is reset on next build
+        public byte RequestRefit;        // city siege: CastleBuildSystem repairs the standing defense (next round)
+        public int CarriedUnits;         // city siege: survivors of the last round, they join the next one
 
         // decoy target (DecoySwarm ability)
         public float2 DecoyTarget;

@@ -150,7 +150,8 @@ namespace HordeSimulator.Presentation
                 case GamePhase.Preparation: DrawPreparation(game, w, h); break;
                 case GamePhase.Battle: DrawBattle(game, w, h); break;
                 case GamePhase.Victory:
-                case GamePhase.Defeat: DrawResult(game, w, h); break;
+                case GamePhase.Defeat:
+                case GamePhase.RoundOver: DrawResult(game, w, h); break;
             }
 
             DrawChangeMap(game);
@@ -176,7 +177,8 @@ namespace HordeSimulator.Presentation
         /// <summary>"Harita değiştir": back to the selection screen (Preparation / Victory / Defeat).</summary>
         private void DrawChangeMap(in GameState game)
         {
-            if (game.Phase != GamePhase.Preparation && game.Phase != GamePhase.Victory && game.Phase != GamePhase.Defeat)
+            if (game.Phase != GamePhase.Preparation && game.Phase != GamePhase.Victory && game.Phase != GamePhase.Defeat &&
+                game.Phase != GamePhase.RoundOver)
                 return;
             var r = new Rect(16, 64, 190, 36);
             _panels.Add(r);
@@ -198,13 +200,19 @@ namespace HordeSimulator.Presentation
                 GamePhase.Battle => "KUŞATMA",
                 GamePhase.Victory => "ZAFER",
                 GamePhase.Defeat => "YENİLGİ",
+                GamePhase.RoundOver => "TUR BİTTİ",
                 _ => "…"
             };
             var cfg = HordeBridge.Config;
             float remain = Mathf.Max(0f, cfg.BattleTimeLimit - game.BattleTime);
-            string text = $"Run {game.Run}  ·  Dalga {game.Wave}  ·  {phase}  ·  Sürü {game.UnitsAlive:N0}/{game.UnitsSpawned:N0}" +
-                          (game.HasCivilians == 1 ? $"  ·  Vatandaş {game.CiviliansAlive:N0} ({game.CiviliansSheltered:N0} sığınakta" + (game.CiviliansEscaped > 0 ? $", {game.CiviliansEscaped:N0} kaçtı)" : ")") : "") +
-                          (game.Phase == GamePhase.Battle ? $"  ·  Kalan süre {remain:0}s" : "") +
+            bool siege = game.HasCivilians == 1;
+            string round = siege ? $"Tur {game.Wave}/{cfg.MaxRounds}" : $"Dalga {game.Wave}";
+            string army = siege && game.Wave <= cfg.ArmyRound
+                ? (game.Wave == cfg.ArmyRound ? "  ·  Ordu bu turun sonunda geliyor!" : $"  ·  Ordu {cfg.ArmyRound - game.Wave + 1} tur sonra")
+                : "";
+            string text = $"Run {game.Run}  ·  {round}  ·  {phase}  ·  Sürü {game.UnitsAlive:N0}/{game.UnitsSpawned:N0}" +
+                          (siege ? $"  ·  Vatandaş {game.CiviliansAlive:N0} ({game.CiviliansSheltered:N0} sığınakta" + (game.CiviliansEscaped > 0 ? $", {game.CiviliansEscaped:N0} kaçtı)" : ")") : "") +
+                          (game.Phase == GamePhase.Battle && !siege ? $"  ·  Kalan süre {remain:0}s" : "") + army +
                           $"  ·  Biyokütle {HordeMeta.Data.Biomass:0}";
             CenterLabel(new Rect(r.x, r.y + 10, r.width, 28), text, _label);
         }
@@ -396,19 +404,34 @@ namespace HordeSimulator.Presentation
         private void DrawResult(in GameState game, float w, float h)
         {
             bool victory = game.Phase == GamePhase.Victory;
+            bool roundOver = game.Phase == GamePhase.RoundOver;
+            bool siege = game.HasCivilians == 1;
+            var cfg = HordeBridge.Config;
             var r = new Rect(w * 0.5f - 330, h * 0.5f - 270, 660, _showUpgrades ? 560 : 330);
             Panel(r);
-            CenterLabel(new Rect(r.x, r.y + 16, r.width, 50), victory ? "CITADEL DÜŞTÜ!" : "KALE DAYANDI", _big);
+            string title = siege
+                ? (victory ? "ŞEHİR DÜŞTÜ!" : roundOver ? $"TUR {game.Wave}/{cfg.MaxRounds} BİTTİ" : "ŞEHİR KURTULDU")
+                : (victory ? "CITADEL DÜŞTÜ!" : "KALE DAYANDI");
+            CenterLabel(new Rect(r.x, r.y + 16, r.width, 50), title, _big);
 
             var castle = HordeBridge.Castle;
+            string outcome;
+            if (siege && victory) outcome = $"{game.Wave}. turda düştü. Erken bitirmek daha çok biyokütle getirir.";
+            else if (roundOver) outcome = $"Hasar kalıcı. Hayatta kalan {game.CarriedUnits:N0} birim sonraki tura katılır; savunma yarı onarılır." +
+                                          (game.Wave + 1 == cfg.ArmyRound ? " Ordu bir sonraki turun sonunda geliyor!" : "");
+            else if (siege) outcome = $"{cfg.MaxRounds} turda düşmedi. Kuşatma bitti, yeniden dene.";
+            else outcome = victory ? "Kale bir sonraki dalga için kendini yeniden kuruyor ve güçleniyor." :
+                                     "Run bitti. Biyokütle kalıcıdır: sürüyü geliştir ve yeniden dene.";
             string stats =
                 $"Süre: {game.BattleTime:0}s     Kaybedilen birim: {game.UnitsKilled:N0}/{game.UnitsSpawned:N0}\n" +
-                $"Yıkılan sur parçası: {castle.SegmentsDestroyed}     Kazanılan biyokütle: +{game.BiomassEarned:0}\n" +
-                (victory ? "Kale bir sonraki dalga için kendini yeniden kuruyor ve güçleniyor." :
-                           "Run bitti. Biyokütle kalıcıdır: sürüyü geliştir ve yeniden dene.");
+                (siege ? $"Yakalanan vatandaş: {game.CiviliansCaught:N0}     Kalan: {game.CiviliansAlive:N0}" +
+                         (game.CiviliansEscaped > 0 ? $"     Kaçan: {game.CiviliansEscaped:N0}" : "")
+                       : $"Yıkılan sur parçası: {castle.SegmentsDestroyed}") +
+                $"     Kazanılan biyokütle: +{game.BiomassEarned:0}\n" + outcome;
             GUI.Label(new Rect(r.x + 30, r.y + 80, r.width - 60, 90), stats, _label);
 
-            if (GUI.Button(new Rect(r.x + 30, r.y + 186, 290, 50), victory ? $"Dalga {game.Wave + 1} →" : "Yeni Run", _big))
+            string next = roundOver ? $"Tur {game.Wave + 1} →" : siege && victory ? "Yeni şehir seç" : victory ? $"Dalga {game.Wave + 1} →" : "Yeni Run";
+            if (GUI.Button(new Rect(r.x + 30, r.y + 186, 290, 50), next, _big))
             {
                 HordeGameRoot.Instance?.RefreshUpgrades();
                 _showUpgrades = false;
