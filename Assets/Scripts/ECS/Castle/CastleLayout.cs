@@ -118,7 +118,8 @@ namespace HordeSimulator.ECS
         }
 
         /// <summary>Commander charges per wave. Gradual: new tools appear as waves go on.</summary>
-        public static void FillDefenseCharges(int wave, DynamicBuffer<DefenseCharge> charges, bool city = false)
+        public static void FillDefenseCharges(int wave, DynamicBuffer<DefenseCharge> charges, bool city = false,
+            bool water = false, int armyRound = 4)
         {
             charges.Clear();
             if (city)
@@ -129,6 +130,12 @@ namespace HordeSimulator.ECS
                 charges.Add(new DefenseCharge { Type = DefenseAbilityType.AirBomb, Charges = 1 + (wave >= 3 ? 1 : 0) + (wave >= 5 ? 1 : 0) });
                 charges.Add(new DefenseCharge { Type = DefenseAbilityType.FireBomb, Charges = (wave >= 2 ? 1 : 0) + (wave >= 5 ? 1 : 0) });
                 charges.Add(new DefenseCharge { Type = DefenseAbilityType.Artillery, Charges = (wave >= 3 ? 1 : 0) + (wave >= 6 ? 1 : 0) });
+                // units (İş 4d); the army (after armyRound) brings one more drop and one more helicopter call
+                bool army = wave > armyRound;
+                charges.Add(new DefenseCharge { Type = DefenseAbilityType.ArmedPolice, Charges = wave >= 2 ? 1 : 0 });
+                charges.Add(new DefenseCharge { Type = DefenseAbilityType.Paratroopers, Charges = (wave >= 3 ? 1 : 0) + (army ? 1 : 0) });
+                charges.Add(new DefenseCharge { Type = DefenseAbilityType.Helicopters, Charges = (wave >= 4 ? 1 : 0) + (army ? 1 : 0) });
+                if (water) charges.Add(new DefenseCharge { Type = DefenseAbilityType.Gunboats, Charges = (wave >= 2 ? 1 : 0) + (wave >= 4 ? 1 : 0) });
                 return;
             }
             charges.Add(new DefenseCharge { Type = DefenseAbilityType.BoilingOil, Charges = 1 + (wave >= 3 ? 1 : 0) + (wave >= 6 ? 1 : 0) });

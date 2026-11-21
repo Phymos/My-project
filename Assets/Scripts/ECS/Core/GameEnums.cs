@@ -36,7 +36,12 @@ namespace HordeSimulator.ECS
         AirBomb = 5,
         FireBomb = 6,
         Artillery = 7,
-        Count = 8
+        // mobile units (İş 4d), see DefenderUnits
+        Paratroopers = 8,
+        ArmedPolice = 9,
+        Helicopters = 10,
+        Gunboats = 11,
+        Count = 12
     }
 
     public enum SegmentKind : byte
@@ -103,6 +108,12 @@ namespace HordeSimulator.ECS
         SpawnRejected = 13,  // From = rejected spawn point (log: "Buradan çıkılamaz")
         AirBomb = 14,
         FireBomb = 15,
-        ArtilleryShell = 16  // To.y = 1 on the first shell of a barrage (one log line)
+        ArtilleryShell = 16, // To.y = 1 on the first shell of a barrage (one log line)
+        Gunfire = 17,        // From = shooter, To = target
+        Paradrop = 18,
+        PoliceArmed = 19,
+        HelicoptersIn = 20,
+        GunboatsIn = 21,
+        ArmyArrived = 22
     }
 }

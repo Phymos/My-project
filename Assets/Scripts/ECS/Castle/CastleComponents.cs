@@ -122,10 +122,15 @@ namespace HordeSimulator.ECS
         public int Segment;
     }
 
-    /// <summary>Sortie knight. Few of them, so a buffer is enough.</summary>
+    /// <summary>Mobile defender (knight, soldier, police, boat, helicopter). A few hundred at most, so a buffer is enough.</summary>
     [InternalBufferCapacity(0)]
     public struct DefenderElement : IBufferElementData
     {
+        public DefenderKind Kind;
+        public byte Drop;             // 1 = paratrooper still in the air for the first seconds (presentation)
+        public float2 Home;           // where it was posted
+        public float Leash;           // 0 = free, else never moves further than this from Home
+        public float ShotTimer;
         public float2 Position;
         public float2 Target;
         public float Health;
@@ -135,7 +140,7 @@ namespace HordeSimulator.ECS
     }
 
     /// <summary>Commander ability charges for this wave (buffer on Castle entity).</summary>
-    [InternalBufferCapacity(5)]
+    [InternalBufferCapacity(9)]
     public struct DefenseCharge : IBufferElementData
     {
         public DefenseAbilityType Type;

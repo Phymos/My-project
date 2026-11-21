@@ -156,6 +156,27 @@ namespace HordeSimulator.Presentation
                     SpawnRing(at, new Color(0.7f, 0.2f, 0.25f, 0.8f), 0.5f, 5f, 0.9f);
                     AddLog("Ceset yığını rampa oldu — sur aşılıyor!", new Color(1f, 0.4f, 0.45f));
                     break;
+                case FxType.Gunfire:
+                    SpawnShot(e.From, e.To, bullet: true);
+                    break;
+                case FxType.Paradrop:
+                    SpawnRing(at, new Color(0.55f, 0.75f, 0.35f, 0.8f), 1f, 9f, 1.2f);
+                    AddLog($"Paraşütçüler iniyor! ({(int)e.Radius} asker)", new Color(0.7f, 0.9f, 0.45f));
+                    break;
+                case FxType.PoliceArmed:
+                    SpawnRing(at, new Color(0.3f, 0.45f, 1f, 0.8f), 0.5f, 5f, 0.8f);
+                    AddLog($"Vatandaşlar silahlandı: {(int)e.Radius} polis", new Color(0.45f, 0.6f, 1f));
+                    break;
+                case FxType.HelicoptersIn:
+                    AddLog("Helikopterler geldi!", new Color(0.85f, 0.9f, 1f));
+                    break;
+                case FxType.GunboatsIn:
+                    SpawnRing(at, new Color(0.3f, 0.7f, 1f, 0.8f), 0.5f, 5f, 0.8f);
+                    AddLog("Hücumbotlar suya indi!", new Color(0.45f, 0.8f, 1f));
+                    break;
+                case FxType.ArmyArrived:
+                    AddLog($"ORDU GELDİ: {(int)e.Radius} asker sığınak ve barikatlarda", new Color(0.75f, 0.95f, 0.5f));
+                    break;
                 case FxType.SpawnRejected:
                     SpawnRing(at, new Color(1f, 0.25f, 0.2f, 0.8f), 0.5f, e.Radius * 1.5f, 0.6f);
                     AddLog("Buradan çıkılamaz", new Color(1f, 0.4f, 0.35f));
@@ -191,7 +212,7 @@ namespace HordeSimulator.Presentation
             r.T.localScale = new Vector3(from * 2f, 0.01f, from * 2f);
         }
 
-        private void SpawnShot(Vector3 from, Vector3 to)
+        private void SpawnShot(Vector3 from, Vector3 to, bool bullet = false)
         {
             Shot s = null;
             foreach (var x in _shots) if (!x.L.gameObject.activeSelf) { s = x; break; }
@@ -209,12 +230,14 @@ namespace HordeSimulator.Presentation
                 _shots.Add(s);
             }
             s.L.gameObject.SetActive(true);
-            var mid = (from + to) * 0.5f + Vector3.up * 3f; // arrow arc
+            var mid = (from + to) * 0.5f + (bullet ? Vector3.zero : Vector3.up * 3f); // arrow arc, bullets fly straight
             s.L.SetPosition(0, from);
             s.L.SetPosition(1, mid);
             s.L.SetPosition(2, to);
+            s.L.startWidth = bullet ? 0.06f : 0.12f;
+            s.L.endWidth = bullet ? 0.03f : 0.05f;
             s.Age = 0f;
-            s.Life = 0.18f;
+            s.Life = bullet ? 0.08f : 0.18f;
         }
     }
 }

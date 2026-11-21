@@ -594,6 +594,10 @@ namespace HordeSimulator.Presentation
             DefenseAbilityType.AirBomb => "Hava Bombası",
             DefenseAbilityType.FireBomb => "Alev Bombardımanı",
             DefenseAbilityType.Artillery => "Topçu Barajı",
+            DefenseAbilityType.Paratroopers => "Paraşütçüler",
+            DefenseAbilityType.ArmedPolice => "Silahlı Polis",
+            DefenseAbilityType.Helicopters => "Helikopterler",
+            DefenseAbilityType.Gunboats => "Hücumbotları",
             _ => t.ToString()
         };
 

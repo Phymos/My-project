@@ -76,7 +76,7 @@ namespace HordeSimulator.ECS
                 s.Delay -= dt;
                 if (s.Delay > 0f) { strikes[i] = s; continue; }
 
-                Execute(s, segments, zones, defenders, fx);
+                Execute(s, segments, zones, defenders, fx, data);
                 strikes.RemoveAt(i);
             }
 
@@ -124,6 +124,28 @@ namespace HordeSimulator.ECS
                     var picked = new NativeList<PendingStrike>(Bombardment.ArtilleryShells, Allocator.Temp);
                     var type = Bombardment.Decide(data.DensityPrev, data.Width, data.Height, segments.AsNativeArray(),
                         zones.AsNativeArray(), bc, picked);
+                    if (type != DefenseAbilityType.None)
+                    {
+                        for (int k = 0; k < picked.Length; k++) strikes.Add(picked[k]);
+                        Spend(charges, type);
+                        castle.ValueRW.LastActionTime = game.BattleTime;
+                        picked.Dispose();
+                        return;
+                    }
+                    picked.Dispose();
+                }
+            }
+
+            // 1c) mobile units (paratroopers / police / helicopters / boats), see DefenderUnits
+            if (!decided)
+            {
+                int4 uc = new int4(Count(charges, DefenseAbilityType.Paratroopers), Count(charges, DefenseAbilityType.ArmedPolice),
+                    Count(charges, DefenseAbilityType.Helicopters), Count(charges, DefenseAbilityType.Gunboats));
+                if (math.any(uc > 0))
+                {
+                    var picked = new NativeList<PendingStrike>(1, Allocator.Temp);
+                    var type = DefenderUnits.Decide(data.DensityPrev, data.Width, data.Height, data.Terrain,
+                        segments.AsNativeArray(), uc, picked);
                     if (type != DefenseAbilityType.None)
                     {
                         for (int k = 0; k < picked.Length; k++) strikes.Add(picked[k]);
@@ -217,7 +239,8 @@ namespace HordeSimulator.ECS
         }
 
         private static void Execute(in PendingStrike s, DynamicBuffer<WallSegment> segments,
-            DynamicBuffer<DamageZone> zones, DynamicBuffer<DefenderElement> defenders, DynamicBuffer<FxEvent> fx)
+            DynamicBuffer<DamageZone> zones, DynamicBuffer<DefenderElement> defenders, DynamicBuffer<FxEvent> fx,
+            in BattlefieldData data)
         {
             float3 at = new float3(s.Center.x, 0f, s.Center.y);
             switch (s.Type)
@@ -250,6 +273,20 @@ namespace HordeSimulator.ECS
                     zones.Add(Bombardment.Zone(s));
                     fx.Add(new FxEvent { Type = FxType.ArtilleryShell, From = at, To = new float3(at.x, s.Segment == 0 ? 1f : 0f, at.z), Radius = s.Radius });
                     break;
+
+                case DefenseAbilityType.Paratroopers:
+                case DefenseAbilityType.ArmedPolice:
+                case DefenseAbilityType.Helicopters:
+                case DefenseAbilityType.Gunboats:
+                {
+                    int n = DefenderUnits.Execute(s, segments.AsNativeArray(), data.Terrain, data.CellSegment,
+                        data.Width, data.Height, defenders);
+                    var t = s.Type == DefenseAbilityType.Paratroopers ? FxType.Paradrop
+                        : s.Type == DefenseAbilityType.ArmedPolice ? FxType.PoliceArmed
+                        : s.Type == DefenseAbilityType.Helicopters ? FxType.HelicoptersIn : FxType.GunboatsIn;
+                    fx.Add(new FxEvent { Type = t, From = at, To = at, Radius = n });
+                    break;
+                }
 
                 case DefenseAbilityType.FieldRepair:
                     if (s.Segment >= 0 && s.Segment < segments.Length)

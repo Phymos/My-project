@@ -323,3 +323,15 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
 - İnsan gibi zamanlama: az birime harcamaz (bomba için en az 45, topçu için 150 birim), son hakkını 1.5 kat büyük hedefe saklar, ama bir sığınak saldırı altındaysa eşikler 0.45 katına iner (vatandaşları korumak için son hakkını da harcar). Sıra: topçu > bomba > alev > katran.
 - Kadıköy 1. tur, 60 sn: bomba 1/1, katran 1/1 kullanıldı.
 - Kale (boş alan) haritasında değişiklik yok.
+
+### İş 4d: savunmacı birimler (21 Kasım)
+- `DefenderElement` artık tür taşıyor (`DefenderKind`: şövalye, asker, polis, hücumbotu, helikopter), ayrıca karakol (`Home`), tasma (`Leash`) ve paraşüt (`Drop`) alanları var. `DefenderSystem` hepsini yönetiyor: görüş alanındaki en kalabalık noktaya yöneliyor, yakın dövüşçü içine dalıyor, nişancı menzilini koruyor; tasmalı birim karakolundan uzaklaşmıyor. Kalabalık birimi yıpratıyor, helikopteri yıpratamıyor.
+- Saf mantık `ECS/Defense/DefenderUnits.cs` içinde (testli): istatistikler, nerede durabileceği (asker/polis sokakta, tekne suda/köprü altında, helikopter her yerde), yerleştirme ve komutan kararı.
+- Komutan çağrıları (önce uyarı halkası, insan önceliğiyle):
+  1. **Silahlı Polis** (tur 2+): saldırı altındaki sığınak, içindekilerin üçte birini silahlandırır (4–12 polis, sığınağın yanında kalır). Polisler sığınaktaki sayıdan düşülmez (gönüllüler).
+  2. **Paraşütçüler** (tur 3+): 100 asker. Kırılmış bir barikattan ≥30 birim akıyorsa ya da sığınak vuruluyorsa, gedik ile en yakın sığınağın arasına inerler.
+  3. **Helikopterler** (tur 4+): 2 helikopter, ana kütleye (≥120 birim) 35 sn ateş eder, sonra gider.
+  4. **Hücumbotları** (tur 2+, yalnızca haritada yeterli su varsa): kıyıdaki kalabalığa (≥30) 2 tekne.
+- **Ordu** (`ArmyRound` = 4 turundan sonra, yani 5. ve 6. tur): tur başlamadan her sığınağa 4, her barikata 5 asker yerleşir (en çok 72); ayrıca paraşüt ve helikopter hakkı birer artar. HUD'daki "Ordu bu turun sonunda geliyor" ile uyumlu.
+- Görseller: asker zeytin yeşili, polis lacivert + beyaz şapka, tekne gri gövde + kabin, helikopter dönen pervaneli (7 m yükseklikte); paraşütçüler ilk 2.5 sn gökten süzülür. Mermiler düz, ince çizgi (tüfeklerin üçte biri çizilir).
+- Denge 4e'ye kaldı (100 paraşütçü + ordu güçlü olabilir).

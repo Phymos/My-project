@@ -595,6 +595,54 @@ namespace HordeSimulator.Tests
             Assert.Greater(HordeBridgeFreeLayoutVersion(), version);
         }
 
+        [Test]
+        public void City_ArmyArrivesAfterArmyRound_AndPostsAtShelters()
+        {
+            BootCity(50);
+            int armyRound = GameConfig.Default.ArmyRound;
+            SetWave(armyRound - 1);
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            Send(GameCommandType.Surrender);
+            Step(1);
+            Send(GameCommandType.Continue);
+            Step(2);
+            Assert.AreEqual(armyRound, Game.Wave);
+            Assert.AreEqual(0, Em.GetBuffer<DefenderElement>(CastleEntity).Length, "no army yet in round " + armyRound);
+
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            Send(GameCommandType.Surrender);
+            Step(1);
+            Send(GameCommandType.Continue);
+            Step(2);
+            Assert.AreEqual(armyRound + 1, Game.Wave);
+            Em.CompleteAllTrackedJobs();
+            var units = Em.GetBuffer<DefenderElement>(CastleEntity);
+            Assert.Greater(units.Length, 0, "the army is posted before the round starts");
+            var data = Em.CreateEntityQuery(typeof(BattlefieldData)).GetSingleton<BattlefieldData>();
+            for (int i = 0; i < units.Length; i++)
+            {
+                Assert.AreEqual(DefenderKind.Soldier, units[i].Kind);
+                Assert.Greater(units[i].Leash, 0f, "the army holds its post");
+                var c = (Unity.Mathematics.int2)Unity.Mathematics.math.floor(units[i].Position);
+                Assert.IsTrue(DefenderUnits.CanStand(DefenderKind.Soldier, data.Terrain, data.CellSegment,
+                    data.Width, data.Height, c), "soldiers stand on streets, not in buildings");
+            }
+            bool heli = false;
+            foreach (var ch in Em.GetBuffer<DefenseCharge>(CastleEntity))
+                if (ch.Type == DefenseAbilityType.Helicopters && ch.Charges == 2) heli = true;
+            Assert.IsTrue(heli, "the army brings a second helicopter call");
+
+            // the round runs with the army on the streets: soldiers stay within their leash
+            Send(GameCommandType.StartBattle);
+            Step(90);
+            Em.CompleteAllTrackedJobs();
+            units = Em.GetBuffer<DefenderElement>(CastleEntity);
+            for (int i = 0; i < units.Length; i++)
+                Assert.LessOrEqual(Unity.Mathematics.math.distance(units[i].Position, units[i].Home), units[i].Leash + 0.5f);
+        }
+
         private int HordeBridgeFreeLayoutVersion() =>
             Em.GetComponentData<CastleState>(CastleEntity).LayoutVersion;
 

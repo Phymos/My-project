@@ -119,7 +119,8 @@ namespace HordeSimulator.ECS
                 if (cityDefense) FillTerrain(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState, clearPlaza: true);
             }
             CastleLayout.FillDefenseCharges(ctx.Wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity),
-                CastleLayout.HasSafeZone(SystemAPI.GetBuffer<WallSegment>(castleEntity)));
+                CastleLayout.HasSafeZone(SystemAPI.GetBuffer<WallSegment>(castleEntity)),
+                DefenderUnits.CountWater(data.Terrain) >= DefenderUnits.MinWaterCells, config.ArmyRound);
 
             SystemAPI.GetBuffer<DamageZone>(castleEntity).Clear();
             SystemAPI.GetBuffer<PendingStrike>(castleEntity).Clear();
@@ -215,7 +216,8 @@ namespace HordeSimulator.ECS
             }
 
             CastleLayout.FillDefenseCharges(wave, SystemAPI.GetBuffer<DefenseCharge>(castleEntity),
-                CastleLayout.HasSafeZone(SystemAPI.GetBuffer<WallSegment>(castleEntity)));
+                CastleLayout.HasSafeZone(SystemAPI.GetBuffer<WallSegment>(castleEntity)),
+                DefenderUnits.CountWater(data.Terrain) >= DefenderUnits.MinWaterCells, config.ArmyRound);
             SystemAPI.GetBuffer<DamageZone>(castleEntity).Clear();
             SystemAPI.GetBuffer<PendingStrike>(castleEntity).Clear();
             SystemAPI.GetBuffer<DefenderElement>(castleEntity).Clear();
@@ -226,6 +228,16 @@ namespace HordeSimulator.ECS
             FlowFieldSystem.EnsureSized(flow, grid.GridWidth * grid.GridHeight);
             CastleLayout.StampGrid(segments, data.CellSegment, data.Terrain, flow, grid.GridWidth, grid.GridHeight, config,
                 segmentCells);
+
+            // the army (İş 4d): squads posted at every shelter and barricade from the round after ArmyRound
+            if (wave > config.ArmyRound && CastleLayout.HasSafeZone(segments))
+            {
+                var units = SystemAPI.GetBuffer<DefenderElement>(castleEntity);
+                int n = DefenderUnits.SpawnArmy(segments.AsNativeArray(), data.Terrain, data.CellSegment,
+                    grid.GridWidth, grid.GridHeight, units);
+                if (wave == config.ArmyRound + 1 && n > 0 && SystemAPI.HasSingleton<FxEvent>())
+                    SystemAPI.GetSingletonBuffer<FxEvent>().Add(new FxEvent { Type = FxType.ArmyArrived, Radius = n });
+            }
 
             castle.ValueRW.LayoutVersion++;
             castle.ValueRW.SegmentsDestroyed = 0;

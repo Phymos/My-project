@@ -49,7 +49,9 @@ namespace HordeSimulator.Presentation
         private GameObject _districtBorder;
         private MeshFilter _borderCore, _borderGlow;
         private Material _borderGlowMaterial;
-        private readonly List<Transform> _knights = new List<Transform>();
+        // one pool per DefenderKind (knight, soldier, police, boat, helicopter)
+        private readonly List<Transform>[] _defenderPools = { new List<Transform>(), new List<Transform>(), new List<Transform>(), new List<Transform>(), new List<Transform>() };
+        private readonly int[] _defenderUsed = new int[5];
         private readonly List<Transform> _telegraphOuter = new List<Transform>();
         private readonly List<Transform> _telegraphInner = new List<Transform>();
         private readonly List<Transform> _zoneDiscs = new List<Transform>();
@@ -428,26 +430,91 @@ namespace HordeSimulator.Presentation
         private void UpdateKnights()
         {
             var defenders = HordeBridge.Defenders;
-            EnsurePool(_knights, defenders.Length, () =>
+            System.Array.Clear(_defenderUsed, 0, _defenderUsed.Length);
+            for (int i = 0; i < defenders.Length; i++)
             {
-                var k = MaterialFactory.Primitive(PrimitiveType.Capsule, "Knight", _root, MaterialFactory.Lit(new Color(0.85f, 0.85f, 0.95f), 0.6f));
-                k.transform.localScale = new Vector3(0.9f, 0.9f, 0.9f);
-                var plume = MaterialFactory.Primitive(PrimitiveType.Cube, "Plume", k.transform, MaterialFactory.Unlit(new Color(0.9f, 0.15f, 0.15f)));
-                plume.transform.localScale = new Vector3(0.25f, 0.5f, 0.6f);
-                plume.transform.localPosition = new Vector3(0f, 1.1f, 0f);
-                return k.transform;
-            });
-
-            for (int i = 0; i < _knights.Count; i++)
-            {
-                bool active = i < defenders.Length;
-                _knights[i].gameObject.SetActive(active);
-                if (!active) continue;
                 var d = defenders[i];
-                _knights[i].position = new Vector3(d.Position.x, 0.9f, d.Position.y);
+                int kind = Mathf.Clamp((int)d.Kind, 0, _defenderPools.Length - 1);
+                var pool = _defenderPools[kind];
+                int n = _defenderUsed[kind]++;
+                if (n >= pool.Count) pool.Add(CreateDefender((DefenderKind)kind));
+                var t = pool[n];
+                t.gameObject.SetActive(true);
+
+                float y = d.Kind switch
+                {
+                    DefenderKind.Helicopter => 7f,
+                    DefenderKind.Boat => 0.25f,
+                    DefenderKind.Knight => 0.9f,
+                    _ => 0.6f
+                };
+                // paratroopers float down during their first seconds
+                if (d.Drop == 1 && d.LifeTime < DefenderUnits.DropSeconds)
+                    y = Mathf.Lerp(16f, y, d.LifeTime / DefenderUnits.DropSeconds);
+                t.position = new Vector3(d.Position.x, y, d.Position.y);
                 var to = d.Target - d.Position;
                 if (to.x * to.x + to.y * to.y > 0.01f)
-                    _knights[i].rotation = Quaternion.LookRotation(new Vector3(to.x, 0f, to.y));
+                    t.rotation = Quaternion.LookRotation(new Vector3(to.x, 0f, to.y));
+                if (d.Kind == DefenderKind.Helicopter && t.childCount > 0)
+                    t.GetChild(0).localRotation = Quaternion.Euler(0f, Time.time * 900f % 360f, 0f);
+            }
+            for (int k = 0; k < _defenderPools.Length; k++)
+                for (int i = _defenderUsed[k]; i < _defenderPools[k].Count; i++)
+                    _defenderPools[k][i].gameObject.SetActive(false);
+        }
+
+        private Transform CreateDefender(DefenderKind kind)
+        {
+            switch (kind)
+            {
+                case DefenderKind.Soldier:
+                {
+                    var g = MaterialFactory.Primitive(PrimitiveType.Capsule, "Soldier", _root, MaterialFactory.Lit(new Color(0.33f, 0.42f, 0.22f), 0.3f));
+                    g.transform.localScale = new Vector3(0.55f, 0.6f, 0.55f);
+                    return g.transform;
+                }
+                case DefenderKind.Police:
+                {
+                    var g = MaterialFactory.Primitive(PrimitiveType.Capsule, "Police", _root, MaterialFactory.Lit(new Color(0.12f, 0.2f, 0.55f), 0.3f));
+                    g.transform.localScale = new Vector3(0.5f, 0.6f, 0.5f);
+                    var cap = MaterialFactory.Primitive(PrimitiveType.Cube, "Cap", g.transform, MaterialFactory.Unlit(new Color(0.9f, 0.9f, 1f)));
+                    cap.transform.localScale = new Vector3(0.9f, 0.2f, 0.9f);
+                    cap.transform.localPosition = new Vector3(0f, 1f, 0f);
+                    return g.transform;
+                }
+                case DefenderKind.Boat:
+                {
+                    var g = MaterialFactory.Primitive(PrimitiveType.Cube, "Gunboat", _root, MaterialFactory.Lit(new Color(0.4f, 0.45f, 0.5f), 0.5f));
+                    g.transform.localScale = new Vector3(1.6f, 0.5f, 4f);
+                    var cabin = MaterialFactory.Primitive(PrimitiveType.Cube, "Cabin", g.transform, MaterialFactory.Lit(new Color(0.85f, 0.85f, 0.9f), 0.5f));
+                    cabin.transform.localScale = new Vector3(0.6f, 1.4f, 0.3f);
+                    cabin.transform.localPosition = new Vector3(0f, 1f, -0.1f);
+                    return g.transform;
+                }
+                case DefenderKind.Helicopter:
+                {
+                    var g = new GameObject("Helicopter");
+                    g.transform.SetParent(_root, false);
+                    var rotor = MaterialFactory.Primitive(PrimitiveType.Cube, "Rotor", g.transform, MaterialFactory.Unlit(new Color(0.15f, 0.15f, 0.15f)));
+                    rotor.transform.localScale = new Vector3(6f, 0.05f, 0.35f);
+                    rotor.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+                    var body = MaterialFactory.Primitive(PrimitiveType.Capsule, "Body", g.transform, MaterialFactory.Lit(new Color(0.25f, 0.3f, 0.22f), 0.4f));
+                    body.transform.localScale = new Vector3(1.2f, 1.1f, 1.2f);
+                    body.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    var tail = MaterialFactory.Primitive(PrimitiveType.Cube, "Tail", g.transform, MaterialFactory.Lit(new Color(0.25f, 0.3f, 0.22f), 0.4f));
+                    tail.transform.localScale = new Vector3(0.25f, 0.3f, 3f);
+                    tail.transform.localPosition = new Vector3(0f, 0.2f, -2f);
+                    return g.transform;
+                }
+                default:
+                {
+                    var k = MaterialFactory.Primitive(PrimitiveType.Capsule, "Knight", _root, MaterialFactory.Lit(new Color(0.85f, 0.85f, 0.95f), 0.6f));
+                    k.transform.localScale = new Vector3(0.9f, 0.9f, 0.9f);
+                    var plume = MaterialFactory.Primitive(PrimitiveType.Cube, "Plume", k.transform, MaterialFactory.Unlit(new Color(0.9f, 0.15f, 0.15f)));
+                    plume.transform.localScale = new Vector3(0.25f, 0.5f, 0.6f);
+                    plume.transform.localPosition = new Vector3(0f, 1.1f, 0f);
+                    return k.transform;
+                }
             }
         }
 
@@ -533,6 +600,10 @@ namespace HordeSimulator.Presentation
             DefenseAbilityType.AirBomb => new Color(1f, 0.1f, 0.1f),
             DefenseAbilityType.FireBomb => new Color(1f, 0.4f, 0f),
             DefenseAbilityType.Artillery => new Color(0.95f, 0.25f, 0.6f),
+            DefenseAbilityType.Paratroopers => new Color(0.55f, 0.8f, 0.3f),
+            DefenseAbilityType.ArmedPolice => new Color(0.3f, 0.45f, 1f),
+            DefenseAbilityType.Helicopters => new Color(0.85f, 0.9f, 1f),
+            DefenseAbilityType.Gunboats => new Color(0.3f, 0.7f, 1f),
             _ => Color.white
         };
 

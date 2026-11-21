@@ -48,5 +48,5 @@ Tünel (küçük bir grup barikatın arkasından çıkar), dev (barikat kıran b
 1. **4a:** tur döngüsü, kalıcılık, geri çekil, kazanma/kaybetme ve ödül.
 2. **4b:** yapay zekâ yerleşimi.
 3. **4c:** bombardımanlar. ✅ (21 Kasım)
-4. **4d:** hareketli birlikler.
+4. **4d:** hareketli birlikler. ✅ (21 Kasım)
 5. **4e:** oyuncu yetenekleri ve denge (hedef: hiçbir şehir tek turda düşmez).
