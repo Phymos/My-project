@@ -88,11 +88,22 @@ namespace HordeSimulator.Map
                         wallCount[key] = wallCount.TryGetValue(key, out int c) ? c + 1 : 1;
                     }
             // the footprint itself shrinks (free walls only): the same shape is rasterized AND drawn, so every
-            // gap the player sees between two buildings is a gap the horde can walk through
+            // gap the player sees between two buildings is a gap the horde can walk through. Exception: where the
+            // inset folds a curved facade over itself, the drawing gets an unfolded version (a folded ring can't
+            // be roofed) while the cells keep the old inset, so alleys and balance stay exactly as they were.
             float inset = FreeWallInsetMeters / metersPerCell;
+            var drawn = new List<List<List<Vector2>>>(buildings.Count);
             for (int b = 0; b < buildings.Count; b++)
+            {
+                var d = new List<List<Vector2>>(buildings[b].Count);
                 for (int r = 0; r < buildings[b].Count; r++)
-                    buildings[b][r] = InsetFreeWalls(buildings[b][r], inset, wallCount);
+                {
+                    var raster = InsetFreeWalls(buildings[b][r], inset, wallCount, 3f);
+                    d.Add(SelfIntersects(raster) ? InsetForDrawing(buildings[b][r], inset, wallCount) : raster);
+                    buildings[b][r] = raster;
+                }
+                drawn.Add(d);
+            }
             for (int b = 0; b < buildings.Count; b++)
             {
                 int id = b;
@@ -118,7 +129,7 @@ namespace HordeSimulator.Map
             }
 
             if (cellsOnly) return map;
-            FinalizeBuildings(map, buildingIdByCell, buildingOsmIds, buildingTags, buildings);
+            FinalizeBuildings(map, buildingIdByCell, buildingOsmIds, buildingTags, drawn);
             ComputeNearestRoads(map);
             return map;
         }
@@ -134,7 +145,38 @@ namespace HordeSimulator.Map
         /// Each vertex moves to the intersection of its two (possibly offset) edge lines, miter clamped.
         /// Falls back to the original ring when the result degenerates (tiny buildings).
         /// </summary>
-        static List<Vector2> InsetFreeWalls(List<Vector2> ring, float d, Dictionary<(long, long, long, long), int> wallCount)
+        /// <summary>Drawing shape when the normal inset folds: a tighter miter, else the real footprint.</summary>
+        static List<Vector2> InsetForDrawing(List<Vector2> ring, float d, Dictionary<(long, long, long, long), int> wallCount)
+        {
+            var r = InsetFreeWalls(ring, d, wallCount, 1f);
+            return SelfIntersects(r) ? ring : r;
+        }
+
+        /// <summary>True if two non-adjacent edges of the ring cross.</summary>
+        static bool SelfIntersects(List<Vector2> ring)
+        {
+            int n = ring.Count;
+            if (n > 1 && (ring[0] - ring[n - 1]).sqrMagnitude < 1e-8f) n--;
+            if (n < 4) return false;
+            for (int i = 0; i < n; i++)
+            {
+                var a = ring[i]; var b = ring[(i + 1) % n];
+                float minX = Mathf.Min(a.x, b.x), maxX = Mathf.Max(a.x, b.x), minY = Mathf.Min(a.y, b.y), maxY = Mathf.Max(a.y, b.y);
+                for (int j = i + 2; j < n; j++)
+                {
+                    if (i == 0 && j == n - 1) continue;
+                    var c = ring[j]; var e = ring[(j + 1) % n];
+                    if (Mathf.Max(c.x, e.x) < minX || Mathf.Min(c.x, e.x) > maxX || Mathf.Max(c.y, e.y) < minY || Mathf.Min(c.y, e.y) > maxY) continue;
+                    float d1 = Cross(b - a, c - a), d2 = Cross(b - a, e - a), d3 = Cross(e - c, a - c), d4 = Cross(e - c, b - c);
+                    if (((d1 > 0f && d2 < 0f) || (d1 < 0f && d2 > 0f)) && ((d3 > 0f && d4 < 0f) || (d3 < 0f && d4 > 0f))) return true;
+                }
+            }
+            return false;
+        }
+
+        static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+
+        static List<Vector2> InsetFreeWalls(List<Vector2> ring, float d, Dictionary<(long, long, long, long), int> wallCount, float miter)
         {
             int n = ring.Count;
             bool closed = n > 1 && (ring[0] - ring[n - 1]).sqrMagnitude < 1e-8f;
@@ -175,7 +217,7 @@ namespace HordeSimulator.Map
                     q = a1 + d1 * t;
                 }
                 var move = q - p;
-                float limit = 3f * d;
+                float limit = miter * d;
                 if (move.sqrMagnitude > limit * limit) q = p + move.normalized * limit; // sharp corners
                 result.Add(q);
             }
@@ -370,7 +412,11 @@ namespace HordeSimulator.Map
                     Bounds = new RectInt(minX[b], minZ[b], maxX[b] - minX[b] + 1, maxZ[b] - minZ[b] + 1),
                     HeightMeters = BuildingKinds.HeightFromTags(tags[b]),
                     Kind = BuildingKinds.FromTags(tags[b]),
-                    Shape = shapes[b].ConvertAll(r => r.ToArray())
+                    Shape = shapes[b].ConvertAll(r => r.ToArray()),
+                    Name = Tag(tags[b], "name"),
+                    Address = BuildingKinds.AddressFromTags(tags[b]),
+                    Levels = BuildingKinds.LevelsFromTags(tags[b]),
+                    TypeTag = Tag(tags[b], "building")
                 });
             }
             for (int i = 0; i < idByCell.Length; i++)

@@ -356,4 +356,13 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
 - **Zemin artık mesafe alanıyla (SDF) çiziliyor:** `TerrainSdf` (Burst, ~0,45 sn / şehir, şehir başına bir kez) her katman için (R park, G su, B yol, A köprü) kenara uzaklığı dokuya yazar; `Assets/Resources/HordeCityGround.shader` 0,5 eşiğinde tek ekran pikseliyle keser. Her yakınlıkta keskin, yumuşak hatlı kenar; bina gölgeleri zemine düşer (`_ShadowStrength`).
 - Dalga başına sadece hücre başına "tint" dokusu (güvenli bölge rengi, pencere dışı karartma) yeniden yazılır.
 - Shader bulunamazsa/desteklenmezse eski piksel doku yolu (`BuildPixelTerrain`) kullanılır.
-- Sıradaki: binalar (korunan binalar şehir binalarıyla aynı boy ölçeği %45 değil; küp yığını yerine gerçek şekil; iç içe OSM kayıtları), sonra his (ışık, sürü izi).
+- Sıradaki: binalar, sonra his (ışık, sürü izi).
+
+## Görsel yenileme 2: binalar ve bina bilgisi
+
+- **Küp yığını kalktı:** `PolygonMesh` artık avlulu (delikli) ve çok parçalı binaları da çiziyor (delikler köprü kenarıyla dış halkaya bağlanıp ear clipping). Önceden Paris'in bina hücrelerinin %48'i avlulu, %15'i çizilemeyen şekil olduğu için küp yığınıydı.
+- **Kendini kesen şekiller:** `InsetFreeWalls` kavisli cephelerde şekli katlıyordu (Paris'te 173/535 bina). Oyun hücreleri eski içe çekmeyi kullanmaya devam ediyor (denge değişmesin: denendi, katlanmayı oyunda da düzeltmek Rothenburg'u düşmez yaptı). Sadece çizim için katlanmamış şekil (`InsetForDrawing`: sıkı miter, olmazsa gerçek ayak izi) `BuildingInfo.Shape`'e yazılıyor.
+- **Uçan korunan binalar:** sığınak ve okçulu binalar artık şehirle aynı boy ölçeğinde (`CityView.HeightCells`, ×0,45); önceden 2 kattan fazla uzundular.
+- Binalar OSM kimliğinden 4 hafif tondan birini alıyor (bitişik binalar ayırt ediliyor).
+- **Bina bilgisi:** sol tık (yetenek seçili değilken; hazırlıkta binaya tıklamak boyama yerine bilgi açar) → sol üstte panel: isim/adres, tür (OSM building değeri), yükseklik/kat, taban alanı, savunmadaki rolü (sığınaksa içerideki vatandaş sayısı, okçu, sağlamlık, saldıran birim). Çatıda sarı çerçeve. Esc veya boş yere tık kapatır. `BuildingInspector`. `BuildingInfo` artık `Name`, `Address`, `Levels`, `TypeTag` taşıyor.
+- Sıradaki: his (ışık, sürü izi).

@@ -35,6 +35,8 @@ namespace HordeSimulator.Presentation
         private bool _painting;
         private Vector2Int _lastPaintCell = new Vector2Int(int.MinValue, int.MinValue);
         private Transform _targetPreview;
+        private readonly BuildingInspector _inspector = new BuildingInspector();
+        private GUIStyle _inspectTitle;
         private float _speed = 1f;
         private bool _paused;
         private bool _noSubScene;
@@ -51,6 +53,10 @@ namespace HordeSimulator.Presentation
             HordeBridge.Sync();
             var game = HordeBridge.Game;
             var kb = Keyboard.current;
+
+            _inspector.Refresh();
+            if (game.Phase == GamePhase.MapSelect) _inspector.Clear();
+            if (kb != null && kb.escapeKey.wasPressedThisFrame && _targeting == AbilityType.None) _inspector.Clear();
 
             if (game.Phase == GamePhase.Battle && kb != null)
             {
@@ -162,6 +168,7 @@ namespace HordeSimulator.Presentation
             }
 
             DrawChangeMap(game);
+            DrawInspector();
             DrawLog(w, h, game);
             DrawAttribution(w, h);
             HandleGroundClick(game);
@@ -536,6 +543,8 @@ namespace HordeSimulator.Presentation
                 if (e.type == EventType.MouseDown)
                 {
                     foreach (var p in _panels) if (p.Contains(e.mousePosition)) return;
+                    if (TryInspect()) { e.Use(); return; }
+                    _inspector.Clear();
                     _painting = true;
                 }
                 if (!_painting || (e.type != EventType.MouseDown && e.type != EventType.MouseDrag)) return;
@@ -554,6 +563,14 @@ namespace HordeSimulator.Presentation
             if (_painting) { _painting = false; }
             if (e.type != EventType.MouseDown) return;
 
+            // no ability in hand: a left click inspects the building under the mouse (or closes the panel)
+            if (_targeting == AbilityType.None && e.button == 0 && game.Phase != GamePhase.MapSelect)
+            {
+                foreach (var p in _panels) if (p.Contains(e.mousePosition)) return;
+                if (!TryInspect()) _inspector.Clear();
+                return;
+            }
+
             if (_targeting == AbilityType.None || game.Phase != GamePhase.Battle) return;
 
             if (e.button == 1) { _targeting = AbilityType.None; e.Use(); return; }
@@ -568,6 +585,40 @@ namespace HordeSimulator.Presentation
                 var remaining = HordeBridge.GetCharge(_targeting).Charges - 1;
                 if (remaining <= 0) _targeting = AbilityType.None;
                 e.Use();
+            }
+        }
+
+        private void OnDestroy() => _inspector.Destroy();
+
+        private bool TryInspect()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || !BuildingInspector.Pick(Camera.main, mouse.position.ReadValue(), out int building)) return false;
+            _inspector.Select(building);
+            return true;
+        }
+
+        /// <summary>Clicked building: name, type, height, and its part in the defense (civilians inside, archers, health).</summary>
+        private void DrawInspector()
+        {
+            if (_inspector.Selected < 0) return;
+            var city = HordeBridge.CurrentCity;
+            if (city == null || _inspector.Selected >= city.Buildings.Count) { _inspector.Clear(); return; }
+            var lines = BuildingInspector.Describe(city, _inspector.Selected, out string title);
+            if (_inspectTitle == null) _inspectTitle = new GUIStyle(_label) { fontSize = 18, fontStyle = FontStyle.Bold, wordWrap = true };
+
+            const float W = 340f;
+            float titleH = Mathf.Max(28f, _inspectTitle.CalcHeight(new GUIContent(title), W - 64f));
+            var r = new Rect(16, 110, W, 22 + titleH + lines.Count * 24 + 10);
+            Panel(r);
+            GUI.Label(new Rect(r.x + 14, r.y + 10, W - 64, titleH), title, _inspectTitle);
+            if (GUI.Button(new Rect(r.xMax - 40, r.y + 8, 30, 28), "×", _button)) _inspector.Clear();
+            float y = r.y + 16 + titleH;
+            foreach (var (label, value) in lines)
+            {
+                GUI.Label(new Rect(r.x + 14, y, 110, 24), label, _small);
+                GUI.Label(new Rect(r.x + 124, y, W - 136, 24), value, _label);
+                y += 24;
             }
         }
 

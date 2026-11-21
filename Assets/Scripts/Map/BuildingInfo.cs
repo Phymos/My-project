@@ -22,6 +22,14 @@ namespace HordeSimulator.Map
         /// buildings; gameplay uses the cells. Null if unknown.
         /// </summary>
         public List<Vector2[]> Shape;
+        /// <summary>OSM name (null if none): shown when the player clicks the building.</summary>
+        public string Name;
+        /// <summary>"street housenumber" from addr:* tags, null if none.</summary>
+        public string Address;
+        /// <summary>building:levels, 0 if unknown.</summary>
+        public int Levels;
+        /// <summary>Raw OSM building=* value (house, apartments, church, yes …).</summary>
+        public string TypeTag;
     }
 
     public static class BuildingKinds
@@ -63,6 +71,20 @@ namespace HordeSimulator.Map
             if (tags.TryGetValue("height", out s) && TryParseNumber(s, out v) && v > 0f) return v;
             if (tags.TryGetValue("building:levels", out s) && TryParseNumber(s, out v) && v > 0f) return v * MetersPerLevel;
             return DefaultHeight;
+        }
+
+        public static string AddressFromTags(Dictionary<string, string> tags)
+        {
+            tags.TryGetValue("addr:street", out var street);
+            tags.TryGetValue("addr:housenumber", out var number);
+            if (string.IsNullOrEmpty(street)) return string.IsNullOrEmpty(number) ? null : "No " + number;
+            return string.IsNullOrEmpty(number) ? street : street + " " + number;
+        }
+
+        public static int LevelsFromTags(Dictionary<string, string> tags)
+        {
+            return tags.TryGetValue("building:levels", out var s) && TryParseNumber(s, out var v) && v > 0f
+                ? Mathf.RoundToInt(v) : 0;
         }
 
         static bool TryParseNumber(string s, out float v)

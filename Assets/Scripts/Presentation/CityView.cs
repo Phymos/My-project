@@ -22,6 +22,8 @@ namespace HordeSimulator.Presentation
         public const int MaxVerticesPerMesh = 200_000;
         private const int VerticesPerBox = 20; // top + 4 sides, flat normals, no bottom
         private const float MinHeightCells = 0.6f;
+        private const int Shades = 4;
+        private static readonly float[] ShadeFactor = { 1f, 0.94f, 1.05f, 0.89f };
 
         /// <summary>Outside-window buildings: kind color times this.</summary>
         public const float OutsideBrightness = 0.38f;
@@ -194,7 +196,7 @@ namespace HordeSimulator.Presentation
         }
 
         /// <summary>
-        /// Draws every building whose OSM footprint is one clean ring as an extruded polygon, grouped by
+        /// Draws every building with an OSM footprint (courtyards included) as an extruded polygon, grouped by
         /// colour (kind / inside the window / in the safe zone). Returns the ids drawn this way.
         /// </summary>
         private HashSet<int> BuildPolygons(CityMap city, RectInt window, RectInt plaza, HashSet<int> skipIds,
@@ -205,22 +207,24 @@ namespace HordeSimulator.Presentation
             for (int b = 0; b < city.Buildings.Count; b++)
             {
                 var info = city.Buildings[b];
-                if (info.Shape == null || info.Shape.Count != 1 || skipIds.Contains(b)) continue;
+                if (info.Shape == null || info.Shape.Count == 0 || skipIds.Contains(b)) continue;
                 var c = info.Bounds.center;
                 var cell = new Vector2Int((int)c.x, (int)c.y);
                 if (plaza.width > 0 && plaza.Contains(cell)) continue;
                 bool inside = window.Contains(cell);
                 bool district = inside && districtIds != null && districtIds.Contains(b);
                 int kind = Mathf.Clamp((int)info.Kind, 0, kinds - 1);
-                int key = kind * 3 + (district ? 2 : inside ? 0 : 1);
+                // four shades per colour (from the OSM id): neighbours with shared walls stay two buildings
+                int shade = (int)((ulong)info.OsmId * 2654435761UL >> 7) & (Shades - 1);
+                int key = (kind * 3 + (district ? 2 : inside ? 0 : 1)) * Shades + shade;
                 if (!groups.TryGetValue(key, out var g))
                     groups[key] = g = (new List<Vector3>(), new List<Vector3>(), new List<int>());
-                if (g.v.Count + PolygonMesh.VertexCount(info.Shape[0]) > MaxVerticesPerMesh)
+                if (g.v.Count + PolygonMesh.VertexCount(info.Shape) > MaxVerticesPerMesh)
                 {
                     FlushPolygonGroup(key, g, kinds);
                     groups[key] = g = (new List<Vector3>(), new List<Vector3>(), new List<int>());
                 }
-                if (PolygonMesh.AddPrism(g.v, g.n, g.i, info.Shape[0], HeightCells(info, metersPerCell), Vector2.zero))
+                if (PolygonMesh.AddPrism(g.v, g.n, g.i, info.Shape, HeightCells(info, metersPerCell), Vector2.zero))
                     drawn.Add(b);
             }
             foreach (var kv in groups) FlushPolygonGroup(kv.Key, kv.Value, kinds);
@@ -230,11 +234,15 @@ namespace HordeSimulator.Presentation
         private void FlushPolygonGroup(int key, (List<Vector3> v, List<Vector3> n, List<int> i) g, int kinds)
         {
             if (g.v.Count == 0) return;
+            int shade = key % Shades;
+            key /= Shades;
             var kind = (BuildingKind)(key / 3);
             bool district = key % 3 == 2, inside = key % 3 != 1;
             var color = KindColor(kind);
             if (district) color = Color.Lerp(color, Color.white, 0.18f);
             if (!inside) color = new Color(0.40f, 0.41f, 0.44f);
+            color *= ShadeFactor[shade];
+            color.a = 1f;
 
             var mesh = new Mesh { name = $"CityPoly_{kind}_{key % 3}_{_meshes.Count}", indexFormat = IndexFormat.UInt32 };
             mesh.SetVertices(g.v);
@@ -257,9 +265,13 @@ namespace HordeSimulator.Presentation
                 if (city.BuildingByCell[i] >= 0 && buildings.Contains(city.BuildingByCell[i])) yield return i;
         }
 
-        private static float HeightCells(BuildingInfo info, float metersPerCell)
+        /// <summary>Drawn height (cells) of a building; CastleView uses it too, so defended buildings match their street.</summary>
+        public static float HeightCells(BuildingInfo info, float metersPerCell) =>
+            HeightCells(info != null && info.HeightMeters > 0f ? info.HeightMeters : BuildingKinds.DefaultHeight, metersPerCell);
+
+        public static float HeightCells(float meters, float metersPerCell)
         {
-            float meters = info != null && info.HeightMeters > 0f ? info.HeightMeters : BuildingKinds.DefaultHeight;
+            if (meters <= 0f) meters = BuildingKinds.DefaultHeight;
             // compressed heights: a calm, readable top-down city (towers don't hide the streets)
             return Mathf.Clamp(meters / metersPerCell * 0.45f, MinHeightCells, 6f);
         }

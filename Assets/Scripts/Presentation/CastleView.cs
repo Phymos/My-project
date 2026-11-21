@@ -329,8 +329,9 @@ namespace HordeSimulator.Presentation
             if (plan != null && index < plan.Structures.Count) meters = plan.Structures[index].HeightMeters;
             switch (seg.Kind)
             {
-                case SegmentKind.SafeZone: v.BaseColor = safeZoneColor; v.BaseHeight = Mathf.Max(3f, meters / metersPerCell); break;
-                case SegmentKind.Garrison: v.BaseColor = garrisonColor; v.BaseHeight = Mathf.Max(2.4f, meters / metersPerCell); break;
+                // same compressed height as the city around it (CityView), so a defended building doesn't tower over its street
+                case SegmentKind.SafeZone: v.BaseColor = safeZoneColor; v.BaseHeight = CityView.HeightCells(meters, metersPerCell); break;
+                case SegmentKind.Garrison: v.BaseColor = garrisonColor; v.BaseHeight = CityView.HeightCells(meters, metersPerCell); break;
                 default: v.BaseColor = barricadeColor; v.BaseHeight = 1.8f; break;
             }
             v.Size = new Vector3(1f, v.BaseHeight, 1f);
@@ -348,8 +349,8 @@ namespace HordeSimulator.Presentation
             {
                 var shape = city.Buildings[buildingId].Shape;
                 var wmin = HordeBridge.MapState.WindowMin;
-                if (shape != null && shape.Count == 1)
-                    polygon = PolygonMesh.AddPrism(verts, norms, tris, shape[0], 1f, new Vector2(-wmin.x - c.x, -wmin.y - c.y));
+                if (shape != null && shape.Count > 0)
+                    polygon = PolygonMesh.AddPrism(verts, norms, tris, shape, 1f, new Vector2(-wmin.x - c.x, -wmin.y - c.y));
             }
             if (!polygon && cellsBySegment.TryGetValue(index, out var cells))
             {
