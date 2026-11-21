@@ -1,0 +1,199 @@
+// Engraving look for everything solid (buildings, walls, units): flat paper-coloured roofs, sunlit
+// walls in the base colour, and the shaded side drawn with diagonal ink hatching that gets denser
+// the darker it is (cast shadows included). Screen-space lines so they stay one pen width at any zoom.
+// MaterialFactory.Lit uses it when it loads (Resources.Load("HordeInkLit")), else URP/Lit.
+Shader "HordeSimulator/InkLit"
+{
+    Properties
+    {
+        _BaseColor ("Colour", Color) = (0.9, 0.8, 0.64, 1)
+        _InkColor ("Ink", Color) = (0.24, 0.16, 0.10, 1)
+        _HatchSpacing ("Hatch spacing (px)", Float) = 6
+        _Smoothness ("Unused (URP/Lit compatibility)", Range(0, 1)) = 0.1
+    }
+
+    SubShader
+    {
+        Tags { "RenderType" = "Opaque" "Queue" = "Geometry" "RenderPipeline" = "UniversalPipeline" }
+
+        HLSLINCLUDE
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        CBUFFER_START(UnityPerMaterial)
+            half4 _BaseColor;
+            half4 _InkColor;
+            float _HatchSpacing;
+            half _Smoothness;
+        CBUFFER_END
+        ENDHLSL
+
+        Pass
+        {
+            Name "InkForward"
+            Tags { "LightMode" = "UniversalForward" }
+
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
+            #pragma multi_compile_instancing
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                float3 normalWS : TEXCOORD1;
+            };
+
+            Varyings vert(Attributes input)
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                Varyings o;
+                VertexPositionInputs p = GetVertexPositionInputs(input.positionOS.xyz);
+                o.positionCS = p.positionCS;
+                o.positionWS = p.positionWS;
+                o.normalWS = TransformObjectToWorldNormal(input.normalOS);
+                return o;
+            }
+
+            // anti-aliased line of `width` (0..1 of the period) in a repeating coordinate
+            half Lines(float x, float width)
+            {
+                float d = abs(frac(x) - 0.5) * 2;           // 0 on the line centre, 1 between lines
+                float w = max(fwidth(x) * 2, 1e-3);
+                return saturate((width - d) / w + 0.5);
+            }
+
+            half4 frag(Varyings input) : SV_Target
+            {
+                float3 n = normalize(input.normalWS);
+                Light sun = GetMainLight(TransformWorldToShadowCoord(input.positionWS));
+                half lambert = saturate(dot(n, sun.direction));
+                half shade = lambert * lerp(0.25, 1, sun.shadowAttenuation);
+                half roof = smoothstep(0.6, 0.9, n.y);
+
+                // roofs in the base colour (blocks read darker than the blank streets, like a Nolli plan);
+                // walls darker, more so away from the sun
+                half3 c = lerp(_BaseColor.rgb * (0.62 + 0.25 * shade), _BaseColor.rgb * (0.88 + 0.12 * sun.shadowAttenuation), roof);
+
+                // hatching: one set of diagonals in shade, a crossing set in deep shade
+                float2 px = input.positionCS.xy / _HatchSpacing;
+                half dark = 1 - shade;
+                half h1 = Lines(px.x + px.y, 0.22) * smoothstep(0.35, 0.6, dark);
+                half h2 = Lines(px.x - px.y, 0.2) * smoothstep(0.75, 0.95, dark);
+                half hatch = max(h1, h2) * (roof > 0.5 ? (1 - sun.shadowAttenuation) : 1);
+                c = lerp(c, _InkColor.rgb, hatch * 0.7);
+            #if defined(_SCREEN_SPACE_OCCLUSION)
+                AmbientOcclusionFactor ao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(input.positionCS));
+                c *= ao.indirectAmbientOcclusion;
+            #endif
+                return half4(c, 1);
+            }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+
+            float3 _LightDirection;
+            float3 _LightPosition;
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            float4 vert(Attributes input) : SV_POSITION
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+            #if _CASTING_PUNCTUAL_LIGHT_SHADOW
+                float3 lightDirectionWS = normalize(_LightPosition - positionWS);
+            #else
+                float3 lightDirectionWS = _LightDirection;
+            #endif
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, lightDirectionWS));
+            #if UNITY_REVERSED_Z
+                positionCS.z = min(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+            #else
+                positionCS.z = max(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+            #endif
+                return positionCS;
+            }
+
+            half4 frag() : SV_Target { return 0; }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode" = "DepthOnly" }
+            ZWrite On
+            ColorMask R
+
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+
+            struct Attributes { float4 positionOS : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            float4 vert(Attributes input) : SV_POSITION { UNITY_SETUP_INSTANCE_ID(input); return TransformObjectToHClip(input.positionOS.xyz); }
+            half frag() : SV_Target { return 0; }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode" = "DepthNormals" }
+            ZWrite On
+
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; };
+
+            Varyings vert(Attributes input)
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                Varyings o;
+                o.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                o.normalWS = TransformObjectToWorldNormal(input.normalOS);
+                return o;
+            }
+
+            half4 frag(Varyings input) : SV_Target { return half4(normalize(input.normalWS), 0); }
+            ENDHLSL
+        }
+    }
+}

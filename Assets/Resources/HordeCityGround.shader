@@ -1,4 +1,4 @@
-// City ground: distance-field masks (TerrainSdf) cut at 0.5 with a one-screen-pixel edge, so roads,
+// City ground, drawn as an old engraved map on parchment: distance-field masks (TerrainSdf) cut at 0.5 with a one-screen-pixel edge, so roads,
 // water and parks stay sharp at any zoom. Buildings' shadows fall on it (it is otherwise unlit, like
 // the old texture). Loaded with Resources.Load("HordeCityGround") by GroundOverlayView.
 Shader "HordeSimulator/CityGround"
@@ -21,6 +21,8 @@ Shader "HordeSimulator/CityGround"
         _TrailAmount ("Trail strength", Range(0, 1)) = 0.6
         _MassAmount ("Mass strength", Range(0, 1)) = 0.85
         _CellCount ("Map size in cells", Float) = 320
+        _InkColor ("Ink", Color) = (0.24, 0.16, 0.10, 1)
+        _InkAmount ("Ink strength", Range(0, 1)) = 0.85
     }
 
     SubShader
@@ -47,6 +49,8 @@ Shader "HordeSimulator/CityGround"
             half _TrailAmount;
             half _MassAmount;
             float _CellCount;
+            half4 _InkColor;
+            half _InkAmount;
         CBUFFER_END
         ENDHLSL
 
@@ -109,32 +113,63 @@ Shader "HordeSimulator/CityGround"
                 return saturate((v - 0.5) / w + 0.5);
             }
 
+            // an ink line of about `px` screen pixels drawn along the iso-line `iso` of a distance-field value
+            half Ink(float v, float iso, float px)
+            {
+                float w = max(fwidth(v), 1e-4);
+                return saturate(px - abs(v - iso) / w);
+            }
+
             half4 frag(Varyings input) : SV_Target
             {
                 float4 m = SAMPLE_TEXTURE2D(_MaskTex, sampler_MaskTex, input.uv);
-                half3 c = _GroundColor.rgb;
-                c = lerp(c, _GreenColor.rgb, Edge(m.r));
+                float2 cell = input.uv * _CellCount;
+                // the paper: fibres, slow stains and darker, worn map edges
+                float grain = Noise(cell * 7.3) * 0.5 + Noise(cell * 19.1) * 0.5;
+                float stain = Noise(cell * 0.045) * 0.6 + Noise(cell * 0.16) * 0.4;
+                float2 e = min(input.uv, 1 - input.uv);
+                float worn = 1 - smoothstep(0.0, 0.08, min(e.x, e.y));
+                half3 c = _GroundColor.rgb * (0.95 + grain * 0.07) * (1.04 - stain * 0.12);
+
+                half green = Edge(m.r);
+                // gardens and parks: a washed colour with stippled "trees"
+                float dots = step(0.82, Noise(cell * 5.1));
+                c = lerp(c, _GreenColor.rgb * (1 - dots * 0.18), green);
                 half water = Edge(m.g);
-                c = lerp(c, _WaterColor.rgb, water);
-                c = lerp(c, _RoadColor.rgb, Edge(m.b));
+                c = lerp(c, _WaterColor.rgb * (0.97 + grain * 0.05), water);
+                // coast lines repeated into the water, the engraver's way of drawing a shore
+                half coast = (Ink(m.g, 0.6, 0.9) * 0.55 + Ink(m.g, 0.72, 0.8) * 0.35 + Ink(m.g, 0.86, 0.7) * 0.2) * water;
+                half road = Edge(m.b);
+                c = lerp(c, _RoadColor.rgb, road);
                 half bridge = Edge(m.a);
                 c = lerp(c, _BridgeColor.rgb, bridge);
 
                 half4 t = SAMPLE_TEXTURE2D(_TintTex, sampler_TintTex, input.uv);
                 c = lerp(c, _SafeColor.rgb, _SafeAmount * t.r * (1 - water * (1 - bridge))); // water keeps its colour
-                // the horde: where it has been (trail, stays) and where it is now (a living carpet under the units)
+
+                // ink outlines: shore, road edges, bridges and parks, slightly broken like a pen line
+                half pen = 0.75 + 0.25 * Noise(cell * 3.3);
+                half ink = max(max(Ink(m.g, 0.5, 1.4), Ink(m.b, 0.5, 1.0) * (1 - bridge)), max(Ink(m.a, 0.5, 1.2), Ink(m.r, 0.5, 0.8) * 0.6));
+                ink = max(ink * pen, coast * (1 - bridge));
+                c = lerp(c, _InkColor.rgb, ink * _InkAmount);
+
+                // the horde: a red ink spill (now) that dries into a faded wash (where it has been)
                 float2 hd = SAMPLE_TEXTURE2D(_HordeTex, sampler_HordeTex, input.uv).rg;
-                float2 cell = input.uv * _CellCount;
                 float n = Noise(cell * 0.9) * 0.65 + Noise(cell * 2.7) * 0.35 - 0.5;
                 half land = 1 - water * (1 - bridge);
                 half trail = smoothstep(0.08, 0.45, hd.y + n * 0.3) * land;
-                c = lerp(c, _TrailColor.rgb, trail * _TrailAmount);
-                half mass = smoothstep(0.12, 0.42, hd.x + n * 0.22);
-                c = lerp(c, _HordeColor.rgb, mass * _MassAmount);
+                c = lerp(c, c * _TrailColor.rgb, trail * _TrailAmount); // multiplied: the map shows through
+                float massV = hd.x + n * 0.22;
+                half mass = smoothstep(0.12, 0.42, massV);
+                // pigment pools at the edge of a drying spill
+                half rim = Ink(massV, 0.16, 1.6) * step(0.02, hd.x);
+                c = lerp(c, _HordeColor.rgb * (0.9 + grain * 0.15), mass * _MassAmount);
+                c = lerp(c, _HordeColor.rgb * 0.55, rim * 0.6);
                 c *= t.g;
+                c *= 1 - worn * 0.35 * (0.6 + stain);
 
                 half shadow = MainLightRealtimeShadow(TransformWorldToShadowCoord(input.positionWS));
-                c *= lerp(1 - _ShadowStrength, 1, shadow);
+                c *= lerp(half3(1, 1, 1) - _ShadowStrength * half3(0.75, 0.85, 1.0), half3(1, 1, 1), shadow); // sepia shadows
             #if defined(_SCREEN_SPACE_OCCLUSION)
                 // soft darkening at the foot of the buildings (the renderer's SSAO)
                 AmbientOcclusionFactor ao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(input.positionCS));

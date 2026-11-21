@@ -11,7 +11,23 @@ namespace HordeSimulator.Presentation
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorId = Shader.PropertyToID("_Color");
 
-        private static Shader LitShader => Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+        private static Shader _ink;
+        private static bool _inkLoaded;
+
+        // the engraving shader (Resources/HordeInkLit) for everything solid; URP/Lit if it is missing or unsupported
+        private static Shader LitShader
+        {
+            get
+            {
+                if (!_inkLoaded)
+                {
+                    _inkLoaded = true;
+                    _ink = Resources.Load<Shader>("HordeInkLit");
+                    if (_ink != null && !_ink.isSupported) _ink = null;
+                }
+                return _ink != null ? _ink : Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            }
+        }
         private static Shader UnlitShader => Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
 
         public static Material Lit(Color color, float smoothness = 0.15f)

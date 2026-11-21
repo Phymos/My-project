@@ -240,7 +240,7 @@ namespace HordeSimulator.Presentation
             bool district = key % 3 == 2, inside = key % 3 != 1;
             var color = KindColor(kind);
             if (district) color = Color.Lerp(color, Color.white, 0.18f);
-            if (!inside) color = new Color(0.40f, 0.41f, 0.44f);
+            if (!inside) color = new Color(0.56f, 0.49f, 0.41f);
             color *= ShadeFactor[shade];
             color.a = 1f;
 
@@ -280,7 +280,7 @@ namespace HordeSimulator.Presentation
         {
             var color = KindColor(kind);
             if (district) color = Color.Lerp(color, Color.white, 0.18f);
-            if (!inside) color = new Color(0.40f, 0.41f, 0.44f);
+            if (!inside) color = new Color(0.56f, 0.49f, 0.41f);
             var material = MaterialFactory.Lit(color, 0.1f);
             int maxBoxes = MaxVerticesPerMesh / VerticesPerBox;
             int chunk = 0;
@@ -348,10 +348,10 @@ namespace HordeSimulator.Presentation
         /// <summary>One calm beige for every building (kind only nudges it a little).</summary>
         public static Color KindColor(BuildingKind kind) => kind switch
         {
-            BuildingKind.Religious => new Color(0.97f, 0.91f, 0.78f),
-            BuildingKind.Industrial => new Color(0.80f, 0.78f, 0.74f),
-            BuildingKind.Commercial => new Color(0.90f, 0.88f, 0.84f),
-            _ => new Color(0.93f, 0.87f, 0.78f)
+            BuildingKind.Religious => new Color(0.84f, 0.74f, 0.58f),
+            BuildingKind.Industrial => new Color(0.64f, 0.58f, 0.52f),
+            BuildingKind.Commercial => new Color(0.74f, 0.64f, 0.52f),
+            _ => new Color(0.78f, 0.67f, 0.54f)
         };
 
         // ------------------------------------------------------------------ cleanup

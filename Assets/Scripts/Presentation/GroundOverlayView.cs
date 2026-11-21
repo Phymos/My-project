@@ -23,12 +23,12 @@ namespace HordeSimulator.Presentation
         public bool showHeatmap;
         public int corpseFullAt = 40;
 
-        // daytime palette (görsel yenileme 4): warm pavement, grey asphalt, a model-city look
-        public static readonly Color32 GroundColor = new Color32(186, 180, 168, 255);
-        public static readonly Color32 RoadColor = new Color32(132, 136, 142, 255);
-        public static readonly Color32 GreenColor = new Color32(122, 164, 98, 255);
-        public static readonly Color32 WaterColor = new Color32(82, 146, 190, 255);
-        public static readonly Color32 BridgeColor = new Color32(170, 160, 146, 255);
+        // old-map palette (tarih boyunca kuşatma): parchment, blank roads outlined in ink, washed parks and water
+        public static readonly Color32 GroundColor = new Color32(222, 204, 166, 255);
+        public static readonly Color32 RoadColor = new Color32(240, 228, 198, 255);
+        public static readonly Color32 GreenColor = new Color32(184, 186, 128, 255);
+        public static readonly Color32 WaterColor = new Color32(156, 180, 170, 255);
+        public static readonly Color32 BridgeColor = new Color32(206, 182, 140, 255);
         public static readonly Color32 BuildingBaseColor = new Color32(36, 48, 62, 255);
 
         private static readonly Color32 MaskAllowed = new Color32(60, 210, 120, 22);
@@ -398,9 +398,9 @@ namespace HordeSimulator.Presentation
             m.SetColor("_WaterColor", WaterColor);
             m.SetColor("_RoadColor", RoadColor);
             m.SetColor("_BridgeColor", BridgeColor);
-            m.SetColor("_SafeColor", new Color32(70, 130, 185, 255));
-            m.SetColor("_HordeColor", new Color32(76, 150, 36, 255));
-            m.SetColor("_TrailColor", new Color32(104, 128, 70, 255));
+            m.SetColor("_SafeColor", new Color32(150, 168, 176, 255));
+            m.SetColor("_HordeColor", new Color32(150, 28, 22, 255));
+            m.SetColor("_TrailColor", new Color32(214, 150, 128, 255));
             m.SetFloat("_CellCount", city.Size);
         }
 

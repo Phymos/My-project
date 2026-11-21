@@ -14,7 +14,7 @@ namespace HordeSimulator.Presentation
     /// </summary>
     public class SceneMood : MonoBehaviour
     {
-        public Color sunColor = new Color(1f, 0.93f, 0.82f);
+        public Color sunColor = new Color(1f, 0.95f, 0.86f);
         public float sunIntensity = 1.5f;
         // from the north-west (upper left on screen): shadows fall towards the camera, the walls we look at are shaded
         public Vector3 sunAngles = new Vector3(40f, 135f, 0f);
@@ -58,9 +58,15 @@ namespace HordeSimulator.Presentation
 
             _profile = ScriptableObject.CreateInstance<VolumeProfile>();
             var color = _profile.Add<ColorAdjustments>();
-            color.contrast.Override(12f);
-            color.saturation.Override(10f);
-            color.postExposure.Override(0.1f);
+            // old map: warm, slightly faded print
+            color.contrast.Override(8f);
+            color.saturation.Override(-12f);
+            color.postExposure.Override(0.15f);
+            color.colorFilter.Override(new Color(1f, 0.96f, 0.88f));
+            var vignette = _profile.Add<Vignette>();
+            vignette.color.Override(new Color(0.25f, 0.15f, 0.08f));
+            vignette.intensity.Override(0.32f);
+            vignette.smoothness.Override(0.5f);
             _dof = _profile.Add<DepthOfField>();
             _dof.mode.Override(DepthOfFieldMode.Gaussian);
             _dof.gaussianMaxRadius.Override(blurRadius);

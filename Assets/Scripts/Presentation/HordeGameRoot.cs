@@ -55,7 +55,7 @@ namespace HordeSimulator.Presentation
             if (cam != null)
             {
                 cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = new Color(0.56f, 0.62f, 0.68f); // daytime haze beyond the map
+                cam.backgroundColor = new Color(0.36f, 0.27f, 0.19f); // dark leather desk under the map
             }
             if (cam != null && cam.GetComponent<StrategyCameraController>() == null)
                 cam.gameObject.AddComponent<StrategyCameraController>();
