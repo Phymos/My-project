@@ -397,3 +397,10 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
 - `AudioDirector` (HordeGameRoot ekler): sürü uğultusu savaşta sürü büyüklüğüne göre (log) yükselir ve kalınlaşır, duraklatınca susar, ağır çekimde pesleşir. Olay sesleri dünyada konumlu (spatialBlend 0,55, min 90 m); silah sesi en fazla ~10/sn, ok sesi ~3/sn. `FxView.Played` olayını dinler. **K** sesi kapatır/açar.
 - **Gerçek seslerle değiştirme:** `Assets/Resources/Audio/` altına aynı adla bir ses dosyası koyunca o kullanılır: `horde_loop`, `explosion`, `thud`, `collapse`, `gunshot`, `arrows`, `stinger`. Çığlık/kalabalık sesleri sentezle iyi olmaz; gerçek kayıt gerekir (ör. CC0 paketler).
 
+## Gerçek sesler (Sonniss GDC 2026 parça 1 + Kenney Impact Sounds)
+
+- Kaynaklar proje dışında: `Horde simulator/Ses kaynakları/` (Sonniss parça 1/5 = 344 Audio kütüphaneleri; Kenney CC0). Lisans: Sonniss oyun içinde ticari kullanım serbest, atıf gerekmez; sesleri ham/düzenlenmiş halde **dağıtmak yasak** ve AI eğitimi yasak. **Bu yüzden depo herkese açık bir yere gönderilmemeli** (sesler `Assets/Resources/Audio` içinde).
+- İşlenmiş dosyalar `Assets/Resources/Audio/` (17 dosya, 3,5 MB, 44,1 kHz mono 16 bit): `stinger_1-2` (bass drop/downer), `explosion_1-2` (bass drop + Kenney kaya darbeleri), `thud_1-2`, `collapse_1-3` (ağır tahta darbesi + seyrelen Kenney moloz yağmuru + gümleme), `growl_1-7` (dinozor kükremeleri ve köpek hırlaması, tek tek kesilmiş), `arrows_1` (rüzgâr whoosh). Silah sesi ve sürü uğultusu hâlâ sentez.
+- `AudioDirector`: `rol_N` dosyaları bir rolün varyasyonları, her seferinde rastgele biri; dosyası olmayan rol sentezle çalar. Hırıltılar sürünün kalabalık hücrelerinden, 0,55-0,85 perdeyle, sürü büyüdükçe daha sık (0,25 → 2,6/sn), 6 ses kanalı.
+- Eksik: kalabalık/çığlık, gerçek patlamalar, moloz — Sonniss 2026'nın diğer 4 parçasında ("Public Spaces - Crowds Walla", "Effective Trailer Booms Vol. 2", "Fireworks FX", "Colossal Impacts", "Halloween Game" kurt adam hırlaması).
+

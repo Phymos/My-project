@@ -8,14 +8,19 @@ namespace HordeSimulator.Presentation
     /// The game's sound: the horde's rumble grows with its size (battle only, silent while paused), and the
     /// simulation's fx events get one-shots placed in the world (booms, collapses, gunfire, arrow volleys) plus
     /// a dark stinger on a big moment. Gunfire and arrows are rate limited so a big fight stays a texture, not
-    /// noise. Every clip can be replaced by a file in Resources/Audio with the same name (horde_loop, explosion,
-    /// thud, collapse, gunshot, arrows, stinger); until then <see cref="SoundSynth"/> makes them. K mutes.
+    /// noise. Clips come from Resources/Audio: "explosion_1", "explosion_2"… are variations of one sound, one is
+    /// picked at random each time (roles: horde_loop, explosion, thud, collapse, gunshot, arrows, stinger, growl);
+    /// a role with no file falls back to <see cref="SoundSynth"/>. Growls are the horde's voices: called from where
+    /// the crowd is, pitched down, more often the bigger it gets. K mutes.
     /// </summary>
     public class AudioDirector : MonoBehaviour
     {
         [Range(0f, 1f)] public float masterVolume = 0.8f;
 
-        private AudioClip _horde, _boom, _thud, _collapse, _shot, _arrows, _stinger;
+        private AudioClip _horde;
+        private AudioClip[] _boom, _thud, _collapse, _shot, _arrows, _stinger, _growl;
+        private AudioSource[] _voices;
+        private float _growlTimer;
         private AudioSource _loop, _ui;
         private AudioSource[] _pool;
         private int _next;
@@ -27,13 +32,25 @@ namespace HordeSimulator.Presentation
             if (FindAnyObjectByType<AudioListener>() == null && Camera.main != null)
                 Camera.main.gameObject.AddComponent<AudioListener>();
 
-            _horde = Load("horde_loop") ?? SoundSynth.HordeLoop();
-            _boom = Load("explosion") ?? SoundSynth.Boom("explosion", 2.2f, 75f, 26f, 1);
-            _thud = Load("thud") ?? SoundSynth.Boom("thud", 0.9f, 110f, 45f, 2);
-            _collapse = Load("collapse") ?? SoundSynth.Crumble();
-            _shot = Load("gunshot") ?? SoundSynth.Shot();
-            _arrows = Load("arrows") ?? SoundSynth.Whoosh();
-            _stinger = Load("stinger") ?? SoundSynth.Stinger();
+            var files = Resources.LoadAll<AudioClip>("Audio");
+            AudioClip[] Role(string role, System.Func<AudioClip> synth)
+            {
+                var list = new System.Collections.Generic.List<AudioClip>();
+                foreach (var c in files)
+                    if (c.name == role || (c.name.StartsWith(role + "_") && int.TryParse(c.name.Substring(role.Length + 1), out _)))
+                        list.Add(c);
+                if (list.Count == 0 && synth != null) list.Add(synth());
+                return list.ToArray();
+            }
+            var loop = Role("horde_loop", () => SoundSynth.HordeLoop());
+            _horde = loop[0];
+            _boom = Role("explosion", () => SoundSynth.Boom("explosion", 2.2f, 75f, 26f, 1));
+            _thud = Role("thud", () => SoundSynth.Boom("thud", 0.9f, 110f, 45f, 2));
+            _collapse = Role("collapse", () => SoundSynth.Crumble());
+            _shot = Role("gunshot", () => SoundSynth.Shot());
+            _arrows = Role("arrows", () => SoundSynth.Whoosh());
+            _stinger = Role("stinger", () => SoundSynth.Stinger());
+            _growl = Role("growl", null); // no synthetic voices: without files the horde only rumbles
 
             _loop = gameObject.AddComponent<AudioSource>();
             _loop.clip = _horde;
@@ -62,6 +79,21 @@ namespace HordeSimulator.Presentation
                 _pool[i] = a;
             }
 
+            _voices = new AudioSource[6];
+            for (int i = 0; i < _voices.Length; i++)
+            {
+                var go = new GameObject("Voice" + i);
+                go.transform.SetParent(transform, false);
+                var a = go.AddComponent<AudioSource>();
+                a.playOnAwake = false;
+                a.spatialBlend = 0.7f;
+                a.rolloffMode = AudioRolloffMode.Logarithmic;
+                a.minDistance = 70f;
+                a.maxDistance = 500f;
+                a.dopplerLevel = 0f;
+                _voices[i] = a;
+            }
+
             FxView.Played += OnFx;
             FxView.BigMoment += OnBigMoment;
         }
@@ -72,7 +104,7 @@ namespace HordeSimulator.Presentation
             FxView.BigMoment -= OnBigMoment;
         }
 
-        private static AudioClip Load(string name) => Resources.Load<AudioClip>("Audio/" + name);
+        private static AudioClip Pick(AudioClip[] clips) => clips == null || clips.Length == 0 ? null : clips[Random.Range(0, clips.Length)];
 
         private void Update()
         {
@@ -101,6 +133,48 @@ namespace HordeSimulator.Presentation
             float master = _muted ? 0f : masterVolume;
             _loop.volume = Mathf.MoveTowards(_loop.volume, target * master, dt * 0.6f);
             _loop.pitch = Mathf.MoveTowards(_loop.pitch, pitch, dt * 0.5f);
+            UpdateGrowls(dt);
+        }
+
+        /// <summary>The horde's voices: a growl from a crowded cell now and then, more often for a bigger horde.</summary>
+        private void UpdateGrowls(float dt)
+        {
+            if (_growl == null || _growl.Length == 0 || _muted || !HordeBridge.IsReady) return;
+            var game = HordeBridge.Game;
+            if (game.Phase != GamePhase.Battle || Time.timeScale <= 0f || game.UnitsAlive <= 0) return;
+            float size = Mathf.Clamp01(Mathf.Log10(Mathf.Max(1, game.UnitsAlive)) / 4.3f);
+            _growlTimer -= dt;
+            if (_growlTimer > 0f) return;
+            float perSecond = Mathf.Lerp(0.25f, 2.6f, size);
+            _growlTimer = Random.Range(0.4f, 1.6f) / perSecond;
+            if (!CrowdedCell(out var at)) return;
+            AudioSource voice = null;
+            foreach (var v in _voices) if (!v.isPlaying) { voice = v; break; }
+            if (voice == null) return;
+            voice.transform.position = at;
+            voice.clip = Pick(_growl);
+            voice.pitch = Random.Range(0.55f, 0.85f) * Mathf.Lerp(0.85f, 1f, Mathf.Clamp01(Time.timeScale));
+            voice.volume = Random.Range(0.18f, 0.38f) * Mathf.Lerp(0.6f, 1f, size) * masterVolume;
+            voice.Play();
+        }
+
+        /// <summary>A random cell with units in it (a few tries), in world space.</summary>
+        private static bool CrowdedCell(out Vector3 at)
+        {
+            at = default;
+            var data = HordeBridge.Battlefield;
+            if (!data.IsCreated) return false;
+            int n = data.Width * data.Height;
+            int best = -1, bestUnits = 0;
+            for (int k = 0; k < 24; k++)
+            {
+                int i = Random.Range(0, n);
+                int u = data.Density[i];
+                if (u > bestUnits) { bestUnits = u; best = i; }
+            }
+            if (best < 0) return false;
+            at = new Vector3(best % data.Width + 0.5f, 0.5f, best / data.Width + 0.5f);
+            return true;
         }
 
         private void OnFx(FxEvent e)
@@ -157,11 +231,12 @@ namespace HordeSimulator.Presentation
         private void OnBigMoment(string title, string sub)
         {
             if (_ui == null || _muted) return;
-            _ui.PlayOneShot(_stinger, 0.7f * masterVolume);
+            _ui.PlayOneShot(Pick(_stinger), 0.7f * masterVolume);
         }
 
-        private void Play(AudioClip clip, Vector3 at, float volume, float pitch)
+        private void Play(AudioClip[] clips, Vector3 at, float volume, float pitch)
         {
+            var clip = Pick(clips);
             if (clip == null || _muted || masterVolume <= 0f) return;
             var a = Next();
             if (a == null) return;

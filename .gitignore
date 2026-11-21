@@ -112,3 +112,8 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Licensed sounds (Sonniss GDC bundle: no redistribution). Kept on disk, never in git;
+# without them the game falls back to its synthesized sounds (see Docs/GELISTIRME_NOTLARI.md).
+/[Aa]ssets/[Rr]esources/[Aa]udio/
+/[Aa]ssets/[Rr]esources/[Aa]udio.meta
