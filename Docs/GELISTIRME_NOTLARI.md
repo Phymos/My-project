@@ -264,7 +264,7 @@ Tasarım: `Docs/specs/2026-11-20-vatandaslar-tasarim.md`. Yavuz "istediğin gibi
   - Kadıköy'de 2059 binanın 2058'i tek halkalı çokgen. İç avlulu binalar eskisi gibi hücre bloklarıyla çiziliyor.
   - Sığınaklar ve okçulu binalar da çokgen; barikatlar hücre bloğu olarak kaldı.
 - **Zemin 4 kat ince** (`CityMap.Detail`, 1280×1280): yol, su ve park kenarları düzgün. Bunu yalnızca oyuncunun yüklediği haritalar üretiyor (`CityMapService`); testler hızlı kalsın diye kullanmıyor.
-- **Ara sokaklar:** binaların ortak olmayan duvarları ızgarada 0,75 m içeri çekiliyor. Böylece 3–5 m'lik gerçek ara sokaklar 2,5 m'lik ızgarada kapanmıyor; Kadıköy'de bina kaplayan hücreler %18 azaldı.
+- **Ara sokaklar (21 Kasım güncellemesi):** binaların ortak olmayan duvarları artık şeklin kendisinde 1 m içeri çekiliyor (`FreeWallInsetMeters`). Aynı küçültülmüş şekil hem ızgaraya hem görüntüye gidiyor, yani ekranda görülen her boşluktan sürü geçebiliyor. Bitişik nizam binalar ortak duvarlarında birleşik kalıyor. Önceki sürüm yalnızca ızgarada 0,75 m içeri çekiyordu: Böylece 3–5 m'lik gerçek ara sokaklar 2,5 m'lik ızgarada kapanmıyor; Kadıköy'de bina kaplayan hücreler %18 azaldı.
 
 ## Bilinen sorunlar / açık işler
 

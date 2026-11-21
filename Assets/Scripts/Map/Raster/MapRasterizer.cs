@@ -85,20 +85,17 @@ namespace HordeSimulator.Map
                         var key = WallKey(ring[k], ring[k + 1]);
                         wallCount[key] = wallCount.TryGetValue(key, out int c) ? c + 1 : 1;
                     }
-            var free = new List<(Vector2 a, Vector2 b)>();
+            // the footprint itself shrinks (free walls only): the same shape is rasterized AND drawn, so every
+            // gap the player sees between two buildings is a gap the horde can walk through
+            float inset = FreeWallInsetMeters / metersPerCell;
+            for (int b = 0; b < buildings.Count; b++)
+                for (int r = 0; r < buildings[b].Count; r++)
+                    buildings[b][r] = InsetFreeWalls(buildings[b][r], inset, wallCount);
             for (int b = 0; b < buildings.Count; b++)
             {
                 int id = b;
-                free.Clear();
-                foreach (var ring in buildings[b])
-                    for (int k = 0; k + 1 < ring.Count; k++)
-                        if (wallCount[WallKey(ring[k], ring[k + 1])] == 1) free.Add((ring[k], ring[k + 1]));
-                var freeWalls = free.ToArray();
                 CellPainter.FillPolygon(buildings[b], size, i =>
                 {
-                    var center = new Vector2(i % size + 0.5f, i / size + 0.5f);
-                    foreach (var w in freeWalls)
-                        if (DistanceToSegment(center, w.a, w.b) < AlleyInset) return;
                     cells[i] = (byte)CellType.Building;
                     buildingIdByCell[i] = id;
                 });
@@ -124,8 +121,69 @@ namespace HordeSimulator.Map
             return map;
         }
 
-        /// <summary>Free (not shared) building walls are pulled in by this many cells (0.3 × 2.5 m = 0.75 m).</summary>
-        public const float AlleyInset = 0.3f;
+        /// <summary>
+        /// Free (not shared) building walls move inwards by this many meters: a 1 m real gap becomes a ~3 m
+        /// walkable alley, row houses stay joined at their shared walls. Gameplay and drawing use the same shape.
+        /// </summary>
+        public const float FreeWallInsetMeters = 1.0f;
+
+        /// <summary>
+        /// Offsets the free edges of a ring inwards by <paramref name="d"/> (cell units); shared edges stay.
+        /// Each vertex moves to the intersection of its two (possibly offset) edge lines, miter clamped.
+        /// Falls back to the original ring when the result degenerates (tiny buildings).
+        /// </summary>
+        static List<Vector2> InsetFreeWalls(List<Vector2> ring, float d, Dictionary<(long, long, long, long), int> wallCount)
+        {
+            int n = ring.Count;
+            bool closed = n > 1 && (ring[0] - ring[n - 1]).sqrMagnitude < 1e-8f;
+            int m = closed ? n - 1 : n;
+            if (m < 3 || d <= 0f) return ring;
+
+            float area = 0f;
+            for (int i = 0; i < m; i++) { var u = ring[i]; var v = ring[(i + 1) % m]; area += u.x * v.y - v.x * u.y; }
+            float sign = area >= 0f ? 1f : -1f; // CCW: interior on the left
+
+            var normal = new Vector2[m];
+            var offset = new float[m];
+            for (int e = 0; e < m; e++)
+            {
+                var a = ring[e]; var b = ring[(e + 1) % m];
+                var dir = b - a;
+                float len = dir.magnitude;
+                normal[e] = len > 1e-6f ? new Vector2(-dir.y, dir.x) / len * sign : Vector2.zero;
+                offset[e] = wallCount.TryGetValue(WallKey(a, b), out int c) && c > 1 ? 0f : d;
+            }
+
+            var result = new List<Vector2>(n);
+            for (int i = 0; i < m; i++)
+            {
+                int ep = (i - 1 + m) % m, en = i;
+                var p = ring[i];
+                var a1 = ring[ep] + normal[ep] * offset[ep];
+                var d1 = p - ring[ep];
+                var a2 = p + normal[en] * offset[en];
+                var d2 = ring[(i + 1) % m] - p;
+                float cross = d1.x * d2.y - d1.y * d2.x;
+                Vector2 q;
+                if (Mathf.Abs(cross) < 1e-6f) q = p + (normal[ep] * offset[ep] + normal[en] * offset[en]) * 0.5f;
+                else
+                {
+                    var w = a2 - a1;
+                    float t = (w.x * d2.y - w.y * d2.x) / cross;
+                    q = a1 + d1 * t;
+                }
+                var move = q - p;
+                float limit = 3f * d;
+                if (move.sqrMagnitude > limit * limit) q = p + move.normalized * limit; // sharp corners
+                result.Add(q);
+            }
+            if (closed) result.Add(result[0]);
+
+            float newArea = 0f;
+            for (int i = 0; i < m; i++) { var u = result[i]; var v = result[(i + 1) % m]; newArea += u.x * v.y - v.x * u.y; }
+            if (newArea * area <= 0f || Mathf.Abs(newArea) < Mathf.Abs(area) * 0.25f) return ring; // collapsed
+            return result;
+        }
 
         static (long, long, long, long) WallKey(Vector2 p, Vector2 q)
         {
