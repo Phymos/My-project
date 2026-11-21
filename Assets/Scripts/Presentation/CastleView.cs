@@ -56,6 +56,7 @@ namespace HordeSimulator.Presentation
         private readonly List<Transform> _telegraphInner = new List<Transform>();
         private readonly List<Transform> _zoneDiscs = new List<Transform>();
         private Transform _decoyMarker;
+        private Transform _blackoutDisc, _fearDisc;
         private Transform _root;
         private int _layoutVersion = -1;
 
@@ -82,6 +83,7 @@ namespace HordeSimulator.Presentation
             UpdateTelegraphs();
             UpdateZones();
             UpdateDecoy();
+            UpdateAreaEffects();
         }
 
         // ------------------------------------------------------------------ build
@@ -570,6 +572,33 @@ namespace HordeSimulator.Presentation
                     SetDiscColor(t, new Color(0.08f, 0.06f, 0.04f, 0.75f));
             }
             for (; n < _zoneDiscs.Count; n++) _zoneDiscs[n].gameObject.SetActive(false);
+        }
+
+        /// <summary>Blackout (dark disc) and Fear Wave (pulsing purple disc) while they last.</summary>
+        private void UpdateAreaEffects()
+        {
+            var game = HordeBridge.Game;
+            if (_blackoutDisc == null) _blackoutDisc = Disc("BlackoutZone", new Color(0.05f, 0.03f, 0.12f, 0.6f));
+            if (_fearDisc == null) _fearDisc = Disc("FearZone", new Color(0.7f, 0.2f, 0.9f, 0.25f));
+            bool battle = game.Phase == GamePhase.Battle;
+
+            bool dark = battle && game.BlackoutTime > 0f;
+            _blackoutDisc.gameObject.SetActive(dark);
+            if (dark)
+            {
+                float r = AbilityCatalog.BlackoutRadius * 2f;
+                _blackoutDisc.position = new Vector3(game.BlackoutCenter.x, 0.08f, game.BlackoutCenter.y);
+                _blackoutDisc.localScale = new Vector3(r, 0.01f, r);
+            }
+
+            bool fear = battle && game.FearTime > 0f;
+            _fearDisc.gameObject.SetActive(fear);
+            if (fear)
+            {
+                float r = AbilityCatalog.FearRadius * 2f * (1f + 0.05f * Mathf.Sin(Time.time * 5f));
+                _fearDisc.position = new Vector3(game.FearCenter.x, 0.07f, game.FearCenter.y);
+                _fearDisc.localScale = new Vector3(r, 0.01f, r);
+            }
         }
 
         private void UpdateDecoy()

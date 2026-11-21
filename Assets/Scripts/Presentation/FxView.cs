@@ -177,6 +177,18 @@ namespace HordeSimulator.Presentation
                 case FxType.ArmyArrived:
                     AddLog($"ORDU GELDİ: {(int)e.Radius} asker sığınak ve barikatlarda", new Color(0.75f, 0.95f, 0.5f));
                     break;
+                case FxType.Tunnel:
+                    SpawnRing(at, new Color(0.55f, 0.4f, 0.25f, 0.9f), 0.3f, e.Radius * 2f, 0.9f);
+                    AddLog("Tünel açıldı! Sürü barikatların arkasından çıktı", new Color(0.85f, 0.65f, 0.4f));
+                    break;
+                case FxType.Blackout:
+                    SpawnRing(at, new Color(0.15f, 0.1f, 0.3f, 0.9f), 1f, e.Radius, 0.8f);
+                    AddLog("Karartma: okçular göremiyor", new Color(0.6f, 0.55f, 0.9f));
+                    break;
+                case FxType.FearWave:
+                    SpawnRing(at, new Color(0.7f, 0.2f, 0.9f, 0.85f), 1f, e.Radius * 1.2f, 1f);
+                    AddLog("Korku dalgası: siviller dondu", new Color(0.8f, 0.45f, 1f));
+                    break;
                 case FxType.SpawnRejected:
                     SpawnRing(at, new Color(1f, 0.25f, 0.2f, 0.8f), 0.5f, e.Radius * 1.5f, 0.6f);
                     AddLog("Buradan çıkılamaz", new Color(1f, 0.4f, 0.35f));

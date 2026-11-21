@@ -32,6 +32,7 @@ namespace HordeSimulator.ECS
         public int CiviliansSheltered;
         public int CiviliansCaught;      // this battle
         public int CiviliansEscaped;     // this battle: ran off the map after the last shelter fell
+        public float NoShelterTime;      // seconds since the last shelter fell (evacuation, see GameConfig.CivilianEvacSeconds)
 
         // flags consumed by other systems
         public byte RequestCastleBuild;  // CastleBuildSystem rebuilds layout
@@ -47,6 +48,17 @@ namespace HordeSimulator.ECS
         // decoy target (DecoySwarm ability)
         public float2 DecoyTarget;
         public float DecoyTimeLeft;
+
+        // İş 4e player abilities
+        public float2 BlackoutCenter;
+        public float BlackoutTime;
+        public float2 FearCenter;
+        public float FearTime;
+
+        public bool Blinded(float2 p) => BlackoutTime > 0f &&
+            math.distancesq(p, BlackoutCenter) <= AbilityCatalog.BlackoutRadius * AbilityCatalog.BlackoutRadius;
+        public bool Frightened(float2 p) => FearTime > 0f &&
+            math.distancesq(p, FearCenter) <= AbilityCatalog.FearRadius * AbilityCatalog.FearRadius;
     }
 
     /// <summary>Tag for the entity that holds GameState and the command/charge buffers.</summary>

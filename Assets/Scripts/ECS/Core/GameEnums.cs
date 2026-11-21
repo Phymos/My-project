@@ -21,7 +21,11 @@ namespace HordeSimulator.ECS
         DecoySwarm = 3,
         Carapace = 4,
         CorpseDetonation = 5,
-        Count = 6
+        // İş 4e
+        Tunnel = 6,       // a group of the horde comes up at the target (behind the barricades)
+        Blackout = 7,     // archers and soldiers in the area cannot see for a while
+        FearWave = 8,     // civilians in the area freeze for a while
+        Count = 9
     }
 
     /// <summary>Castle commander (AI) abilities. Charge based, no cooldowns.</summary>
@@ -114,6 +118,9 @@ namespace HordeSimulator.ECS
         PoliceArmed = 19,
         HelicoptersIn = 20,
         GunboatsIn = 21,
-        ArmyArrived = 22
+        ArmyArrived = 22,
+        Tunnel = 23,
+        Blackout = 24,
+        FearWave = 25
     }
 }

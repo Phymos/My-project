@@ -489,7 +489,7 @@ namespace HordeSimulator.ECS
                     for (int i = 0; i < byBulk.Count && n < want; i++)
                     {
                         if (!shelterIds.Add(byBulk[i].Id)) continue;
-                        plan.Structures.Add(Structure(SegmentKind.SafeZone, byBulk[i], archers: 0));
+                        plan.Structures.Add(Structure(SegmentKind.SafeZone, byBulk[i], archers: _cfg.ShelterArchers));
                         n++;
                     }
                     perDistrict[k] = n;
@@ -782,7 +782,7 @@ namespace HordeSimulator.ECS
                         for (int i = 0; i < byBulk.Count && n < 2; i++)
                         {
                             if (!used.Add(byBulk[i].Id)) continue;
-                            plan.Structures.Add(Structure(SegmentKind.SafeZone, byBulk[i], archers: 0));
+                            plan.Structures.Add(Structure(SegmentKind.SafeZone, byBulk[i], archers: _cfg.ShelterArchers));
                             n++;
                         }
                         plan.SafeZones += n;
@@ -1006,7 +1006,8 @@ namespace HordeSimulator.ECS
                 int n = st.Cells.Count;
                 float hp = st.Kind switch
                 {
-                    SegmentKind.SafeZone => cfg.CitadelHealth / math.max(1, plan.SafeZones) * math.clamp(n / 30f, 0.6f, 1.6f),
+                    SegmentKind.SafeZone => cfg.CitadelHealth / math.max(1, plan.SafeZones) * math.clamp(n / 30f, 0.6f, 1.6f)
+                                            * math.max(0.1f, cfg.CityShelterHealthMul),
                     SegmentKind.Garrison => cfg.TowerSegmentHealth * math.clamp(n / 16f, 0.5f, 2f),
                     _ => cfg.WallSegmentHealth * math.max(0.5f, n / 4f)
                 } * healthMul;
@@ -1035,7 +1036,7 @@ namespace HordeSimulator.ECS
                         Interval = cfg.TowerInterval / math.sqrt(towerMul),
                         Timer = 0.5f + 0.15f * towers.Length,
                         Splash = cfg.TowerSplash,
-                        Arrows = math.max(4, (int)(cfg.TowerArrows * towerMul * st.Archers / 6f)),
+                        Arrows = math.max(4, (int)(cfg.TowerArrows * towerMul * st.Archers / 6f * math.max(0.1f, cfg.CityArcherMul))),
                         Active = 1
                     });
                 }

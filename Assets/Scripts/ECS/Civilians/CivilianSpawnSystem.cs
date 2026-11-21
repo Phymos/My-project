@@ -110,6 +110,7 @@ namespace HordeSimulator.ECS
             game.CiviliansAlive = sheltered + cells.Length;
             game.CiviliansCaught = 0;
             game.CiviliansEscaped = 0;
+            game.NoShelterTime = 0f;
             SystemAPI.SetComponent(gameEntity, game);
             cells.Dispose();
         }

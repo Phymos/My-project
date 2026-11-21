@@ -46,7 +46,11 @@ namespace HordeSimulator.ECS
             bool canSpawn = doSpawn && spawn.UnitPrefab != Entity.Null && em.Exists(spawn.UnitPrefab);
 
             // pick the cells first (reads the flow field); structural changes come after
-            int count = math.max(1, (spawn.UnitCount > 0 ? spawn.UnitCount : config.BaseUnitCount) + upgrades.ExtraUnits
+            int baseCount = spawn.UnitCount > 0 ? spawn.UnitCount : config.BaseUnitCount;
+            // city siege: the horde grows round by round like the defense does (İş 4e balance)
+            bool siege = grid.ProtectHalf.x > 0 || grid.ProtectHalf.y > 0;
+            if (siege) baseCount = (int)(baseCount * (1f + math.max(0f, config.HordeGrowthPerRound) * math.max(0, game.Wave - 1)));
+            int count = math.max(1, baseCount + upgrades.ExtraUnits
                                     + math.max(0, game.CarriedUnits)); // city siege: last round's survivors
             var cells = new NativeList<int>(Allocator.Temp);
             int2 startCell = int2.zero;

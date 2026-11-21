@@ -115,9 +115,21 @@ namespace HordeSimulator.ECS
                 segments[s] = seg;
             }
 
+            // no shelter left: the survivors scatter; after CivilianEvacSeconds the rest count as escaped
+            // (some hide where neither they nor the horde can reach: without this the city could never fall)
+            float noShelter = standing > 0 ? 0f : game.NoShelterTime + dt;
+            bool evacuated = standing == 0 && noShelter >= config.CivilianEvacSeconds;
+
             foreach (var (civRef, xf, entity) in SystemAPI.Query<RefRW<Civilian>, RefRW<LocalTransform>>()
                          .WithAll<CivilianTag>().WithEntityAccess())
             {
+                if (evacuated)
+                {
+                    ecb.DestroyEntity(entity);
+                    escaped++;
+                    alive--;
+                    continue;
+                }
                 ref var civ = ref civRef.ValueRW;
                 float3 p = xf.ValueRO.Position;
                 int2 cell = math.clamp(GridUtils.WorldToGrid(p, grid.GridOrigin, 1f), 0, new int2(width - 1, height - 1));
@@ -137,6 +149,9 @@ namespace HordeSimulator.ECS
                         continue;
                     }
                 }
+
+                // Fear Wave: frozen in place (they can still be caught)
+                if (game.Frightened(new float2(cell.x + 0.5f, cell.y + 0.5f))) continue;
 
                 // horde nearby? sparse look around (radius ≈ PanicRadius): direction away from the crowd
                 float2 away = float2.zero;
@@ -229,6 +244,8 @@ namespace HordeSimulator.ECS
             game.CiviliansAlive = math.max(0, alive);
             game.CiviliansCaught = caught;
             game.CiviliansEscaped = escaped;
+            game.NoShelterTime = noShelter;
+            if (evacuated) game.CiviliansAlive = math.max(0, game.CiviliansSheltered);
             SystemAPI.SetComponent(gameEntity, game);
         }
 

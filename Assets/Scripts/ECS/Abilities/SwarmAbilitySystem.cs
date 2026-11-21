@@ -96,6 +96,41 @@ namespace HordeSimulator.ECS
                         fx.Add(new FxEvent { Type = FxType.Decoy, From = at, To = at, Radius = radius });
                         break;
 
+                    case AbilityType.Tunnel:
+                    {
+                        var data = SystemAPI.GetSingletonRW<BattlefieldData>().ValueRW;
+                        state.CompleteDependency();
+                        // the exit must be open street (not a roof, the water or a defense structure)
+                        if (!DefenderUnits.Nearest(DefenderKind.Soldier, req.Position, 4, data.Terrain, data.CellSegment,
+                                data.Width, data.Height, out float2 exit))
+                        {
+                            fx.Add(new FxEvent { Type = FxType.SpawnRejected, From = at, To = at, Radius = 2f });
+                            break;
+                        }
+                        int alive = math.max(1, game.ValueRO.UnitsAlive);
+                        float share = math.min(AbilityCatalog.TunnelShare, AbilityCatalog.TunnelMaxUnits / (float)alive);
+                        state.Dependency = new TunnelJob
+                        {
+                            Exit = exit, Share = share, Salt = (uint)(game.ValueRO.BattleTime * 997f) | 1u,
+                            Terrain = data.Terrain, CellSegment = data.CellSegment, Width = data.Width, Height = data.Height
+                        }.ScheduleParallel(state.Dependency);
+                        float3 e3 = new float3(exit.x, 0f, exit.y);
+                        fx.Add(new FxEvent { Type = FxType.Tunnel, From = e3, To = e3, Radius = radius });
+                        break;
+                    }
+
+                    case AbilityType.Blackout:
+                        game.ValueRW.BlackoutCenter = req.Position;
+                        game.ValueRW.BlackoutTime = AbilityCatalog.BlackoutDuration;
+                        fx.Add(new FxEvent { Type = FxType.Blackout, From = at, To = at, Radius = radius });
+                        break;
+
+                    case AbilityType.FearWave:
+                        game.ValueRW.FearCenter = req.Position;
+                        game.ValueRW.FearTime = AbilityCatalog.FearDuration;
+                        fx.Add(new FxEvent { Type = FxType.FearWave, From = at, To = at, Radius = radius });
+                        break;
+
                     case AbilityType.FrenzyRush:
                     case AbilityType.Carapace:
                         state.Dependency = new ApplyUnitAbilityJob
@@ -170,6 +205,30 @@ namespace HordeSimulator.ECS
                     if ((h & 0xFFFF) / 65535f < Share) mods.DecoyTime = Duration;
                     break;
             }
+        }
+    }
+
+    /// <summary>Tunnel: a stable share of the horde comes up around the exit, each on an open cell.</summary>
+    [BurstCompile]
+    public partial struct TunnelJob : IJobEntity
+    {
+        public float2 Exit;
+        public float Share;
+        public uint Salt;
+        [Unity.Collections.ReadOnly] public Unity.Collections.NativeArray<byte> Terrain;
+        [Unity.Collections.ReadOnly] public Unity.Collections.NativeArray<int> CellSegment;
+        public int Width, Height;
+
+        public void Execute(ref LocalTransform transform, in UnitModifiers mods)
+        {
+            uint h = math.hash(new uint2(mods.Seed, Salt));
+            if ((h & 0xFFFF) / 65535f >= Share) return;
+            float a = ((h >> 16) & 0xFF) / 255f * 2f * math.PI;
+            float r = ((h >> 24) & 0xFF) / 255f * AbilityCatalog.TunnelSpread;
+            float2 p = Exit + new float2(math.cos(a), math.sin(a)) * r;
+            int2 c = (int2)math.floor(p);
+            if (!DefenderUnits.CanStand(DefenderKind.Soldier, Terrain, CellSegment, Width, Height, c)) p = Exit;
+            transform.Position = new float3(p.x, transform.Position.y, p.y);
         }
     }
 }

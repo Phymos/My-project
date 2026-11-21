@@ -67,6 +67,8 @@ namespace HordeSimulator.ECS
                             game.UnitsKilled = 0;
                             game.BiomassEarned = 0f;
                             game.DecoyTimeLeft = 0f;
+                game.BlackoutTime = 0f;
+                game.FearTime = 0f;
                             RememberSpawnDirection(ref state, game.SpawnPoint);
                         }
                         break;
@@ -197,6 +199,8 @@ namespace HordeSimulator.ECS
                             game.RequestSpawn = 0;
                             game.RequestClearUnits = 1;
                             game.DecoyTimeLeft = 0f;
+                game.BlackoutTime = 0f;
+                game.FearTime = 0f;
                             game.CarriedUnits = 0;
                         }
                         else if (game.Phase == GamePhase.Victory)
@@ -237,6 +241,8 @@ namespace HordeSimulator.ECS
                             game.RequestSpawn = 0;
                             game.RequestClearUnits = 1;
                             game.DecoyTimeLeft = 0f;
+                game.BlackoutTime = 0f;
+                game.FearTime = 0f;
                         }
                         break;
                 }
@@ -252,6 +258,8 @@ namespace HordeSimulator.ECS
             {
                 game.BattleTime += dt;
                 if (game.DecoyTimeLeft > 0f) game.DecoyTimeLeft = math.max(0f, game.DecoyTimeLeft - dt);
+                if (game.BlackoutTime > 0f) game.BlackoutTime = math.max(0f, game.BlackoutTime - dt);
+                if (game.FearTime > 0f) game.FearTime = math.max(0f, game.FearTime - dt);
 
                 game.UnitsAlive = _units.CalculateEntityCount();
                 game.UnitsKilled = math.max(0, game.UnitsSpawned - game.UnitsAlive);
@@ -285,11 +293,14 @@ namespace HordeSimulator.ECS
             game.CitadelDestroyed = 0;
             game.ResultBanked = 0;
             game.DecoyTimeLeft = 0f;
+                game.BlackoutTime = 0f;
+                game.FearTime = 0f;
             game.RequestCastleBuild = 1;
             game.RequestSpawn = 1;
             game.RequestCivilians = 1;
             game.CiviliansCaught = 0;
             game.CiviliansEscaped = 0;
+            game.NoShelterTime = 0f;
             game.SpawnChosen = 0; // the window (and grid coords) may change: default point until the player picks
             game.SpawnPainted = 0;
             paint.Clear();
@@ -396,6 +407,8 @@ namespace HordeSimulator.ECS
                 : config.VictoryBiomassBonus * game.Wave;
             game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill + game.CiviliansCaught * config.BiomassPerCivilian + bonus;
             game.DecoyTimeLeft = 0f;
+                game.BlackoutTime = 0f;
+                game.FearTime = 0f;
         }
 
         /// <summary>
@@ -408,8 +421,10 @@ namespace HordeSimulator.ECS
             {
                 game.Phase = GamePhase.RoundOver;
                 game.BiomassEarned = game.UnitsKilled * config.BiomassPerKill + game.CiviliansCaught * config.BiomassPerCivilian;
-                game.CarriedUnits = game.UnitsAlive;
+                game.CarriedUnits = (int)(game.UnitsAlive * math.saturate(config.RoundCarryFraction));
                 game.DecoyTimeLeft = 0f;
+                game.BlackoutTime = 0f;
+                game.FearTime = 0f;
                 return;
             }
             EndBattle(ref game, config, victory: false);
@@ -429,11 +444,14 @@ namespace HordeSimulator.ECS
             game.CitadelDestroyed = 0;
             game.ResultBanked = 0;
             game.DecoyTimeLeft = 0f;
+                game.BlackoutTime = 0f;
+                game.FearTime = 0f;
             game.RequestRefit = 1;
             game.RequestClearUnits = 1;
             game.RequestSpawn = 1;
             game.CiviliansCaught = 0;
             game.CiviliansEscaped = 0;
+            game.NoShelterTime = 0f;
             game.RaidPoints = config.BaseRaidPoints + config.RaidPointsPerWave * (game.Wave - 1) + upgrades.BonusRaidPoints;
             for (int i = 0; i < charges.Length; i++)
             {

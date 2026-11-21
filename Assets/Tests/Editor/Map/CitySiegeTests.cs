@@ -106,10 +106,10 @@ namespace HordeSimulator.Tests
         private DynamicBuffer<FlowFieldCellComponent> Flow =>
             Em.GetBuffer<FlowFieldCellComponent>(Em.CreateEntityQuery(typeof(FlowFieldTagComponent)).GetSingletonEntity());
 
-        private void Send(GameCommandType type)
+        private void Send(GameCommandType type, int arg = 0, float2 pos = default)
         {
             Em.CompleteAllTrackedJobs();
-            Em.GetBuffer<GameCommand>(GameEntity).Add(new GameCommand { Type = type });
+            Em.GetBuffer<GameCommand>(GameEntity).Add(new GameCommand { Type = type, Arg = arg, Position = pos });
         }
 
         private static CityMap Rasterize(string id)
@@ -125,7 +125,7 @@ namespace HordeSimulator.Tests
         }
 
         /// <summary>Boot, load the city, end in Preparation (default spawn), then start the battle.</summary>
-        private void BootAndStart(CityMap city, Vector2Int site, int units)
+        private void BootAndStart(CityMap city, Vector2Int site, int units, bool start = true)
         {
             CreateSceneSingletons(units);
             Step(1);
@@ -135,6 +135,7 @@ namespace HordeSimulator.Tests
             Step(2);
             Assert.AreEqual(GamePhase.Preparation, Game.Phase);
             Assert.AreEqual(units, Game.UnitsAlive, "default spawn places the whole horde");
+            if (!start) return;
             Send(GameCommandType.StartBattle);
             Step(1);
             Assert.AreEqual(GamePhase.Battle, Game.Phase);
@@ -220,6 +221,116 @@ namespace HordeSimulator.Tests
 
             Assert.Less(end, start * 0.7f, "mean citadel distance dropped by at least 30%");
             Assert.AreEqual(0, maxBad, "units only ever stand on walkable cells");
+        }
+
+        /// <summary>
+        /// Balance (İş 4e): a whole siege on Kadıköy, round by round, the player only sends the horde
+        /// (no abilities). Target: no city falls in round 1, a decent horde can take it within 6 rounds.
+        /// Prints [CampaignReport] lines.
+        /// </summary>
+        [TestCase("kadikoy", false)]
+        [TestCase("paris-cite", false)]
+        [TestCase("rothenburg", false)]
+        [TestCase("kadikoy", true)]
+        [TestCase("paris-cite", true)]
+        [TestCase("rothenburg", true)]
+        public void CitySiege_Campaign_Report(string id, bool tunnels)
+        {
+            var city = Rasterize(id);
+            var suit = MapSuitability.Check(city, 160);
+            Assert.IsTrue(suit.Ok, suit.ReasonTr);
+            BootAndStart(city, suit.Site, 10000, start: false);
+            if (tunnels) BuyTunnels();
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            int fellIn = 0;
+            int shelters0 = Shelters();
+            int civ0 = Game.CiviliansAlive;
+            for (int round = 1; round <= GameConfig.Default.MaxRounds; round++)
+            {
+                int start = Game.UnitsAlive;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                int frames = 0;
+                int dug = 0;
+                while (Game.Phase == GamePhase.Battle && frames < 600 * 30)
+                {
+                    Step(30); frames += 30;
+                    // the "active player": a tunnel next to a standing shelter every 20 s after the first 15 s
+                    if (tunnels && Game.BattleTime > 15f + dug * 20f && TunnelCharges() > 0 && ShelterExit(out float2 exit))
+                    {
+                        Send(GameCommandType.UseAbility, (int)AbilityType.Tunnel, exit);
+                        dug++;
+                    }
+                }
+                bool timedOut = Game.Phase == GamePhase.Battle;
+                var g = Game;
+                Debug.Log($"[CampaignReport] city={id} tunnels={tunnels} round={round} start={start} t={g.BattleTime.ToString("0", Inv)}s " +
+                          $"result={(timedOut ? "Timeout" : g.Phase.ToString())} alive={g.UnitsAlive} caught={g.CiviliansCaught} " +
+                          $"civilians={g.CiviliansAlive}/{civ0} shelters={Shelters()}/{shelters0} army={Em.GetBuffer<DefenderElement>(CastleEntity).Length} " +
+                          $"ai=[{AiLog()}] sim={watch.ElapsedMilliseconds}ms");
+                if (timedOut) { Send(GameCommandType.Surrender); Step(1); }
+                if (Game.Phase == GamePhase.Victory) { fellIn = round; break; }
+                if (Game.Phase != GamePhase.RoundOver) break;
+                Send(GameCommandType.Continue);
+                Step(3);
+                if (tunnels) BuyTunnels();
+                Send(GameCommandType.StartBattle);
+                Step(1);
+            }
+            Debug.Log($"[CampaignReport] city={id} tunnels={tunnels} fellInRound={fellIn}");
+            Assert.AreNotEqual(1, fellIn, "no city falls in the first round");
+        }
+
+        private void BuyTunnels()
+        {
+            for (int k = 0; k < 6 && Game.RaidPoints >= AbilityCatalog.Cost(AbilityType.Tunnel); k++)
+            {
+                Send(GameCommandType.BuyCharge, (int)AbilityType.Tunnel);
+                Step(1);
+            }
+        }
+
+        private int TunnelCharges()
+        {
+            foreach (var c in Em.GetBuffer<AbilityCharge>(GameEntity))
+                if (c.Type == AbilityType.Tunnel) return c.Charges;
+            return 0;
+        }
+
+        /// <summary>An open street cell a few cells from a standing shelter (the player's tunnel target).</summary>
+        private bool ShelterExit(out float2 exit)
+        {
+            exit = default;
+            var data = Battlefield;
+            foreach (var s in Em.GetBuffer<WallSegment>(CastleEntity))
+            {
+                if (s.Kind != SegmentKind.SafeZone || !s.Blocks) continue;
+                float reach = math.cmax(s.Max - s.Min) * 0.5f + 3f;
+                for (int k = 0; k < 8; k++)
+                {
+                    float a = k * math.PI / 4f;
+                    var p = s.Center + new float2(math.cos(a), math.sin(a)) * reach;
+                    if (DefenderUnits.Nearest(DefenderKind.Soldier, p, 2, data.Terrain, data.CellSegment, data.Width, data.Height, out exit))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private int Shelters()
+        {
+            int n = 0;
+            foreach (var s in Em.GetBuffer<WallSegment>(CastleEntity))
+                if (s.Kind == SegmentKind.SafeZone && s.Destroyed == 0) n++;
+            return n;
+        }
+
+        private string AiLog()
+        {
+            string ai = "";
+            foreach (var c in Em.GetBuffer<DefenseCharge>(CastleEntity))
+                if (c.Used > 0) ai += $"{c.Type}:{c.Used} ";
+            return ai.Trim();
         }
 
         [TestCase("kadikoy")]

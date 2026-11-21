@@ -49,4 +49,4 @@ Tünel (küçük bir grup barikatın arkasından çıkar), dev (barikat kıran b
 2. **4b:** yapay zekâ yerleşimi.
 3. **4c:** bombardımanlar. ✅ (21 Kasım)
 4. **4d:** hareketli birlikler. ✅ (21 Kasım)
-5. **4e:** oyuncu yetenekleri ve denge (hedef: hiçbir şehir tek turda düşmez).
+5. **4e:** oyuncu yetenekleri ve denge (hedef: hiçbir şehir tek turda düşmez). ✅ (21 Kasım; Dev, İş 5 ile gelecek)

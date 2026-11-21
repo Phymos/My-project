@@ -44,6 +44,7 @@ namespace HordeSimulator.ECS
                 tower.Timer -= dt;
                 if (tower.Timer > 0f) { towers[t] = tower; continue; }
 
+                if (game.Blinded(tower.Position)) { tower.Timer = 0.25f; towers[t] = tower; continue; } // Blackout
                 if (FindDensest(data, tower.Position, tower.Range, out float2 target, out int density) && density > 0)
                 {
                     zones.Add(new DamageZone

@@ -335,3 +335,17 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
 - **Ordu** (`ArmyRound` = 4 turundan sonra, yani 5. ve 6. tur): tur başlamadan her sığınağa 4, her barikata 5 asker yerleşir (en çok 72); ayrıca paraşüt ve helikopter hakkı birer artar. HUD'daki "Ordu bu turun sonunda geliyor" ile uyumlu.
 - Görseller: asker zeytin yeşili, polis lacivert + beyaz şapka, tekne gri gövde + kabin, helikopter dönen pervaneli (7 m yükseklikte); paraşütçüler ilk 2.5 sn gökten süzülür. Mermiler düz, ince çizgi (tüfeklerin üçte biri çizilir).
 - Denge 4e'ye kaldı (100 paraşütçü + ordu güçlü olabilir).
+
+### İş 4e: oyuncu yetenekleri ve denge (21 Kasım)
+- **Yeni oyuncu yetenekleri** (`AbilityType` 6–8, hazırlıkta akın puanıyla alınır, kısayol N / M / ,):
+  - **Tünel** (3 AP): sürünün %15'i (en çok 800) hedefteki açık sokakta çıkar (çatı, su ya da savunma yapısı olamaz; yakında açık hücre yoksa reddedilir). Barikatları atlamak için.
+  - **Karartma** (2 AP): 14 hücre yarıçapta 6 sn boyunca okçular ve nişancı birlikler (asker, polis, tekne, helikopter) ateş edemez. Şövalyeler ve bombardımanlar etkilenmez.
+  - **Korku Dalgası** (2 AP): 12 hücre yarıçapta siviller 5 sn donar (kaçamaz, sığınağa giremez, yakalanabilir).
+  - **Dev** (barikat kıran birim) İş 5'e (yeni sürü türleri) kaldı.
+- **Kural düzeltmesi:** son sığınak düştükten 30 sn sonra (`CivilianEvacSeconds`) dışarıda kalan siviller kaçmış sayılır ve şehir düşer. Önceden kapalı avlulara sıkışan siviller (ne kaçabilen ne yakalanabilen) şehrin hiç düşmemesine yol açıyordu.
+- **Denge değerleri** (`GameConfig`):
+  - `RoundCarryFraction` = 0.5: hayatta kalanların yarısı sonraki tura geçer. Önceden %100'dü ve sürü 34 bine şişiyordu.
+  - `HordeGrowthPerRound` = 0.25: kuşatmada temel sürü her tur %25 büyür (10k, 12.5k … 22.5k), savunmanın büyümesine karşılık.
+  - `CityArcherMul` = 2: şehir okçularının ok sayısı. `ShelterArchers` = 4: sığınaklar çatıdan kendini savunur (bütçeden yemez). `CityShelterHealthMul` = 1.5.
+  - Önceki hâlinde sabırlı bir oyuncu Kadıköy'ü tek turda (~6 dk) alıyordu; savunma sürünün yalnızca %30'unu öldürüyordu.
+- **Kampanya raporu** `CitySiegeTests.CitySiege_Campaign_Report` (Kadıköy, Paris, Rothenburg; pasif oyuncu ve "her 20 sn'de sığınağın yanına tünel kazan" botu; tur başına 600 sn sınır). Tek doğrulama: hiçbir şehir 1. turda düşmüyor. Güncel sonuç: Kadıköy 2. tur (pasif) / 4. tur (tünel), Rothenburg 2. tur, Paris 6 turda düşmüyor (köprüler tutuluyor, 2. turdan sonra hiç ilerleme yok). Sistem çok hassas; asıl ayar oyun testinde yapılmalı.

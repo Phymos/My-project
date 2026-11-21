@@ -573,7 +573,7 @@ namespace HordeSimulator.Tests
             Step(1);
             Assert.AreEqual(GamePhase.RoundOver, Game.Phase, "retreat ends the round, not the siege");
             int carried = Game.CarriedUnits;
-            Assert.AreEqual(Game.UnitsAlive, carried);
+            Assert.AreEqual((int)(Game.UnitsAlive * GameConfig.Default.RoundCarryFraction), carried, "half of the survivors join the next round");
             alive = Game.CiviliansAlive;
 
             Send(GameCommandType.Continue);
@@ -584,7 +584,7 @@ namespace HordeSimulator.Tests
             Assert.AreSame(plan, CityDefensePlanner.LastPlan, "no new plan between rounds");
             Assert.AreEqual(160, Grid.GridWidth, "the window stays during a siege");
             Assert.AreEqual(alive, Game.CiviliansAlive, "dead civilians stay dead, nobody new arrives");
-            Assert.AreEqual(50 + carried, Game.UnitsSpawned, "survivors join the new arrivals");
+            Assert.AreEqual((int)(50 * (1f + GameConfig.Default.HordeGrowthPerRound)) + carried, Game.UnitsSpawned, "the horde grows, survivors join the new arrivals");
 
             segs = Em.GetBuffer<WallSegment>(CastleEntity);
             Assert.AreEqual(0, segs[barricade].Destroyed, "fallen barricades are rebuilt");
@@ -641,6 +641,47 @@ namespace HordeSimulator.Tests
             units = Em.GetBuffer<DefenderElement>(CastleEntity);
             for (int i = 0; i < units.Length; i++)
                 Assert.LessOrEqual(Unity.Mathematics.math.distance(units[i].Position, units[i].Home), units[i].Leash + 0.5f);
+        }
+
+        [Test]
+        public void Tunnel_BringsAGroupUpBehindTheBarricades()
+        {
+            BootCity(400);
+            Send(GameCommandType.BuyCharge, (int)AbilityType.Tunnel);
+            Step(1);
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            Em.CompleteAllTrackedJobs();
+            var plan = CityDefensePlanner.LastPlan;
+            var segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            int shelter = -1;
+            for (int s = 0; s < segs.Length; s++) if (segs[s].Kind == SegmentKind.SafeZone) { shelter = s; break; }
+            Assert.GreaterOrEqual(shelter, 0);
+            var exitWanted = segs[shelter].Center + new Unity.Mathematics.float2(segs[shelter].Max.x - segs[shelter].Min.x + 3, 0);
+
+            Send(GameCommandType.UseAbility, (int)AbilityType.Tunnel, exitWanted);
+            Step(2);
+            Em.CompleteAllTrackedJobs();
+            var xs = Em.CreateEntityQuery(typeof(UnitComponent), typeof(Unity.Transforms.LocalTransform))
+                .ToComponentDataArray<Unity.Transforms.LocalTransform>(Unity.Collections.Allocator.Temp);
+            int near = 0;
+            foreach (var x in xs)
+                if (Unity.Mathematics.math.distance(x.Position.xz, exitWanted) < 9f) near++;
+            int expected = (int)(xs.Length * AbilityCatalog.TunnelShare);
+            Assert.Greater(near, expected / 2, $"about {expected} units come up at the exit, got {near}");
+            Assert.Less(near, xs.Length / 2, "only a small group, not the horde");
+        }
+
+        [Test]
+        public void Blackout_And_FearWave_CoverTheirArea()
+        {
+            var g = new GameState { BlackoutCenter = new Unity.Mathematics.float2(50, 50), BlackoutTime = 1f,
+                FearCenter = new Unity.Mathematics.float2(10, 10), FearTime = 1f };
+            Assert.IsTrue(g.Blinded(new Unity.Mathematics.float2(55, 50)));
+            Assert.IsFalse(g.Blinded(new Unity.Mathematics.float2(50 + AbilityCatalog.BlackoutRadius + 1, 50)));
+            Assert.IsTrue(g.Frightened(new Unity.Mathematics.float2(12, 10)));
+            g.FearTime = 0f;
+            Assert.IsFalse(g.Frightened(new Unity.Mathematics.float2(12, 10)), "only while it lasts");
         }
 
         private int HordeBridgeFreeLayoutVersion() =>

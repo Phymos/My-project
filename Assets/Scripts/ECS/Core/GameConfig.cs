@@ -86,6 +86,12 @@ namespace HordeSimulator.ECS
         public float CivilianSpeedMax;
         public float CivilianMaxDelay;       // seconds after the siege starts before the last ones react
         public float CivilianCatchRate;      // per horde unit in the same cell, per second
+        public float CivilianEvacSeconds;    // after the last shelter falls, whoever is still outside counts as escaped (the city falls)
+        public int ShelterArchers;           // city shelters defend themselves from the roof (free, not from the budget)
+        public float CityArcherMul;          // city garrisons: arrows per volley multiplier (İş 4e balance)
+        public float CityShelterHealthMul;   // city shelters: health multiplier (İş 4e balance)
+        public float RoundCarryFraction;
+        public float HordeGrowthPerRound;    // city siege: +x base units per round (0.25 = +25%)     // share of the surviving horde that joins the next round (İş 4e balance)
         public float BiomassPerCivilian;
 
         public static GameConfig Default => new GameConfig
@@ -156,6 +162,12 @@ namespace HordeSimulator.ECS
             CivilianSpeedMax = 3.2f,
             CivilianMaxDelay = 6f,
             CivilianCatchRate = 0.6f,
+            CivilianEvacSeconds = 30f,
+            RoundCarryFraction = 0.5f,
+            HordeGrowthPerRound = 0.25f,
+            CityArcherMul = 2f,
+            ShelterArchers = 4,
+            CityShelterHealthMul = 1.5f,
             BiomassPerCivilian = 0.5f
         };
     }

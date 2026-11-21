@@ -82,7 +82,7 @@ namespace HordeSimulator.ECS
 
                 // attack
                 k.ShotTimer -= dt;
-                if (landed && k.ShotTimer <= 0f)
+                if (landed && k.ShotTimer <= 0f && !(st.Range > 0f && game.Blinded(k.Position))) // Blackout: shooters see nothing
                 {
                     k.ShotTimer = st.Interval;
                     if (st.Range <= 0f)

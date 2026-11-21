@@ -18,9 +18,10 @@ namespace HordeSimulator.Presentation
         private static readonly AbilityType[] AbilityOrder =
         {
             AbilityType.AcidSpit, AbilityType.FrenzyRush, AbilityType.DecoySwarm,
-            AbilityType.Carapace, AbilityType.CorpseDetonation
+            AbilityType.Carapace, AbilityType.CorpseDetonation,
+            AbilityType.Tunnel, AbilityType.Blackout, AbilityType.FearWave
         };
-        private static readonly Key[] AbilityKeys = { Key.Z, Key.X, Key.C, Key.V, Key.B };
+        private static readonly Key[] AbilityKeys = { Key.Z, Key.X, Key.C, Key.V, Key.B, Key.N, Key.M, Key.Comma };
 
         private GUIStyle _label, _title, _small, _button, _box, _big;
         private Texture2D _white;
@@ -354,7 +355,8 @@ namespace HordeSimulator.Presentation
             DrawCastleIntel(new Rect(w - 396, 116, 380, 250), showLog: true);
 
             // ---- ability cards ----
-            float cardW = 150, cardH = 92, gap = 10;
+            float gap = 10, cardH = 92;
+            float cardW = Mathf.Min(150f, (w - 40f) / AbilityOrder.Length - gap);
             float total = AbilityOrder.Length * cardW + (AbilityOrder.Length - 1) * gap;
             float x = w * 0.5f - total * 0.5f;
             float y = h - cardH - 16;
@@ -572,6 +574,9 @@ namespace HordeSimulator.Presentation
             AbilityType.DecoySwarm => "Sahte Akın",
             AbilityType.Carapace => "Zırh Kabuğu",
             AbilityType.CorpseDetonation => "Ceset Patlatma",
+            AbilityType.Tunnel => "Tünel",
+            AbilityType.Blackout => "Karartma",
+            AbilityType.FearWave => "Korku Dalgası",
             _ => t.ToString()
         };
 
@@ -582,6 +587,9 @@ namespace HordeSimulator.Presentation
             AbilityType.DecoySwarm => "Sürünün %30'u 8 sn oraya akar",
             AbilityType.Carapace => "Alandakilere kalkan",
             AbilityType.CorpseDetonation => "Cesetleri patlatıp surlara vurur",
+            AbilityType.Tunnel => "Sürünün %15'i hedefte çıkar",
+            AbilityType.Blackout => "Alandaki okçu/asker 6 sn kör",
+            AbilityType.FearWave => "Alandaki siviller 5 sn donar",
             _ => ""
         };
 
