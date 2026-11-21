@@ -61,6 +61,7 @@ namespace HordeSimulator.ECS
         public int MapWindowMax;             // never larger than this (full map is 320)
         public SpawnRule SpawnRule;
         public int SpawnMinDistance;         // cells from the citadel center
+        public int SpawnDistrictMargin;      // cells from the edge of the protected district (city maps)
         public int SpawnEdgeDepth;           // Edge rule: cells from the window border
         public int UnitsPerSpawnCell;
 
@@ -129,6 +130,7 @@ namespace HordeSimulator.ECS
             MapWindowMax = 320,
             SpawnRule = SpawnRule.FreePoint,
             SpawnMinDistance = 60,
+            SpawnDistrictMargin = 30,
             SpawnEdgeDepth = 3,
             UnitsPerSpawnCell = 8,
 

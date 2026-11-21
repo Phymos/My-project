@@ -94,6 +94,24 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void District_KeepsMarginFromItsEdges()
+        {
+            const int w = 240, h = 240;
+            var center = new int2(120, 120);
+            var half = new int2(40, 40);
+            var flow = OpenFlow(w, h);
+            var cfg = Config(SpawnRule.FreePoint);
+            cfg.SpawnDistrictMargin = 30;
+
+            Assert.IsFalse(SpawnRules.IsAllowed(new int2(165, 165), w, h, center, cfg, flow, half),
+                "63 cells from the center but only 5 from the district corner");
+            Assert.IsFalse(SpawnRules.IsAllowed(new int2(181, 120), w, h, center, cfg, flow, half), "21 cells from the edge");
+            Assert.IsTrue(SpawnRules.IsAllowed(new int2(191, 120), w, h, center, cfg, flow, half), "31 cells from the edge");
+            Assert.IsTrue(SpawnRules.IsAllowed(new int2(165, 165), w, h, center, cfg, flow), "no district: center rule only");
+            flow.Dispose();
+        }
+
+        [Test]
         public void Edge_RejectsInterior()
         {
             // width 172: cell x=161 is 61 cells from the citadel but 10 cells from the east edge

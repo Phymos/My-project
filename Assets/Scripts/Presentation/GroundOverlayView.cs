@@ -113,7 +113,7 @@ namespace HordeSimulator.Presentation
                 if (cursor.x >= 0)
                 {
                     bool ok = HordeBridge.TryGetFlow(out var flow) && flow.Length == n &&
-                              SpawnRules.IsAllowed(cursor, data.Width, data.Height, HordeBridge.Grid.TargetCell, HordeBridge.Config, flow);
+                              SpawnRules.IsAllowed(cursor, data.Width, data.Height, HordeBridge.Grid.TargetCell, HordeBridge.Config, flow, HordeBridge.Grid.ProtectHalf);
                     PaintRing(cursor, HordeHUD.BrushRadius, data.Width, data.Height, ok ? PreviewOk : PreviewBad);
                 }
             }
@@ -141,7 +141,7 @@ namespace HordeSimulator.Presentation
                     if (f.IsWalkable == 1 && f.Distance < float.MaxValue)
                     {
                         var cell = new int2(i % width, i / width);
-                        c = SpawnRules.IsAllowed(cell, width, height, grid.TargetCell, cfg, flow) ? MaskAllowed : MaskForbidden;
+                        c = SpawnRules.IsAllowed(cell, width, height, grid.TargetCell, cfg, flow, grid.ProtectHalf) ? MaskAllowed : MaskForbidden;
                     }
                     else if (f.IsWalkable == 1)
                     {

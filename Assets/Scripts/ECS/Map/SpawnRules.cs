@@ -8,7 +8,8 @@ namespace HordeSimulator.ECS
     /// Cells are grid (== world, GridOrigin 0) coordinates of the current window.
     /// A spawn cell must be inside the window, walkable, reachable (finite flow field
     /// <see cref="FlowFieldCellComponent.Distance"/>) and at least <see cref="GameConfig.SpawnMinDistance"/>
-    /// cells (Euclidean) from the citadel center. <see cref="SpawnRule.Edge"/> additionally requires
+    /// cells (Euclidean) from the citadel center and, on city maps, <see cref="GameConfig.SpawnDistrictMargin"/>
+    /// cells from the fortified district's rectangle (half extents <c>protectHalf</c>). <see cref="SpawnRule.Edge"/> additionally requires
     /// the cell to lie in the outer <see cref="GameConfig.SpawnEdgeDepth"/> cells of the window.
     /// The rule applies to the chosen cell only; <see cref="CollectSpawnCells"/> may spread into the
     /// forbidden ring.
@@ -16,7 +17,7 @@ namespace HordeSimulator.ECS
     public static class SpawnRules
     {
         public static bool IsAllowed(int2 cell, int width, int height, int2 citadelCell, in GameConfig cfg,
-            NativeArray<FlowFieldCellComponent> flow)
+            NativeArray<FlowFieldCellComponent> flow, int2 protectHalf = default)
         {
             if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) return false;
             int idx = cell.y * width + cell.x;
@@ -28,6 +29,15 @@ namespace HordeSimulator.ECS
             float min = math.max(0, cfg.SpawnMinDistance);
             if (math.lengthsq(d) < min * min) return false;
 
+            // city maps: also keep a margin from the edge of the fortified district (a square district's
+            // corners reach far past the center distance)
+            if (protectHalf.x > 0 || protectHalf.y > 0)
+            {
+                float2 outside = math.max(math.abs(d) - new float2(protectHalf), 0f);
+                float margin = math.max(0, cfg.SpawnDistrictMargin);
+                if (math.lengthsq(outside) < margin * margin) return false;
+            }
+
             if (cfg.SpawnRule == SpawnRule.Edge)
             {
                 int edge = math.min(math.min(cell.x, cell.y), math.min(width - 1 - cell.x, height - 1 - cell.y));
@@ -38,7 +48,7 @@ namespace HordeSimulator.ECS
 
         /// <summary>The allowed cell farthest from the citadel (first in row order on ties), or int2(-1).</summary>
         public static int2 DefaultPoint(int width, int height, int2 citadelCell, in GameConfig cfg,
-            NativeArray<FlowFieldCellComponent> flow)
+            NativeArray<FlowFieldCellComponent> flow, int2 protectHalf = default)
         {
             int2 best = new int2(-1);
             long bestSq = -1;
@@ -49,7 +59,7 @@ namespace HordeSimulator.ECS
                 int2 d = cell - citadelCell;
                 long sq = (long)d.x * d.x + (long)d.y * d.y;
                 if (sq <= bestSq) continue;
-                if (!IsAllowed(cell, width, height, citadelCell, cfg, flow)) continue;
+                if (!IsAllowed(cell, width, height, citadelCell, cfg, flow, protectHalf)) continue;
                 bestSq = sq;
                 best = cell;
             }

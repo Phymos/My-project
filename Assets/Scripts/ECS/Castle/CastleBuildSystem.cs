@@ -85,12 +85,20 @@ namespace HordeSimulator.ECS
                     // spawn rules and the fallback flow target use the fortified district's center
                     var g = grid;
                     g.TargetCell = (int2)plan.District.Center;
+                    g.ProtectHalf = new int2(plan.District.Width / 2, plan.District.Height / 2);
                     SystemAPI.SetSingleton(g);
                     grid = g;
                 }
             }
             if (citadel < 0)
             {
+                if (grid.ProtectHalf.x != 0 || grid.ProtectHalf.y != 0)
+                {
+                    var g = grid;
+                    g.ProtectHalf = int2.zero;
+                    SystemAPI.SetSingleton(g);
+                    grid = g;
+                }
                 CastleLayout.Build(ctx, segments, towers, out citadel);
                 CastleLayout.Translate(segments, towers, mapState.CastleOffset);
                 if (cityDefense) FillTerrain(data.Terrain, grid.GridWidth, grid.GridHeight, map, mapState, clearPlaza: true);

@@ -284,3 +284,5 @@ Tasarım: `Docs/specs/2026-11-20-vatandaslar-tasarim.md`. Yavuz "istediğin gibi
 - `UnitComponent.cs`: `UnitHealth`, `UnitModifiers`, `UnitState` eklendi. `UnitAuthoring` bunları bake ediyor. Eski bake edilmiş prefab için spawn sistemi eksik bileşenleri kendisi ekliyor.
 - `UnitSpawnSystem` artık dalga bazlı: hazırlıkta seçilen koridora diziliyor.
 - `HordeSimulator.asmdef` dosyasına `Unity.InputSystem` referansı eklendi (proje sadece yeni Input System kullanıyor).
+
+- **Doğma mesafesi (21 Kasım):** şehir haritalarında sürü, savunulan mahallenin kenarından en az `SpawnDistrictMargin` (30 hücre ≈ 75 m) uzakta doğar; eskiden yalnızca merkezden 60 hücreye bakılıyordu ve kare mahallenin köşesine 3 hücre yakın doğulabiliyordu (`GridSettingsComponent.ProtectHalf`).
