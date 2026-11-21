@@ -37,6 +37,64 @@ namespace HordeSimulator.Presentation
         private Transform _targetPreview;
         private readonly BuildingInspector _inspector = new BuildingInspector();
         private GUIStyle _inspectTitle;
+
+        // big moment (a shelter falls): a banner and a short slow motion
+        private string _bannerTitle, _bannerSub;
+        private float _bannerAt = -100f, _slowUntil;
+        private GUIStyle _bannerStyle, _bannerSubStyle;
+        private const float BannerSeconds = 2.8f, SlowSeconds = 0.8f, SlowFactor = 0.25f;
+
+        private void OnEnable() => FxView.BigMoment += OnBigMoment;
+        private void OnDisable() => FxView.BigMoment -= OnBigMoment;
+
+        private void OnBigMoment(string title, string sub)
+        {
+            _bannerTitle = title;
+            _bannerSub = sub;
+            _bannerAt = Time.unscaledTime;
+            _slowUntil = Time.unscaledTime + SlowSeconds;
+        }
+
+        /// <summary>Slow motion on top of the chosen speed while it lasts (battle only, not while paused).</summary>
+        private void UpdateSlowMotion(in GameState game)
+        {
+            if (_slowUntil <= 0f) return;
+            bool battle = game.Phase == GamePhase.Battle;
+            if (Time.unscaledTime < _slowUntil && battle)
+            {
+                if (!_paused) Time.timeScale = _speed * SlowFactor;
+                return;
+            }
+            _slowUntil = 0f;
+            Time.timeScale = battle ? (_paused ? 0f : _speed) : 1f;
+        }
+
+        private void DrawBanner(float w, float h)
+        {
+            float age = Time.unscaledTime - _bannerAt;
+            if (age < 0f || age > BannerSeconds || string.IsNullOrEmpty(_bannerTitle)) return;
+            float a = Mathf.Clamp01(age / 0.15f) * Mathf.Clamp01((BannerSeconds - age) / 0.8f);
+            if (_bannerStyle == null)
+            {
+                _bannerStyle = new GUIStyle(_label) { fontSize = 58, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                _bannerSubStyle = new GUIStyle(_label) { fontSize = 22, alignment = TextAnchor.MiddleCenter };
+            }
+            float scale = 1f + 0.08f * (1f - Mathf.Clamp01(age / 0.3f)); // a small punch-in
+            var old = GUI.color;
+            var oldMatrix = GUI.matrix;
+            var pivot = new Vector2(w * 0.5f, h * 0.3f);
+            GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), pivot * _scale);
+            GUI.color = new Color(0f, 0f, 0f, 0.55f * a);
+            GUI.DrawTexture(new Rect(0, h * 0.3f - 52, w, 104), _white);
+            GUI.color = new Color(0f, 0f, 0f, 0.8f * a);
+            GUI.Label(new Rect(3, h * 0.3f - 42 + 3, w, 64), _bannerTitle, _bannerStyle);
+            GUI.color = new Color(1f, 0.92f, 0.55f, a);
+            GUI.Label(new Rect(0, h * 0.3f - 42, w, 64), _bannerTitle, _bannerStyle);
+            GUI.color = new Color(1f, 1f, 1f, 0.9f * a);
+            GUI.Label(new Rect(0, h * 0.3f + 20, w, 28), _bannerSub, _bannerSubStyle);
+            GUI.matrix = oldMatrix;
+            GUI.color = old;
+        }
         private float _speed = 1f;
         private bool _paused;
         private bool _noSubScene;
@@ -55,6 +113,7 @@ namespace HordeSimulator.Presentation
             var kb = Keyboard.current;
 
             _inspector.Refresh();
+            UpdateSlowMotion(game);
             if (game.Phase == GamePhase.MapSelect) _inspector.Clear();
             if (kb != null && kb.escapeKey.wasPressedThisFrame && _targeting == AbilityType.None) _inspector.Clear();
 
@@ -170,6 +229,7 @@ namespace HordeSimulator.Presentation
             DrawChangeMap(game);
             DrawInspector();
             DrawLog(w, h, game);
+            DrawBanner(w, h);
             DrawAttribution(w, h);
             HandleGroundClick(game);
         }

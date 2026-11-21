@@ -383,3 +383,11 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
 - `HordeSimulator.asmdef`'e URP Core/Universal runtime referansları eklendi.
 - Önizleme editörde render edildi; oyunda ayar (renkler, bulanıklık gücü, gölge koyuluğu) muhtemelen gerekecek.
 
+## Görsel yenileme 5: büyük anlar
+
+- `CollapseEffects` (FxView altında): iki parçacık sistemi. Toz bulutu yapının tabanından ve yüksekliği boyunca yayılıp havada asılı kalır; moloz küpleri fırlar, sokağa düşüp seker ve gölge düşürür. Boyut ayak izine ve güce göre. Materyaller `Resources/FxDust.mat` ve `FxDebris.mat` (URP parçacık shader'ları paketlenmiş oyunda da kalsın diye).
+  - Sistemler emisyon kapalıyken "oynar" tutulur; aksi halde ilk `Emit` yutuluyordu.
+- Kamera sarsıntısı (`StrategyCameraController.Shake`, "trauma" modeli, ölçeklenmemiş zaman): top mermisi 0,12, mancınık 0,2, barikat 0,25, hava bombası 0,35, bina 0,45, sığınak 0,75, citadel 0,9.
+- Sığınak (ve citadel) düşünce `FxView.BigMoment` → HUD'da büyük başlık ("SIĞINAK DÜŞTÜ – Vatandaşlar sokağa döküldü", ~2,8 sn) ve 0,8 sn boyunca seçili hızın 1/4'ü ağır çekim (sadece savaşta, duraklatılmışken değil).
+- Bomba, top mermisi ve mancınık da küçük toz/taş patlaması çıkarır.
+

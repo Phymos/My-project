@@ -32,6 +32,13 @@ namespace HordeSimulator.Presentation
         private GamePhase _seenPhase = GamePhase.Boot;
         private int _seenWave = -1;
 
+        /// <summary>Screen shake "trauma" 0..1 (big moments add to it, it fades in about a second).</summary>
+        private static float _trauma;
+        private float _shakeTime;
+
+        /// <summary>Shakes the camera: 0.2 a thud, 0.5 a building coming down, 1 the biggest moment.</summary>
+        public static void Shake(float amount) => _trauma = Mathf.Clamp01(_trauma + amount);
+
         private void Start()
         {
             _homeFocus = focus;
@@ -142,8 +149,22 @@ namespace HordeSimulator.Presentation
         private void Apply()
         {
             var rotation = Quaternion.Euler(pitch, yaw, 0f);
+            var position = focus - rotation * Vector3.forward * distance;
+            if (_trauma > 0f)
+            {
+                // squared trauma: small hits barely move, big ones really shake; smooth noise, unscaled time
+                float dt = Time.unscaledDeltaTime;
+                _shakeTime += dt * 22f;
+                float k = _trauma * _trauma;
+                float amp = k * distance * 0.012f;
+                var offset = new Vector3(Mathf.PerlinNoise(_shakeTime, 1.3f) - 0.5f, Mathf.PerlinNoise(4.1f, _shakeTime) - 0.5f,
+                    Mathf.PerlinNoise(_shakeTime, 7.7f) - 0.5f) * 2f * amp;
+                position += offset;
+                rotation *= Quaternion.Euler(0f, 0f, (Mathf.PerlinNoise(9.2f, _shakeTime) - 0.5f) * 2f * k * 1.5f);
+                _trauma = Mathf.Max(0f, _trauma - dt * 1.3f);
+            }
             transform.rotation = rotation;
-            transform.position = focus - rotation * Vector3.forward * distance;
+            transform.position = position;
         }
 
         /// <summary>Ground point under the mouse (y = 0 plane), for ability targeting.</summary>

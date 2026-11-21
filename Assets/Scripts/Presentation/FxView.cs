@@ -33,6 +33,11 @@ namespace HordeSimulator.Presentation
         }
 
         public static readonly List<LogLine> Log = new List<LogLine>();
+
+        /// <summary>A moment worth stopping for (a shelter falls): big title and subtitle for the HUD's banner.</summary>
+        public static event System.Action<string, string> BigMoment;
+
+        private CollapseEffects _collapse;
         private const int MaxLog = 7;
 
         private readonly List<Ring> _rings = new List<Ring>();
@@ -46,6 +51,8 @@ namespace HordeSimulator.Presentation
             _root = new GameObject("FxView").transform;
             _events = new NativeList<FxEvent>(64, Allocator.Persistent);
             _lineMaterial = MaterialFactory.Transparent(new Color(1f, 0.85f, 0.45f, 0.9f), additive: true);
+            _collapse = new GameObject("CollapseEffects").AddComponent<CollapseEffects>();
+            _collapse.transform.SetParent(_root, false);
             Log.Clear();
         }
 
@@ -100,6 +107,8 @@ namespace HordeSimulator.Presentation
                     break;
                 case FxType.CatapultImpact:
                     SpawnRing(at, new Color(1f, 0.35f, 0.15f, 0.9f), 0.5f, e.Radius * 1.3f, 0.7f);
+                    _collapse.Blast(at, e.Radius);
+                    StrategyCameraController.Shake(0.2f);
                     AddLog("Mancınık taşı düştü!", new Color(1f, 0.45f, 0.35f));
                     break;
                 case FxType.OilPour:
@@ -109,6 +118,8 @@ namespace HordeSimulator.Presentation
                 case FxType.AirBomb:
                     SpawnRing(at, new Color(1f, 0.25f, 0.1f, 0.95f), 0.5f, e.Radius * 1.6f, 0.9f);
                     SpawnRing(at, new Color(1f, 0.85f, 0.4f, 0.8f), 0.3f, e.Radius * 0.8f, 0.5f);
+                    _collapse.Blast(at, e.Radius);
+                    StrategyCameraController.Shake(0.35f);
                     AddLog("Hava bombası düştü!", new Color(1f, 0.4f, 0.3f));
                     break;
                 case FxType.FireBomb:
@@ -117,6 +128,8 @@ namespace HordeSimulator.Presentation
                     break;
                 case FxType.ArtilleryShell:
                     SpawnRing(at, new Color(0.95f, 0.35f, 0.55f, 0.9f), 0.4f, e.Radius * 1.4f, 0.6f);
+                    _collapse.Blast(at, e.Radius * 0.8f);
+                    StrategyCameraController.Shake(0.12f);
                     if (e.To.y > 0.5f) AddLog("Topçu barajı başladı!", new Color(1f, 0.45f, 0.65f));
                     break;
                 case FxType.Repair:
@@ -130,6 +143,7 @@ namespace HordeSimulator.Presentation
                 case FxType.SegmentDestroyed:
                     SpawnRing(at, new Color(0.75f, 0.7f, 0.6f, 0.8f), 1f, 6f, 1.0f);
                     var kind = (SegmentKind)(int)e.To.y;
+                    Collapse(at, new Vector2(e.To.x, e.To.z), kind);
                     AddLog(kind == SegmentKind.Citadel ? "CITADEL YIKILDI!"
                         : kind == SegmentKind.SafeZone ? "SIĞINAK YIKILDI!"
                         : kind == SegmentKind.Garrison ? "Okçulu bina yıkıldı"
@@ -142,6 +156,7 @@ namespace HordeSimulator.Presentation
                     break;
                 case FxType.CorpseBlast:
                     SpawnRing(at, new Color(1f, 0.2f, 0.3f, 0.9f), 0.5f, e.Radius * 1.4f, 0.7f);
+                    StrategyCameraController.Shake(0.15f);
                     break;
                 case FxType.Frenzy:
                     SpawnRing(at, new Color(1f, 0.45f, 0.1f, 0.6f), 1f, e.Radius, 0.5f);
@@ -192,6 +207,36 @@ namespace HordeSimulator.Presentation
                 case FxType.SpawnRejected:
                     SpawnRing(at, new Color(1f, 0.25f, 0.2f, 0.8f), 0.5f, e.Radius * 1.5f, 0.6f);
                     AddLog("Buradan çıkılamaz", new Color(1f, 0.4f, 0.35f));
+                    break;
+            }
+        }
+
+        /// <summary>A structure came down: dust, debris and a shake sized by what it was; a shelter is a big moment.</summary>
+        private void Collapse(Vector3 at, Vector2 size, SegmentKind kind)
+        {
+            switch (kind)
+            {
+                case SegmentKind.SafeZone:
+                    _collapse.Collapse(at, size, new Color(0.9f, 0.84f, 0.74f), 1f);
+                    StrategyCameraController.Shake(0.75f);
+                    BigMoment?.Invoke("SIĞINAK DÜŞTÜ", "Vatandaşlar sokağa döküldü");
+                    break;
+                case SegmentKind.Garrison:
+                    _collapse.Collapse(at, size, new Color(0.88f, 0.82f, 0.72f), 0.8f);
+                    StrategyCameraController.Shake(0.45f);
+                    break;
+                case SegmentKind.Citadel:
+                    _collapse.Collapse(at, size, new Color(0.7f, 0.68f, 0.64f), 1f);
+                    StrategyCameraController.Shake(0.9f);
+                    BigMoment?.Invoke("CITADEL YIKILDI", "Kale düştü");
+                    break;
+                case SegmentKind.Barricade:
+                    _collapse.Collapse(at, size, new Color(0.5f, 0.42f, 0.33f), 0.45f);
+                    StrategyCameraController.Shake(0.25f);
+                    break;
+                default:
+                    _collapse.Collapse(at, size, new Color(0.62f, 0.6f, 0.56f), 0.7f);
+                    StrategyCameraController.Shake(0.4f);
                     break;
             }
         }
