@@ -192,7 +192,7 @@ namespace HordeSimulator.ECS
                 }
             }
 
-            int2 start = SpawnRules.DefaultPoint(width, height, grid.TargetCell, config, flow, grid.ProtectHalf);
+            int2 start = SpawnRules.DefaultPoint(width, height, grid.TargetCell, config, flow, grid.ProtectHalf, grid.SecondProtect);
             if (start.x < 0)
             {
                 // nothing satisfies the rule (tiny grid): farthest reachable cell regardless of distance / edge
@@ -200,7 +200,7 @@ namespace HordeSimulator.ECS
                 relaxed.SpawnMinDistance = 0;
                 relaxed.SpawnDistrictMargin = 0;
                 relaxed.SpawnRule = SpawnRule.FreePoint;
-                start = SpawnRules.DefaultPoint(width, height, grid.TargetCell, relaxed, flow, grid.ProtectHalf);
+                start = SpawnRules.DefaultPoint(width, height, grid.TargetCell, relaxed, flow, grid.ProtectHalf, grid.SecondProtect);
             }
             if (start.x < 0) return int2.zero;
 

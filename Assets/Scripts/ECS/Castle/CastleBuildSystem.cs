@@ -86,16 +86,23 @@ namespace HordeSimulator.ECS
                     var g = grid;
                     g.TargetCell = (int2)plan.District.Center;
                     g.ProtectHalf = new int2(plan.District.Width / 2, plan.District.Height / 2);
+                    g.SecondProtect = int4.zero;
+                    if (plan.Districts.Count > 1)
+                    {
+                        var s2 = plan.Districts[1];
+                        g.SecondProtect = new int4((int2)s2.Center, s2.Width / 2, s2.Height / 2);
+                    }
                     SystemAPI.SetSingleton(g);
                     grid = g;
                 }
             }
             if (citadel < 0)
             {
-                if (grid.ProtectHalf.x != 0 || grid.ProtectHalf.y != 0)
+                if (grid.ProtectHalf.x != 0 || grid.ProtectHalf.y != 0 || math.any(grid.SecondProtect != int4.zero))
                 {
                     var g = grid;
                     g.ProtectHalf = int2.zero;
+                    g.SecondProtect = int4.zero;
                     SystemAPI.SetSingleton(g);
                     grid = g;
                 }

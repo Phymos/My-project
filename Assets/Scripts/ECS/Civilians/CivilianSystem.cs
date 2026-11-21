@@ -14,7 +14,9 @@ namespace HordeSimulator.ECS
     ///    (<see cref="WallSegment.Occupants"/>);
     ///  * horde units in the same cell catch them: p = 1 − e^(−rate·units·dt) → biomass (the single
     ///    "caught" point where infection can be added later);
-    ///  * a shelter that falls releases its occupants around it; they run to another shelter.
+    ///  * a shelter that falls releases its occupants around it; they run to another shelter;
+    ///  * when no shelter stands any more the field leads to the window edge instead: civilians who reach it
+    ///    escape (<see cref="GameState.CiviliansEscaped"/>, no biomass), so the horde has to cut them off.
     /// About 2000 civilians: a Burst-compiled main-thread loop is enough.
     /// </summary>
     [BurstCompile]
@@ -77,7 +79,7 @@ namespace HordeSimulator.ECS
             }
             if (field.ValueRO.LayoutVersion != castle.LayoutVersion || field.ValueRO.SheltersStanding != standing)
             {
-                BuildField(field.ValueRW.Dist, field.ValueRW.Target, data, segments, width, height);
+                BuildField(field.ValueRW.Dist, field.ValueRW.Target, data, segments, width, height, toEdge: standing == 0);
                 field.ValueRW.LayoutVersion = castle.LayoutVersion;
                 field.ValueRW.SheltersStanding = standing;
             }
@@ -88,6 +90,7 @@ namespace HordeSimulator.ECS
             var ecb = new EntityCommandBuffer(Allocator.Temp);
             var random = Random.CreateFromIndex((uint)(game.BattleTime * 1000f) + 7u);
             int sheltered = game.CiviliansSheltered, alive = game.CiviliansAlive, caught = game.CiviliansCaught;
+            int escaped = game.CiviliansEscaped;
 
             // fallen shelters release their people around them
             for (int s = 0; s < segments.Length; s++)
@@ -159,6 +162,13 @@ namespace HordeSimulator.ECS
                 if (d == 0)
                 {
                     int s = target[idx];
+                    if (s == EscapeTarget)
+                    {
+                        escaped++;
+                        alive--;
+                        ecb.DestroyEntity(entity);
+                        continue;
+                    }
                     if (s >= 0 && s < segments.Length && segments[s].Destroyed == 0)
                     {
                         var seg = segments[s];
@@ -218,8 +228,12 @@ namespace HordeSimulator.ECS
             game.CiviliansSheltered = math.max(0, sheltered);
             game.CiviliansAlive = math.max(0, alive);
             game.CiviliansCaught = caught;
+            game.CiviliansEscaped = escaped;
             SystemAPI.SetComponent(gameEntity, game);
         }
+
+        /// <summary>Escape-field target of the window edge (no shelter left).</summary>
+        public const int EscapeTarget = -2;
 
         /// <summary>Cells (≈ meters / 2.5) within which civilians notice the horde and run from it.</summary>
         public const int PanicRadius = 8;
@@ -237,9 +251,12 @@ namespace HordeSimulator.ECS
                    HordeSimulator.Map.CellTypes.IsWalkable((HordeSimulator.Map.CellType)data.Terrain[i]);
         }
 
-        /// <summary>Dijkstra from the doors (passable cells next to standing shelters) over civilian-passable cells.</summary>
+        /// <summary>
+        /// Dijkstra from the doors (passable cells next to standing shelters) over civilian-passable cells;
+        /// with <paramref name="toEdge"/> from the passable cells on the window edge (target <see cref="EscapeTarget"/>).
+        /// </summary>
         private static void BuildField(NativeArray<int> dist, NativeArray<int> target, in BattlefieldData data,
-            DynamicBuffer<WallSegment> segments, int width, int height)
+            DynamicBuffer<WallSegment> segments, int width, int height, bool toEdge)
         {
             int n = width * height;
             var passable = new NativeArray<bool>(n, Allocator.Temp);
@@ -261,7 +278,18 @@ namespace HordeSimulator.ECS
             }
 
             var heap = new MinHeap(1024, Allocator.Temp);
-            for (int i = 0; i < n; i++)
+            if (toEdge)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    int x = i % width, z = i / width;
+                    if (!passable[i] || (x > 0 && z > 0 && x < width - 1 && z < height - 1)) continue;
+                    dist[i] = 0;
+                    target[i] = EscapeTarget;
+                    heap.Push(0f, i);
+                }
+            }
+            for (int i = 0; i < n && !toEdge; i++)
             {
                 int s = data.CellSegment[i];
                 if (s < 0 || s >= segments.Length) continue;

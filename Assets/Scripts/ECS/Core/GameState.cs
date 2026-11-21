@@ -31,6 +31,7 @@ namespace HordeSimulator.ECS
         public int CiviliansAlive;       // outside + sheltered
         public int CiviliansSheltered;
         public int CiviliansCaught;      // this battle
+        public int CiviliansEscaped;     // this battle: ran off the map after the last shelter fell
 
         // flags consumed by other systems
         public byte RequestCastleBuild;  // CastleBuildSystem rebuilds layout

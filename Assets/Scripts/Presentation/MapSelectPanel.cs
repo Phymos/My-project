@@ -275,13 +275,20 @@ namespace HordeSimulator.Presentation
             Frame(pixels, 0, 0, PreviewPixels - 1, PreviewPixels - 1, new Color32(255, 255, 255, 255));
             int f0 = Mathf.RoundToInt(w0 / k), f1 = Mathf.RoundToInt((w0 + window) / k) - 1;
             Frame(pixels, f0, f0, f1, f1, new Color32(200, 200, 200, 255));
-            if (plan != null && !plan.IsEmpty)
+            if (plan != null && !plan.IsEmpty && plan.DistrictMask != null)
             {
-                var d = plan.District;
-                int d0x = Mathf.RoundToInt((d.XMin + w0) / k), d0z = Mathf.RoundToInt((d.ZMin + w0) / k);
-                int d1x = Mathf.RoundToInt((d.XMax + w0) / k) - 1, d1z = Mathf.RoundToInt((d.ZMax + w0) / k) - 1;
-                Frame(pixels, d0x, d0z, d1x, d1z, new Color32(90, 220, 255, 255));
-                Frame(pixels, d0x + 1, d0z + 1, d1x - 1, d1z - 1, new Color32(90, 220, 255, 255));
+                // the districts' real shape (streets + buildings), tinted cyan
+                int mw = plan.MaskWidth, mh = plan.DistrictMask.Length / Mathf.Max(1, mw);
+                var tint = new Color32(90, 220, 255, 255);
+                for (int z = 0; z < mh; z++)
+                for (int x = 0; x < mw; x++)
+                {
+                    if (!plan.DistrictMask[z * mw + x]) continue;
+                    int px = Mathf.FloorToInt((x + w0) / k), pz = Mathf.FloorToInt((z + w0) / k);
+                    if (px < 0 || pz < 0 || px >= PreviewPixels || pz >= PreviewPixels) continue;
+                    int pi = pz * PreviewPixels + px;
+                    pixels[pi] = Color32.Lerp(pixels[pi], tint, 0.55f);
+                }
             }
             _preview.SetPixels32(pixels);
             _preview.Apply(false);

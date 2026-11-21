@@ -113,7 +113,7 @@ namespace HordeSimulator.Presentation
                 if (cursor.x >= 0)
                 {
                     bool ok = HordeBridge.TryGetFlow(out var flow) && flow.Length == n &&
-                              SpawnRules.IsAllowed(cursor, data.Width, data.Height, HordeBridge.Grid.TargetCell, HordeBridge.Config, flow, HordeBridge.Grid.ProtectHalf);
+                              SpawnRules.IsAllowed(cursor, data.Width, data.Height, HordeBridge.Grid.TargetCell, HordeBridge.Config, flow, HordeBridge.Grid.ProtectHalf, HordeBridge.Grid.SecondProtect);
                     PaintRing(cursor, HordeHUD.BrushRadius, data.Width, data.Height, ok ? PreviewOk : PreviewBad);
                 }
             }
@@ -141,7 +141,7 @@ namespace HordeSimulator.Presentation
                     if (f.IsWalkable == 1 && f.Distance < float.MaxValue)
                     {
                         var cell = new int2(i % width, i / width);
-                        c = SpawnRules.IsAllowed(cell, width, height, grid.TargetCell, cfg, flow, grid.ProtectHalf) ? MaskAllowed : MaskForbidden;
+                        c = SpawnRules.IsAllowed(cell, width, height, grid.TargetCell, cfg, flow, grid.ProtectHalf, grid.SecondProtect) ? MaskAllowed : MaskForbidden;
                     }
                     else if (f.IsWalkable == 1)
                     {
@@ -283,10 +283,7 @@ namespace HordeSimulator.Presentation
             }
 
             var plaza = PlazaRect(site);
-            var district = new RectInt();
             var plan = CityDefensePlanner.LastPlan;
-            if (plan != null)
-                district = new RectInt(plan.District.XMin + window.xMin, plan.District.ZMin + window.yMin, plan.District.Width, plan.District.Height);
             var pixels = new Color32[texSize * texSize];
             var safeTint = new Color32(70, 130, 185, 255);
             for (int z = 0; z < texSize; z++)
@@ -299,7 +296,7 @@ namespace HordeSimulator.Presentation
                 // under the building meshes the ground just continues (no dark halo around polygons)
                 if (fine && t == CellType.Building) t = CellType.Ground;
                 var c = ColorOf(t);
-                if (district.width > 0 && district.Contains(cell) && t != CellType.Water)
+                if (plan != null && t != CellType.Water && plan.InDistrict(cell.x - window.xMin, cell.y - window.yMin))
                     c = Color32.Lerp(c, safeTint, 0.35f); // the safe zone glows a little
                 pixels[i] = window.Contains(cell) ? c : Darken(c, CityView.OutsideBrightness);
             }

@@ -203,7 +203,7 @@ namespace HordeSimulator.Presentation
             var cfg = HordeBridge.Config;
             float remain = Mathf.Max(0f, cfg.BattleTimeLimit - game.BattleTime);
             string text = $"Run {game.Run}  ·  Dalga {game.Wave}  ·  {phase}  ·  Sürü {game.UnitsAlive:N0}/{game.UnitsSpawned:N0}" +
-                          (game.HasCivilians == 1 ? $"  ·  Vatandaş {game.CiviliansAlive:N0} ({game.CiviliansSheltered:N0} sığınakta)" : "") +
+                          (game.HasCivilians == 1 ? $"  ·  Vatandaş {game.CiviliansAlive:N0} ({game.CiviliansSheltered:N0} sığınakta" + (game.CiviliansEscaped > 0 ? $", {game.CiviliansEscaped:N0} kaçtı)" : ")") : "") +
                           (game.Phase == GamePhase.Battle ? $"  ·  Kalan süre {remain:0}s" : "") +
                           $"  ·  Biyokütle {HordeMeta.Data.Biomass:0}";
             CenterLabel(new Rect(r.x, r.y + 10, r.width, 28), text, _label);

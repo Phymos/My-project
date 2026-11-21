@@ -286,3 +286,9 @@ Tasarım: `Docs/specs/2026-11-20-vatandaslar-tasarim.md`. Yavuz "istediğin gibi
 - `HordeSimulator.asmdef` dosyasına `Unity.InputSystem` referansı eklendi (proje sadece yeni Input System kullanıyor).
 
 - **Doğma mesafesi (21 Kasım):** şehir haritalarında sürü, savunulan mahallenin kenarından en az `SpawnDistrictMargin` (30 hücre ≈ 75 m) uzakta doğar; eskiden yalnızca merkezden 60 hücreye bakılıyordu ve kare mahallenin köşesine 3 hücre yakın doğulabiliyordu (`GridSettingsComponent.ProtectHalf`).
+
+### İş 2 ve İş 3 kapanışı (21 Kasım)
+- **Sokak takip eden mahalle:** Mahalle artık kare değil. Kare pencereler ucuz bir ön puanla sıralanır; en iyileri merkezlerine en yakın sokak hücresinden "büyütülür": yol uzunluğu `StreetReach` × yarı-boyut (1,25) içindeki her sokak hücresi ve o sokaklara bakan binalar mahalleye girer. Sınır, mahalleden çıkan sokaklardır; barikatlar kare çizgiyi değil bu sokak ağızlarını kapatır (`DefensePlan.DistrictMask`). Test: dışarıdaki hiçbir sokaktan barikat aşılmadan içeri girilemiyor (ızgara + Kadıköy).
+- **İkinci mahalle (5. tur+):** Önce ana mahalle seçilir (puan ağırlıklı rastgele), sonra onunla çakışmayan, yaklaşık %60 büyüklüğünde ikinci bir mahalle aranır (`SecondDistrictWave`). Sığınaklar paylaşılır (ikinciye 2 tane); okçular iki mahalle için yeniden planlanır. İkinci mahalle de doğma kuralıyla korunur (`GridSettingsComponent.SecondProtect`).
+- **Sınır görünürlüğü:** LineRenderer kare yerine mahallenin gerçek kenarını izleyen iki katmanlı bir mesh var: parlak ince çizgi ve nefes alan (titreşen) geniş bir hale. Zemin rengi ve harita seçim önizlemesi de maskeyi kullanıyor.
+- **Sığınak kalmayınca vatandaşlar:** Son sığınak düşünce kaçış alanı pencerenin kenarına yönelir; kenara ulaşan vatandaş haritadan kaçar (`CiviliansEscaped`, biyokütle vermez). Şehir yine düşmüş sayılır (yaşayan vatandaş kalmadı), ama kaçanlar ödülden çıkar; sürü onların yolunu kesmeli. HUD "X kaçtı" gösteriyor.

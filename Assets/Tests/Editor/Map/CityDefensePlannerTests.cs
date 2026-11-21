@@ -63,19 +63,109 @@ namespace HordeSimulator.Tests
         {
             StreetGrid(out var t, out var ids, out var h);
             var plan = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null);
-            var d = plan.District;
+            AssertSealed(t, plan);
+        }
+
+        /// <summary>Barricades stand on district streets, and no street path from outside reaches the inside without crossing one.</summary>
+        private static void AssertSealed(byte[] t, DefensePlan plan, int n = N)
+        {
             var barricaded = new HashSet<int>();
             foreach (var s in plan.Structures.Where(s => s.Kind == SegmentKind.Barricade))
                 foreach (int c in s.Cells)
                 {
-                    Assert.AreEqual((byte)CellType.Road, t[c], "barricades stand on streets");
-                    Assert.IsTrue(d.OnBorder(c % N, c / N), "barricades sit on the district border");
+                    Assert.IsTrue(CellTypes.IsWalkable((CellType)t[c]), "barricades stand on streets");
+                    Assert.IsTrue(plan.InDistrict(c % n, c / n), "barricades sit inside the district, on its edge");
                     barricaded.Add(c);
                 }
+            Assert.IsNotEmpty(barricaded);
+
+            // flood from every outside street (8 directions, no corner cutting) avoiding barricades
+            var seen = new bool[n * n];
+            var queue = new Queue<int>();
+            for (int i = 0; i < n * n; i++)
+                if (CellTypes.IsWalkable((CellType)t[i]) && !plan.InDistrict(i % n, i / n)) { seen[i] = true; queue.Enqueue(i); }
+            int inside = 0;
+            while (queue.Count > 0)
+            {
+                int i = queue.Dequeue(), x = i % n, z = i / n;
+                if (plan.InDistrict(x, z)) inside++;
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx, nz = z + dz;
+                    if ((dx == 0 && dz == 0) || nx < 0 || nz < 0 || nx >= n || nz >= n) continue;
+                    int j = nz * n + nx;
+                    bool Open(int k) => CellTypes.IsWalkable((CellType)t[k]) && !barricaded.Contains(k);
+                    if (seen[j] || !Open(j)) continue;
+                    if (dx != 0 && dz != 0 && (!Open(z * n + nx) || !Open(nz * n + x))) continue;
+                    seen[j] = true;
+                    queue.Enqueue(j);
+                }
+            }
+            Assert.AreEqual(0, inside, "no way into the district around the barricades");
+        }
+
+        [Test]
+        public void Planner_DistrictFollowsTheStreets_NotASquare()
+        {
+            StreetGrid(out var t, out var ids, out var h);
+            var plan = CityDefensePlanner.Plan(t, ids, h, N, N, 1, GameConfig.Default, null);
+            var d = plan.District;
+            int outside = 0;
             for (int z = d.ZMin; z < d.ZMax; z++)
                 for (int x = d.XMin; x < d.XMax; x++)
-                    if (d.OnBorder(x, z) && CellTypes.IsWalkable((CellType)t[z * N + x]))
-                        Assert.IsTrue(barricaded.Contains(z * N + x), $"border street cell ({x},{z}) is sealed");
+                    if (!plan.InDistrict(x, z)) outside++;
+            Assert.Greater(outside, 0, "the district's shape follows its streets, it doesn't fill its bounding square");
+            Assert.Greater(plan.DistrictBuildings.Count, CityDefensePlanner.MinDistrictBuildings - 1);
+        }
+
+        [Test]
+        public void Planner_Kadikoy_DistrictIsSealed()
+        {
+            var e = BundledMaps.List().First(x => x.Id == "kadikoy");
+            var city = MapRasterizer.Rasterize(OsmParser.Parse(BundledMaps.LoadJson(e.Id)), e.Lat, e.Lon);
+            var plan = CityDefensePlanner.Plan(city.Cells, city.BuildingByCell, city.Buildings.Select(b => b.HeightMeters).ToArray(),
+                city.Size, city.Size, 5, GameConfig.Default, null);
+            Assert.IsFalse(plan.IsEmpty);
+            Assert.AreEqual(city.Size, plan.MaskWidth);
+            AssertSealed(city.Cells, plan, city.Size);
+        }
+
+        [Test]
+        public void Planner_Wave5_FortifiesASecondDistrict()
+        {
+            StreetGrid320(out var t, out var ids, out var h);
+            var plan = CityDefensePlanner.Plan(t, ids, h, 320, 320, 5, GameConfig.Default, null);
+            Assert.AreEqual(2, plan.Districts.Count, "two districts from wave 5");
+            var a = plan.Districts[0];
+            var b = plan.Districts[1];
+            Assert.IsFalse(a.XMin < b.XMax && b.XMin < a.XMax && a.ZMin < b.ZMax && b.ZMin < a.ZMax, "they don't overlap");
+            Assert.AreEqual(CityDefensePlanner.ShelterCount(5), plan.SafeZones, "the shelters are shared between them");
+            Assert.LessOrEqual(plan.BudgetUsed, plan.Budget + 0.01f);
+            Assert.IsTrue(plan.Reasons.Any(r => r.Contains("İkinci")));
+
+            var wave1 = CityDefensePlanner.Plan(t, ids, h, 320, 320, 1, GameConfig.Default, null);
+            Assert.AreEqual(1, wave1.Districts.Count, "one district before wave 5");
+        }
+
+        private static void StreetGrid320(out byte[] t, out int[] ids, out float[] heights)
+        {
+            const int M = 320;
+            t = new byte[M * M];
+            ids = new int[M * M];
+            int next = 0;
+            var blockId = new Dictionary<int, int>();
+            for (int z = 0; z < M; z++)
+            for (int x = 0; x < M; x++)
+            {
+                int i = z * M + x;
+                if (x % 16 < 3 || z % 16 < 3) { t[i] = (byte)CellType.Road; ids[i] = -1; continue; }
+                int key = (z / 16) * 100 + x / 16;
+                if (!blockId.TryGetValue(key, out int id)) blockId[key] = id = next++;
+                t[i] = (byte)CellType.Building;
+                ids[i] = id;
+            }
+            heights = Enumerable.Repeat(9f, next).ToArray();
         }
 
         [Test]
@@ -130,7 +220,7 @@ namespace HordeSimulator.Tests
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var plan = CityDefensePlanner.Plan(city.Cells, ids, h, city.Size, city.Size, 5, GameConfig.Default, null);
             sw.Stop();
-            Debug.Log($"[MapReport] planner320 ms={sw.ElapsedMilliseconds} zones={plan.SafeZones} structures={plan.Structures.Count}");
+            Debug.Log($"[MapReport] planner320 ms={sw.ElapsedMilliseconds} districts={plan.Districts.Count} zones={plan.SafeZones} structures={plan.Structures.Count}");
             Assert.AreEqual(CityDefensePlanner.ShelterCount(5), plan.SafeZones);
             Assert.Less(sw.ElapsedMilliseconds, 1000);
         }

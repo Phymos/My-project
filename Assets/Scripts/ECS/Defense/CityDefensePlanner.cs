@@ -22,10 +22,17 @@ namespace HordeSimulator.ECS
     {
         public readonly List<PlannedStructure> Structures = new List<PlannedStructure>();
         public readonly List<string> Reasons = new List<string>();
-        /// <summary>The fortified district (window cells, max exclusive). Its border is sealed by barricades.</summary>
+        /// <summary>Bounding box of the main fortified district (window cells, max exclusive).</summary>
         public RectIntLite District;
-        /// <summary>Building ids inside the district (shelters included); views tint them.</summary>
+        /// <summary>Bounding boxes of every fortified district (main first; a second one from wave <see cref="CityDefensePlanner.SecondDistrictWave"/>).</summary>
+        public readonly List<RectIntLite> Districts = new List<RectIntLite>();
+        /// <summary>Building ids inside a district (shelters included); views tint them.</summary>
         public readonly HashSet<int> DistrictBuildings = new HashSet<int>();
+        /// <summary>Window cells inside a district (its streets and buildings), row-major, <see cref="MaskWidth"/> wide.</summary>
+        public bool[] DistrictMask;
+        public int MaskWidth;
+        public bool InDistrict(int x, int z) =>
+            DistrictMask != null && x >= 0 && z >= 0 && x < MaskWidth && z * MaskWidth + x < DistrictMask.Length && DistrictMask[z * MaskWidth + x];
         public float Budget;
         public float BudgetUsed;
         public float Score;
@@ -47,9 +54,10 @@ namespace HordeSimulator.ECS
     /// <summary>
     /// City defense AI (Docs/specs/2026-11-20-sehir-savunmasi-tasarim.md, "puanlama + yol analizi",
     /// revised: the safe zone is a fortified district, not a single building).
-    /// 1) score square districts (≈110 m and growing per wave): many / big / tall buildings, central,
-    ///    few and narrow entrances;
-    /// 2) seal the district: every street crossing its border gets a barricade (so it can't be bypassed);
+    /// 1) score districts (≈130 m and growing per wave): square windows pre-scored, the best grown along their
+    ///    streets (every street cell within a path length, with the buildings on those streets); many / big /
+    ///    tall buildings, central, few and narrow entrances; from wave 5 a second district;
+    /// 2) seal each district: every street leaving it gets a barricade (so it can't be bypassed);
     ///    its biggest buildings are the shelters (objectives);
     /// 3) trace shortest paths from 24 window-edge entries (weighted by the horde's past directions) →
     ///    per-cell traffic; garrison archers in buildings near the district that see the most of it;
@@ -65,6 +73,10 @@ namespace HordeSimulator.ECS
         public const int MaxGarrisons = 20;
         public const int MaxBarricadeLength = 8;
         public const int MinDistrictBuildings = 5;
+        /// <summary>From this wave on the AI fortifies a second, smaller district (2 of the shelters).</summary>
+        public const int SecondDistrictWave = 5;
+        /// <summary>A district reaches this far along its streets (× half-size) from its center.</summary>
+        public const float StreetReach = 1.25f;
         private const int StraightCost = 10, DiagonalCost = 14, BarricadePenalty = 150;
 
         public static readonly string[] DirectionNames =
@@ -99,7 +111,11 @@ namespace HordeSimulator.ECS
 
         private sealed class District
         {
-            public RectIntLite Rect;
+            public RectIntLite Rect;          // square candidate first, then the bounding box of the grown district
+            public int Start = -1;            // street cell the district grows from
+            public readonly List<int> Region = new List<int>();          // walkable cells inside
+            public readonly HashSet<int> RegionSet = new HashSet<int>();
+            public readonly HashSet<int> Border = new HashSet<int>();    // region cells next to an outside street
             public readonly List<Building> Buildings = new List<Building>();
             public readonly List<List<int>> Entrances = new List<List<int>>();
             public int EntranceCells;
@@ -118,18 +134,36 @@ namespace HordeSimulator.ECS
             float budget = Budget(cfg, wave);
 
             var plans = new List<DefensePlan>();
+            var mains = new Dictionary<DefensePlan, District>();
+            int half = 0;
             for (int h = DistrictHalfSize(wave); h >= 12 && plans.Count == 0; h -= 6)
             {
                 var candidates = ctx.Districts(h, budget);
                 for (int c = 0; c < math.min(CandidateCount, candidates.Count); c++)
-                    plans.Add(ctx.Build(candidates[c], wave, budget));
+                {
+                    var p = ctx.Build(new List<District> { candidates[c] }, wave, budget);
+                    plans.Add(p);
+                    mains[p] = candidates[c];
+                }
+                half = h;
             }
             if (plans.Count == 0) return new DefensePlan { Budget = budget };
 
+            var chosen = Pick(plans, seed);
+            if (wave < SecondDistrictWave) return chosen;
+
+            // wave 5+: a second, smaller district (≈ 60 %) away from the main one; garrisons are re-planned for both
+            var main = mains[chosen];
+            var others = ctx.Districts(math.max(12, (int)(half * 0.6f)), budget, avoid: main.Rect);
+            var second = ctx.SecondDistrict(main, others, budget);
+            return second == null ? chosen : ctx.Build(new List<District> { main, second }, wave, budget);
+        }
+
+        /// <summary>Score-weighted random pick among the best few: never a bad place, not always the same place (seed 0 = best).</summary>
+        private static DefensePlan Pick(List<DefensePlan> plans, int seed)
+        {
             plans.Sort((a, b) => b.Score.CompareTo(a.Score));
             if (seed == 0 || plans.Count == 1) return plans[0];
-
-            // score-weighted random pick among the best few: never a bad place, not always the same place
             int pool = math.min(RandomPool, plans.Count);
             float best = plans[0].Score, t = math.max(3f, math.abs(best) * 0.25f);
             var weights = new float[pool];
@@ -157,10 +191,17 @@ namespace HordeSimulator.ECS
             private readonly List<Building> _buildings = new List<Building>();
             private readonly Dictionary<int, Building> _byId = new Dictionary<int, Building>();
             private readonly bool[] _walkable;
+            private readonly int[] _ids;
+            private readonly int[] _growDist, _growStamp, _settled;
+            private int _stamp;
 
             public Ctx(byte[] terrain, int[] ids, float[] heights, int w, int h, in GameConfig cfg, int[] memory)
             {
                 _terrain = terrain;
+                _ids = ids;
+                _growDist = new int[w * h];
+                _growStamp = new int[w * h];
+                _settled = new int[w * h];
                 _w = w;
                 _h = h;
                 _cfg = cfg;
@@ -191,18 +232,24 @@ namespace HordeSimulator.ECS
 
             private bool In(int x, int z) => x >= 0 && z >= 0 && x < _w && z < _h;
 
-            /// <summary>Square districts of half-size <paramref name="half"/>, best first (centers ≥ half apart).</summary>
-            public List<District> Districts(int half, float budget)
+            /// <summary>
+            /// Districts of size <paramref name="half"/>, best first (centers ≥ half apart, at most 2 × CandidateCount).
+            /// Square windows are pre-scored cheaply; the best ones grow along their streets (<see cref="Grow"/>) and
+            /// are scored again by their real entrances.
+            /// </summary>
+            public List<District> Districts(int half, float budget, RectIntLite? avoid = null)
             {
                 var center = new float2(_w * 0.5f, _h * 0.5f);
                 int margin = 4;
-                var all = new List<District>();
+                var squares = new List<District>();
                 for (int cz = half + margin; cz <= _h - half - margin; cz += 6)
                 for (int cx = half + margin; cx <= _w - half - margin; cx += 6)
                 {
                     var d = new District { Rect = new RectIntLite { XMin = cx - half, ZMin = cz - half, XMax = cx + half, ZMax = cz + half } };
                     var r = d.Rect;
+                    if (avoid.HasValue && Overlaps(avoid.Value, r, 6)) continue;
                     float cells = 0f, heightSum = 0f;
+                    int count = 0;
                     foreach (var b in _buildings)
                     {
                         var bc = b.Center;
@@ -210,18 +257,34 @@ namespace HordeSimulator.ECS
                         int inside = 0;
                         foreach (int i in b.Cells) if (r.Contains(i % _w, i / _w)) inside++;
                         if (inside * 10 < b.Cells.Count * 6) continue;
-                        d.Buildings.Add(b);
+                        count++;
                         cells += b.Cells.Count;
                         heightSum += b.Height;
                     }
-                    if (d.Buildings.Count < MinDistrictBuildings) continue;
+                    if (count < MinDistrictBuildings) continue;
+                    d.Score = 3f * count + cells / 30f + 0.5f * heightSum / count - 0.12f * math.distance(r.Center, center);
+                    squares.Add(d);
+                }
+                squares.Sort((a, b) => b.Score.CompareTo(a.Score));
 
-                    FindEntrances(d);
+                var all = new List<District>();
+                var grownFrom = new List<float2>();
+                for (int k = 0; k < squares.Count && all.Count < 30 && k < 90; k++)
+                {
+                    var d = squares[k];
+                    var c = d.Rect.Center;
+                    bool similar = false;
+                    foreach (var g in grownFrom) similar |= math.distance(g, c) < half * 0.4f;
+                    if (similar) continue;
+                    grownFrom.Add(c);
+                    if (!Grow(d, half)) continue;
+                    if (avoid.HasValue && Overlaps(avoid.Value, d.Rect, 6)) continue;
                     float sealCost = _cfg.SafeZoneCost + d.EntranceCells * _cfg.BarricadeCellCost;
                     if (sealCost > budget * 0.8f) continue;
-
+                    float cells = 0f, heightSum = 0f;
+                    foreach (var b in d.Buildings) { cells += b.Cells.Count; heightSum += b.Height; }
                     d.Score = 3f * d.Buildings.Count + cells / 30f + 0.5f * heightSum / d.Buildings.Count
-                              - 0.12f * math.distance(r.Center, center)
+                              - 0.12f * math.distance(d.Rect.Center, center)
                               - 2f * d.Entrances.Count - 0.3f * d.EntranceCells;
                     all.Add(d);
                 }
@@ -232,59 +295,198 @@ namespace HordeSimulator.ECS
                     bool far = true;
                     foreach (var p in picked) far &= math.distance(p.Rect.Center, d.Rect.Center) >= half;
                     if (far) picked.Add(d);
-                    if (picked.Count >= CandidateCount) break;
+                    if (picked.Count >= 2 * CandidateCount) break;
                 }
                 return picked;
             }
 
-            /// <summary>Walkable cells on the district border, grouped into entrances (runs of ≤ MaxBarricadeLength).</summary>
+            /// <summary>
+            /// The best district that can be fortified next to <paramref name="main"/> (no overlap, apart, the
+            /// seal of both within 80 % of the budget), or null.
+            /// </summary>
+            public District SecondDistrict(District main, List<District> candidates, float budget)
+            {
+                District best = null;
+                foreach (var d in candidates)
+                {
+                    if (d == main || Overlaps(main.Rect, d.Rect, 6)) continue;
+                    float seal = 2f * _cfg.SafeZoneCost + (main.EntranceCells + d.EntranceCells) * _cfg.BarricadeCellCost;
+                    if (seal > budget * 0.8f) continue;
+                    if (best == null || d.Score > best.Score) best = d;
+                }
+                return best;
+            }
+
+            private static bool Overlaps(RectIntLite a, RectIntLite b, int gap) =>
+                a.XMin - gap < b.XMax && b.XMin - gap < a.XMax && a.ZMin - gap < b.ZMax && b.ZMin - gap < a.ZMax;
+
+            /// <summary>
+            /// Grows the district from the street cell nearest the square's center: every street cell within
+            /// <see cref="StreetReach"/> × half (path length) belongs to it, with the buildings along those streets.
+            /// Its border is where a street leaves it, so barricades close streets instead of a square outline.
+            /// </summary>
+            private bool Grow(District d, int half)
+            {
+                int2 c = (int2)d.Rect.Center;
+                int start = -1;
+                for (int ring = 0; ring <= half / 2 && start < 0; ring++)
+                for (int dz = -ring; dz <= ring && start < 0; dz++)
+                for (int dx = -ring; dx <= ring; dx++)
+                {
+                    if (math.max(math.abs(dx), math.abs(dz)) != ring) continue;
+                    int x = c.x + dx, z = c.y + dz;
+                    if (!In(x, z) || !_walkable[z * _w + x]) continue;
+                    start = z * _w + x;
+                    break;
+                }
+                if (start < 0) return false;
+                d.Start = start;
+                c = new int2(start % _w, start / _w);
+
+                int limit = (int)(half * StreetReach) * StraightCost;
+                int box = (int)(half * 1.5f);
+                _stamp++;
+                var heap = new MinHeapLong();
+                _growStamp[start] = _stamp;
+                _growDist[start] = 0;
+                heap.Push(0, start);
+                while (heap.Count > 0)
+                {
+                    heap.Pop(out long dist, out int i);
+                    if (_settled[i] == _stamp || dist > _growDist[i]) continue;
+                    _settled[i] = _stamp;
+                    d.Region.Add(i);
+                    d.RegionSet.Add(i);
+                    int x = i % _w, z = i / _w;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        int dx = Dx[k], dz = Dz[k];
+                        int nx = x + dx, nz = z + dz;
+                        if (!In(nx, nz) || math.abs(nx - c.x) > box || math.abs(nz - c.y) > box) continue;
+                        int j = nz * _w + nx;
+                        if (!_walkable[j] || _settled[j] == _stamp) continue;
+                        if (dx != 0 && dz != 0 && (!_walkable[z * _w + nx] || !_walkable[nz * _w + x])) continue;
+                        int nd = (int)dist + (dx != 0 && dz != 0 ? DiagonalCost : StraightCost);
+                        if (nd > limit) continue;
+                        if (_growStamp[j] != _stamp || nd < _growDist[j])
+                        {
+                            _growStamp[j] = _stamp;
+                            _growDist[j] = nd;
+                            heap.Push(nd, j);
+                        }
+                    }
+                }
+
+                // buildings along the district's streets (not far-reaching giants)
+                var seen = new HashSet<int>();
+                float reach = half * StreetReach;
+                foreach (int i in d.Region)
+                {
+                    int x = i % _w, z = i / _w;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int nx = x + Dx[k], nz = z + Dz[k];
+                        if (!In(nx, nz)) continue;
+                        int j = nz * _w + nx;
+                        int id = _ids != null && j < _ids.Length ? _ids[j] : -1;
+                        if (id < 0 || !seen.Add(id) || !_byId.TryGetValue(id, out var b)) continue;
+                        var bc = b.Center - new float2(c);
+                        if (b.Cells.Count < 3 || math.max(math.abs(bc.x), math.abs(bc.y)) > reach) continue;
+                        d.Buildings.Add(b);
+                    }
+                }
+                if (d.Buildings.Count < MinDistrictBuildings) return false;
+
+                // bounding box of streets + buildings
+                int2 mn = new int2(int.MaxValue), mx = new int2(int.MinValue);
+                foreach (int i in d.Region) { var p = new int2(i % _w, i / _w); mn = math.min(mn, p); mx = math.max(mx, p); }
+                foreach (var b in d.Buildings) { mn = math.min(mn, b.Min); mx = math.max(mx, b.Max); }
+                d.Rect = new RectIntLite { XMin = mn.x, ZMin = mn.y, XMax = mx.x + 1, ZMax = mx.y + 1 };
+
+                FindEntrances(d);
+                return true;
+            }
+
+            /// <summary>
+            /// Region cells next to a street outside the district, grouped into entrances: 8-connected pieces,
+            /// cut into runs of ≤ MaxBarricadeLength.
+            /// </summary>
             private void FindEntrances(District d)
             {
-                var r = d.Rect;
-                // border walked clockwise as one ring so runs that turn a corner stay together
-                var ring = new List<int>();
-                for (int x = r.XMin; x < r.XMax; x++) ring.Add(r.ZMin * _w + x);
-                for (int z = r.ZMin + 1; z < r.ZMax; z++) ring.Add(z * _w + r.XMax - 1);
-                for (int x = r.XMax - 2; x >= r.XMin; x--) ring.Add((r.ZMax - 1) * _w + x);
-                for (int z = r.ZMax - 2; z > r.ZMin; z--) ring.Add(z * _w + r.XMin);
-
-                int start = 0;
-                while (start < ring.Count && _walkable[ring[start]]) start++;
-                if (start == ring.Count) start = 0; // fully open border (park): runs are cut by length only
-                List<int> run = null;
-                for (int k = 0; k < ring.Count; k++)
+                foreach (int i in d.Region)
                 {
-                    int i = ring[(start + k) % ring.Count];
-                    if (_walkable[i])
+                    int x = i % _w, z = i / _w;
+                    for (int k = 0; k < 8; k++)
                     {
-                        if (run == null || run.Count >= MaxBarricadeLength) { run = new List<int>(); d.Entrances.Add(run); }
-                        run.Add(i);
-                        d.EntranceCells++;
+                        int nx = x + Dx[k], nz = z + Dz[k];
+                        if (!In(nx, nz)) continue;
+                        int j = nz * _w + nx;
+                        if (_walkable[j] && !d.RegionSet.Contains(j)) { d.Border.Add(i); break; }
                     }
-                    else run = null;
+                }
+                d.EntranceCells = d.Border.Count;
+
+                var done = new HashSet<int>();
+                var queue = new List<int>();
+                foreach (int s in d.Region)
+                {
+                    if (!d.Border.Contains(s) || !done.Add(s)) continue;
+                    queue.Clear();
+                    queue.Add(s);
+                    for (int head = 0; head < queue.Count; head++)
+                    {
+                        int i = queue[head], x = i % _w, z = i / _w;
+                        for (int k = 0; k < 8; k++)
+                        {
+                            int nx = x + Dx[k], nz = z + Dz[k];
+                            if (!In(nx, nz)) continue;
+                            int j = nz * _w + nx;
+                            if (d.Border.Contains(j) && done.Add(j)) queue.Add(j);
+                        }
+                    }
+                    for (int k = 0; k < queue.Count; k += MaxBarricadeLength)
+                        d.Entrances.Add(queue.GetRange(k, math.min(MaxBarricadeLength, queue.Count - k)));
                 }
             }
 
-            public DefensePlan Build(District d, int wave, float budget)
+            public DefensePlan Build(List<District> ds, int wave, float budget)
             {
-                var plan = new DefensePlan { Budget = budget, District = d.Rect };
-                foreach (var b in d.Buildings) plan.DistrictBuildings.Add(b.Id);
-
-                // shelters: the biggest buildings of the district
-                var byBulk = new List<Building>(d.Buildings);
-                byBulk.Sort((a, b) => (b.Cells.Count * (1f + b.Height / 20f)).CompareTo(a.Cells.Count * (1f + a.Height / 20f)));
-                int shelters = math.min(ShelterCount(wave), byBulk.Count);
-                var shelterIds = new HashSet<int>();
-                for (int i = 0; i < shelters; i++)
+                var plan = new DefensePlan { Budget = budget, District = ds[0].Rect, MaskWidth = _w, DistrictMask = new bool[_w * _h] };
+                foreach (var d in ds)
                 {
-                    shelterIds.Add(byBulk[i].Id);
-                    plan.Structures.Add(Structure(SegmentKind.SafeZone, byBulk[i], archers: 0));
+                    plan.Districts.Add(d.Rect);
+                    foreach (int i in d.Region) plan.DistrictMask[i] = true;
+                    foreach (var b in d.Buildings)
+                    {
+                        plan.DistrictBuildings.Add(b.Id);
+                        foreach (int i in b.Cells) plan.DistrictMask[i] = true;
+                    }
                 }
-                plan.SafeZones = shelters;
-                plan.BudgetUsed += _cfg.SafeZoneCost;
 
-                // seal the border
+                // shelters: the biggest buildings of each district (a second district gets 2 of them)
+                int total = ShelterCount(wave);
+                var shelterIds = new HashSet<int>();
+                var perDistrict = new int[ds.Count];
+                for (int k = 0; k < ds.Count; k++)
+                {
+                    int want = ds.Count == 1 ? total : k == 0 ? math.max(2, total - 2) : 2;
+                    var byBulk = new List<Building>(ds[k].Buildings);
+                    byBulk.Sort((a, b) => (b.Cells.Count * (1f + b.Height / 20f)).CompareTo(a.Cells.Count * (1f + a.Height / 20f)));
+                    int n = 0;
+                    for (int i = 0; i < byBulk.Count && n < want; i++)
+                    {
+                        if (!shelterIds.Add(byBulk[i].Id)) continue;
+                        plan.Structures.Add(Structure(SegmentKind.SafeZone, byBulk[i], archers: 0));
+                        n++;
+                    }
+                    perDistrict[k] = n;
+                    plan.SafeZones += n;
+                    plan.BudgetUsed += _cfg.SafeZoneCost;
+                }
+
+                // seal the borders
                 var barricade = new bool[_w * _h];
+                foreach (var d in ds)
                 foreach (var run in d.Entrances)
                 {
                     var st = new PlannedStructure { Kind = SegmentKind.Barricade };
@@ -294,10 +496,10 @@ namespace HordeSimulator.ECS
                     plan.BudgetUsed += run.Count * _cfg.BarricadeCellCost;
                 }
 
-                // traffic towards the district (through its barricades)
-                Trace(d.Rect, barricade, out _, out var traffic);
+                // traffic towards the districts (through their barricades)
+                Trace(ds, barricade, out _, out var traffic);
 
-                // garrisons near the district that see the most traffic
+                // garrisons near a district that see the most traffic
                 var hot = new List<int>();
                 for (int i = 0; i < traffic.Length; i++) if (traffic[i] > 0f) hot.Add(i);
                 var weight = new float[hot.Count];
@@ -311,12 +513,17 @@ namespace HordeSimulator.ECS
                     int k = (hot[i] / _w / Bin) * bw + (hot[i] % _w) / Bin;
                     (bins[k] ??= new List<int>()).Add(i);
                 }
-                var near = new RectIntLite { XMin = d.Rect.XMin - 10, ZMin = d.Rect.ZMin - 10, XMax = d.Rect.XMax + 10, ZMax = d.Rect.ZMax + 10 };
+                var near = new List<RectIntLite>();
+                foreach (var d in ds)
+                    near.Add(new RectIntLite { XMin = d.Rect.XMin - 10, ZMin = d.Rect.ZMin - 10, XMax = d.Rect.XMax + 10, ZMax = d.Rect.ZMax + 10 });
                 var sees = new Dictionary<int, List<int>>();
                 foreach (var b in _buildings)
                 {
                     var c = b.Center;
-                    if (shelterIds.Contains(b.Id) || b.Cells.Count < 4 || !near.Contains((int)c.x, (int)c.y)) continue;
+                    if (shelterIds.Contains(b.Id) || b.Cells.Count < 4) continue;
+                    bool isNear = false;
+                    foreach (var nr in near) isNear |= nr.Contains((int)c.x, (int)c.y);
+                    if (!isNear) continue;
                     List<int> list = null;
                     int bx0 = math.max(0, (int)((c.x - r) / Bin)), bx1 = math.min(bw - 1, (int)((c.x + r) / Bin));
                     int bz0 = math.max(0, (int)((c.y - r) / Bin)), bz1 = math.min(bh - 1, (int)((c.y + r) / Bin));
@@ -362,8 +569,8 @@ namespace HordeSimulator.ECS
                     foreach (int i in sees[pick.Id]) weight[i] *= 0.5f;
                 }
 
-                plan.Score = d.Score + covered / 20f;
-                Explain(plan, d, shelters);
+                plan.Score = ds[0].Score + covered / 20f;
+                Explain(plan, ds, perDistrict);
                 return plan;
             }
 
@@ -388,20 +595,19 @@ namespace HordeSimulator.ECS
                 st.Center = new float2((st.Min.x + st.Max.x + 1) * 0.5f, (st.Min.y + st.Max.y + 1) * 0.5f);
             }
 
-            /// <summary>Dijkstra from the walkable inside of the district (barricades cost extra), then path traffic from the edge entries.</summary>
-            private void Trace(RectIntLite district, bool[] barricade, out int[] dist, out float[] traffic)
+            /// <summary>Dijkstra from the walkable inside of the districts (barricades cost extra), then path traffic from the edge entries.</summary>
+            private void Trace(List<District> ds, bool[] barricade, out int[] dist, out float[] traffic)
             {
                 int n = _w * _h;
                 dist = new int[n];
                 for (int i = 0; i < n; i++) dist[i] = int.MaxValue;
                 var heap = new MinHeapLong();
-                for (int z = district.ZMin + 1; z < district.ZMax - 1; z++)
-                for (int x = district.XMin + 1; x < district.XMax - 1; x++)
+                foreach (var d in ds)
                 {
-                    int j = z * _w + x;
-                    if (!_walkable[j]) continue;
-                    dist[j] = 0;
-                    heap.Push(0, j);
+                    bool any = false;
+                    foreach (int j in d.Region)
+                        if (!d.Border.Contains(j)) { dist[j] = 0; heap.Push(0, j); any = true; }
+                    if (!any) foreach (int j in d.Region) { dist[j] = 0; heap.Push(0, j); }
                 }
                 while (heap.Count > 0)
                 {
@@ -466,12 +672,17 @@ namespace HordeSimulator.ECS
                 return -1;
             }
 
-            private void Explain(DefensePlan plan, District d, int shelters)
+            private void Explain(DefensePlan plan, List<District> ds, int[] shelters)
             {
                 var center = new float2(_w * 0.5f, _h * 0.5f);
-                float meters = d.Rect.Width * 2.5f;
-                plan.Reasons.Add($"Güvenli bölge: {d.Buildings.Count} binalı mahalle (~{meters:0} m, {DirectionNames[Direction(center, d.Rect.Center)]}), {shelters} sığınak binası");
-                plan.Reasons.Add($"{d.Entrances.Count} giriş barikatla kapatıldı ({d.EntranceCells} hücre): bölge etrafından dolaşılamaz");
+                for (int k = 0; k < ds.Count; k++)
+                {
+                    var d = ds[k];
+                    float meters = math.max(d.Rect.Width, d.Rect.Height) * 2.5f;
+                    string which = k == 0 ? "Güvenli bölge" : "İkinci güvenli bölge";
+                    plan.Reasons.Add($"{which}: {d.Buildings.Count} binalı mahalle (~{meters:0} m, {DirectionNames[Direction(center, d.Rect.Center)]}), {shelters[k]} sığınak binası");
+                    plan.Reasons.Add($"{d.Entrances.Count} sokak girişi barikatla kapatıldı ({d.EntranceCells} hücre): bölge etrafından dolaşılamaz");
+                }
 
                 int garrisons = 0, archers = 0;
                 foreach (var st in plan.Structures)

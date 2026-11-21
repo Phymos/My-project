@@ -274,7 +274,7 @@ namespace HordeSimulator.Tests
             var grid = Em.CreateEntityQuery(typeof(GridSettingsComponent)).GetSingleton<GridSettingsComponent>();
             var flow = Em.GetBuffer<FlowFieldCellComponent>(Em.CreateEntityQuery(typeof(FlowFieldTagComponent)).GetSingletonEntity());
             var cell = new int2((int)math.floor(game.SpawnPoint.x), (int)math.floor(game.SpawnPoint.y));
-            Assert.IsTrue(SpawnRules.IsAllowed(cell, grid.GridWidth, grid.GridHeight, grid.TargetCell, cfg, flow.AsNativeArray(), grid.ProtectHalf),
+            Assert.IsTrue(SpawnRules.IsAllowed(cell, grid.GridWidth, grid.GridHeight, grid.TargetCell, cfg, flow.AsNativeArray(), grid.ProtectHalf, grid.SecondProtect),
                 "the horde stands on a point the edge rule allows");
             Assert.Less(math.distance(MeanUnitPosition(), game.SpawnPoint), 15f);
         }

@@ -46,7 +46,9 @@ namespace HordeSimulator.Presentation
         private readonly List<SegmentVisual> _segments = new List<SegmentVisual>();
         private readonly List<GameObject> _archers = new List<GameObject>();
         private readonly List<Mesh> _meshes = new List<Mesh>();
-        private LineRenderer _districtBorder;
+        private GameObject _districtBorder;
+        private MeshFilter _borderCore, _borderGlow;
+        private Material _borderGlowMaterial;
         private readonly List<Transform> _knights = new List<Transform>();
         private readonly List<Transform> _telegraphOuter = new List<Transform>();
         private readonly List<Transform> _telegraphInner = new List<Transform>();
@@ -73,6 +75,7 @@ namespace HordeSimulator.Presentation
             }
 
             UpdateSegments();
+            PulseDistrictBorder();
             UpdateKnights();
             UpdateTelegraphs();
             UpdateZones();
@@ -222,34 +225,95 @@ namespace HordeSimulator.Presentation
             }
         }
 
-        /// <summary>Glowing outline of the AI's fortified district (city maps only).</summary>
+        /// <summary>
+        /// Glowing outline of the AI's fortified districts (city maps only): it follows the district's real
+        /// edge (its streets and buildings), a bright core line plus a wide, pulsing additive halo.
+        /// </summary>
         private void UpdateDistrictBorder()
         {
             var plan = CityDefensePlanner.LastPlan;
-            if (plan == null)
+            if (plan == null || plan.DistrictMask == null)
             {
-                if (_districtBorder != null) _districtBorder.gameObject.SetActive(false);
+                if (_districtBorder != null) _districtBorder.SetActive(false);
                 return;
             }
             if (_districtBorder == null)
             {
-                var go = new GameObject("DistrictBorder");
-                go.transform.SetParent(_root, false);
-                _districtBorder = go.AddComponent<LineRenderer>();
-                _districtBorder.loop = true;
-                _districtBorder.useWorldSpace = true;
-                _districtBorder.widthMultiplier = 1.4f;
-                _districtBorder.positionCount = 4;
-                _districtBorder.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                _districtBorder.sharedMaterial = MaterialFactory.Unlit(new Color(0.35f, 0.85f, 1f));
+                _districtBorder = new GameObject("DistrictBorder");
+                _districtBorder.transform.SetParent(_root, false);
+                _borderCore = NewBorderLayer("Core", MaterialFactory.Unlit(new Color(0.55f, 0.95f, 1f)));
+                _borderGlowMaterial = MaterialFactory.Transparent(new Color(0.3f, 0.8f, 1f, 0.35f), additive: true);
+                _borderGlow = NewBorderLayer("Glow", _borderGlowMaterial);
             }
-            var d = plan.District;
-            const float y = 0.35f;
-            _districtBorder.SetPosition(0, new Vector3(d.XMin, y, d.ZMin));
-            _districtBorder.SetPosition(1, new Vector3(d.XMax, y, d.ZMin));
-            _districtBorder.SetPosition(2, new Vector3(d.XMax, y, d.ZMax));
-            _districtBorder.SetPosition(3, new Vector3(d.XMin, y, d.ZMax));
-            _districtBorder.gameObject.SetActive(true);
+            SetBorderMesh(_borderCore, plan, 0.45f, 0.32f);
+            SetBorderMesh(_borderGlow, plan, 2.2f, 0.28f);
+            _districtBorder.SetActive(true);
+        }
+
+        private MeshFilter NewBorderLayer(string name, Material material)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(_districtBorder.transform, false);
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = material;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return go.AddComponent<MeshFilter>();
+        }
+
+        /// <summary>One flat quad (width <paramref name="width"/>) on every cell edge between the district and the outside.</summary>
+        private static void SetBorderMesh(MeshFilter filter, DefensePlan plan, float width, float y)
+        {
+            int w = plan.MaskWidth, h = plan.DistrictMask.Length / Mathf.Max(1, w);
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            float hw = width * 0.5f;
+            for (int z = 0; z < h; z++)
+            for (int x = 0; x < w; x++)
+            {
+                if (!plan.DistrictMask[z * w + x]) continue;
+                if (!plan.InDistrict(x, z - 1)) EdgeQuad(verts, tris, new Vector2(x, z), new Vector2(x + 1, z), hw, y);
+                if (!plan.InDistrict(x, z + 1)) EdgeQuad(verts, tris, new Vector2(x, z + 1), new Vector2(x + 1, z + 1), hw, y);
+                if (!plan.InDistrict(x - 1, z)) EdgeQuad(verts, tris, new Vector2(x, z), new Vector2(x, z + 1), hw, y);
+                if (!plan.InDistrict(x + 1, z)) EdgeQuad(verts, tris, new Vector2(x + 1, z), new Vector2(x + 1, z + 1), hw, y);
+            }
+            var mesh = filter.sharedMesh;
+            if (mesh == null)
+            {
+                mesh = new Mesh { name = "DistrictBorder", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                filter.sharedMesh = mesh;
+            }
+            mesh.Clear();
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+        }
+
+        /// <summary>A quad along segment a→b, extended by <paramref name="hw"/> on every side (corners overlap and close).</summary>
+        private static void EdgeQuad(List<Vector3> verts, List<int> tris, Vector2 a, Vector2 b, float hw, float y)
+        {
+            var d = (b - a).normalized;
+            var n = new Vector2(-d.y, d.x) * hw;
+            a -= d * hw;
+            b += d * hw;
+            int s = verts.Count;
+            verts.Add(new Vector3(a.x - n.x, y, a.y - n.y));
+            verts.Add(new Vector3(a.x + n.x, y, a.y + n.y));
+            verts.Add(new Vector3(b.x + n.x, y, b.y + n.y));
+            verts.Add(new Vector3(b.x - n.x, y, b.y - n.y));
+            // facing up for both edge orientations
+            bool up = (n.x * d.y - n.y * d.x) < 0f;
+            if (up) { tris.Add(s); tris.Add(s + 1); tris.Add(s + 2); tris.Add(s); tris.Add(s + 2); tris.Add(s + 3); }
+            else { tris.Add(s); tris.Add(s + 2); tris.Add(s + 1); tris.Add(s); tris.Add(s + 3); tris.Add(s + 2); }
+        }
+
+        /// <summary>The halo breathes so the district reads from far away.</summary>
+        private void PulseDistrictBorder()
+        {
+            if (_borderGlowMaterial == null || _districtBorder == null || !_districtBorder.activeSelf) return;
+            float p = 0.5f + 0.5f * Mathf.Sin(Time.time * 2.2f);
+            MaterialFactory.SetColor(_borderGlowMaterial, new Color(0.3f, 0.8f, 1f, Mathf.Lerp(0.18f, 0.45f, p)));
         }
 
         /// <summary>Irregular city structure: one mesh of unit-height cell boxes (merged per row), scaled in y by health.</summary>

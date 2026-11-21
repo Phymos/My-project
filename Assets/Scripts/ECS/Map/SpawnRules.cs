@@ -17,7 +17,7 @@ namespace HordeSimulator.ECS
     public static class SpawnRules
     {
         public static bool IsAllowed(int2 cell, int width, int height, int2 citadelCell, in GameConfig cfg,
-            NativeArray<FlowFieldCellComponent> flow, int2 protectHalf = default)
+            NativeArray<FlowFieldCellComponent> flow, int2 protectHalf = default, int4 second = default)
         {
             if (cell.x < 0 || cell.y < 0 || cell.x >= width || cell.y >= height) return false;
             int idx = cell.y * width + cell.x;
@@ -31,10 +31,18 @@ namespace HordeSimulator.ECS
 
             // city maps: also keep a margin from the edge of the fortified district (a square district's
             // corners reach far past the center distance)
+            float margin = math.max(0, cfg.SpawnDistrictMargin);
             if (protectHalf.x > 0 || protectHalf.y > 0)
             {
                 float2 outside = math.max(math.abs(d) - new float2(protectHalf), 0f);
-                float margin = math.max(0, cfg.SpawnDistrictMargin);
+                if (math.lengthsq(outside) < margin * margin) return false;
+            }
+            // a second district (wave 5+) is protected the same way
+            if (second.z > 0 || second.w > 0)
+            {
+                float2 d2 = new float2(cell - second.xy);
+                if (math.lengthsq(d2) < min * min) return false;
+                float2 outside = math.max(math.abs(d2) - new float2(second.zw), 0f);
                 if (math.lengthsq(outside) < margin * margin) return false;
             }
 
@@ -48,7 +56,7 @@ namespace HordeSimulator.ECS
 
         /// <summary>The allowed cell farthest from the citadel (first in row order on ties), or int2(-1).</summary>
         public static int2 DefaultPoint(int width, int height, int2 citadelCell, in GameConfig cfg,
-            NativeArray<FlowFieldCellComponent> flow, int2 protectHalf = default)
+            NativeArray<FlowFieldCellComponent> flow, int2 protectHalf = default, int4 second = default)
         {
             int2 best = new int2(-1);
             long bestSq = -1;
@@ -59,7 +67,7 @@ namespace HordeSimulator.ECS
                 int2 d = cell - citadelCell;
                 long sq = (long)d.x * d.x + (long)d.y * d.y;
                 if (sq <= bestSq) continue;
-                if (!IsAllowed(cell, width, height, citadelCell, cfg, flow, protectHalf)) continue;
+                if (!IsAllowed(cell, width, height, citadelCell, cfg, flow, protectHalf, second)) continue;
                 bestSq = sq;
                 best = cell;
             }

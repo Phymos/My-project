@@ -269,6 +269,7 @@ namespace HordeSimulator.ECS
             game.RequestSpawn = 1;
             game.RequestCivilians = 1;
             game.CiviliansCaught = 0;
+            game.CiviliansEscaped = 0;
             game.SpawnChosen = 0; // the window (and grid coords) may change: default point until the player picks
             game.SpawnPainted = 0;
             paint.Clear();
@@ -334,7 +335,7 @@ namespace HordeSimulator.ECS
             {
                 if (dx * dx + dz * dz > r * r) continue;
                 var cell = center + new int2(dx, dz);
-                if (!SpawnRules.IsAllowed(cell, width, height, grid.TargetCell, config, flow, grid.ProtectHalf)) continue;
+                if (!SpawnRules.IsAllowed(cell, width, height, grid.TargetCell, config, flow, grid.ProtectHalf, grid.SecondProtect)) continue;
                 anyAllowed = true;
                 if (paint.Length >= budget) continue;
                 int idx = cell.y * width + cell.x;
@@ -361,7 +362,7 @@ namespace HordeSimulator.ECS
             if (flow.Length != grid.GridWidth * grid.GridHeight) return false;
             int2 cell = GridUtils.WorldToGrid(new float3(position.x, 0f, position.y), grid.GridOrigin,
                 grid.CellSize > 0f ? grid.CellSize : 1f);
-            return SpawnRules.IsAllowed(cell, grid.GridWidth, grid.GridHeight, grid.TargetCell, config, flow.AsNativeArray(), grid.ProtectHalf);
+            return SpawnRules.IsAllowed(cell, grid.GridWidth, grid.GridHeight, grid.TargetCell, config, flow.AsNativeArray(), grid.ProtectHalf, grid.SecondProtect);
         }
 
         private static void EndBattle(ref GameState game, in GameConfig config, bool victory)

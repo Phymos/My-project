@@ -303,6 +303,28 @@ namespace HordeSimulator.Tests
             Assert.AreEqual(GamePhase.Victory, Game.Phase, "no civilian left = victory");
         }
 
+        [Test]
+        public void Civilians_NoShelterLeft_RunOffTheMap()
+        {
+            BootCity(10);
+            Send(GameCommandType.StartBattle);
+            Step(1);
+            Em.CompleteAllTrackedJobs();
+            var segs = Em.GetBuffer<WallSegment>(CastleEntity);
+            for (int s = 0; s < segs.Length; s++)
+            {
+                if (!SegmentKinds.IsObjective(segs[s].Kind)) continue;
+                var c = segs[s];
+                c.Health = 0.001f;
+                c.AcidDps = 1000f;
+                c.AcidTime = 1f;
+                segs[s] = c;
+            }
+            Step(60 * 25);
+            Assert.Greater(Game.CiviliansEscaped, 0, "with every shelter down civilians run off the map");
+            Assert.AreEqual(Game.CiviliansAlive, CivilianCount + Occupants(), "escaped ones are no longer alive in the city");
+        }
+
         // ------------------------------------------------------------------ tests
 
         [Test]
