@@ -74,6 +74,17 @@ namespace HordeSimulator.Map
             }
             PaintSea(data, proj, size, cells);
 
+            // drawing only (the detail raster): pedestrian squares are filled areas, not a ring of path
+            if (cellsOnly)
+                foreach (var w in data.Ways)
+                {
+                    if (!w.IsClosed || !IsPedestrianArea(w.Tags)) continue;
+                    CellPainter.FillPolygon(new List<List<Vector2>> { Project(w.Geometry, proj) }, size, i =>
+                    {
+                        if (cells[i] != (byte)CellType.Water) cells[i] = (byte)CellType.Road;
+                    });
+                }
+
             // 3) Building
             var buildingIdByCell = new int[size * size];
             for (int i = 0; i < buildingIdByCell.Length; i++) buildingIdByCell[i] = -1;
@@ -119,12 +130,14 @@ namespace HordeSimulator.Map
             {
                 float width = RoadWidth(w.Tags) * widthScale;
                 if (width <= 0f || IsTunnel(w.Tags) || IsBridge(w.Tags)) continue;
+                if (cellsOnly && NotDrawnAsRoad(w)) continue;
                 DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Road);
             }
             foreach (var w in data.Ways)
             {
                 float width = RoadWidth(w.Tags) * widthScale;
                 if (width <= 0f || IsTunnel(w.Tags) || !IsBridge(w.Tags)) continue;
+                if (cellsOnly && NotDrawnAsRoad(w)) continue;
                 DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Bridge);
             }
 
@@ -288,6 +301,34 @@ namespace HordeSimulator.Map
         {
             string v = Tag(tags, "bridge");
             return v != null && v != "no";
+        }
+
+        /// <summary>
+        /// Ways the drawing leaves out although the game walks them: OSM maps sidewalks, crossings and cycle
+        /// tracks as separate lines beside the street (drawn, a street became three parallel strips tied together
+        /// by crossings), plus steps and indoor corridors; a pedestrian area's outline is filled instead.
+        /// The gameplay raster keeps all of them, so movement and balance do not change.
+        /// </summary>
+        static bool NotDrawnAsRoad(OsmWay w)
+        {
+            var tags = w.Tags;
+            if (w.IsClosed && IsPedestrianArea(tags)) return true;
+            switch (Tag(tags, "highway"))
+            {
+                case "steps": case "corridor": case "elevator": case "cycleway": return true;
+            }
+            switch (Tag(tags, "footway"))
+            {
+                case "sidewalk": case "crossing": case "traffic_island": return true;
+            }
+            string indoor = Tag(tags, "indoor");
+            return indoor != null && indoor != "no";
+        }
+
+        static bool IsPedestrianArea(Dictionary<string, string> tags)
+        {
+            string h = Tag(tags, "highway");
+            return (h == "pedestrian" || h == "footway" || h == "path" || h == "service") && Tag(tags, "area") == "yes";
         }
 
         /// <summary>Yol genişliği (hücre); highway değilse 0.</summary>
