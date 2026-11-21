@@ -13,14 +13,16 @@ namespace HordeSimulator.Map
             if (detailScale > 1)
             {
                 // fine terrain for drawing (roads / water / parks without stair steps)
-                var fine = RasterizeCore(data, centerLat, centerLon, size * detailScale, metersPerCell / detailScale, cellsOnly: true);
+                var fine = RasterizeCore(data, centerLat, centerLon, size * detailScale, metersPerCell / detailScale, cellsOnly: true,
+                    widthScale: detailScale); // way widths are in game cells: keep their real width
                 map.Detail = fine.Cells;
                 map.DetailScale = detailScale;
             }
             return map;
         }
 
-        static CityMap RasterizeCore(OsmData data, double centerLat, double centerLon, int size, float metersPerCell, bool cellsOnly)
+        static CityMap RasterizeCore(OsmData data, double centerLat, double centerLon, int size, float metersPerCell, bool cellsOnly,
+            float widthScale = 1f)
         {
             var map = new CityMap(size, metersPerCell, centerLat, centerLon);
             var proj = new GeoProjection(centerLat, centerLon, metersPerCell, size);
@@ -66,7 +68,7 @@ namespace HordeSimulator.Map
                 CellPainter.FillPolygon(rings, size, i => cells[i] = (byte)CellType.Water);
             foreach (var w in data.Ways)
             {
-                float width = WaterLineWidth(w.Tags);
+                float width = WaterLineWidth(w.Tags) * widthScale;
                 if (width <= 0f || IsTunnel(w.Tags)) continue;
                 DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Water);
             }
@@ -104,13 +106,13 @@ namespace HordeSimulator.Map
             // 4) Road, 5) Bridge
             foreach (var w in data.Ways)
             {
-                float width = RoadWidth(w.Tags);
+                float width = RoadWidth(w.Tags) * widthScale;
                 if (width <= 0f || IsTunnel(w.Tags) || IsBridge(w.Tags)) continue;
                 DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Road);
             }
             foreach (var w in data.Ways)
             {
-                float width = RoadWidth(w.Tags);
+                float width = RoadWidth(w.Tags) * widthScale;
                 if (width <= 0f || IsTunnel(w.Tags) || !IsBridge(w.Tags)) continue;
                 DrawWay(w, width, proj, size, i => cells[i] = (byte)CellType.Bridge);
             }

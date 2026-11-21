@@ -37,6 +37,7 @@ namespace HordeSimulator.Presentation
         private Transform _targetPreview;
         private float _speed = 1f;
         private bool _paused;
+        private bool _noSubScene;
         private bool _showUpgrades;
         private float _scale = 1f;
         private MapSelectPanel _mapPanel;
@@ -133,6 +134,11 @@ namespace HordeSimulator.Presentation
             if (!HordeBridge.IsReady)
             {
                 CenterLabel(new Rect(0, h * 0.45f, w, 40), "SubScene yükleniyor…", _title);
+                // Play pressed in a scene without the game's SubScene: say which scene to open
+                if (Time.frameCount % 30 == 0) _noSubScene = FindAnyObjectByType<Unity.Scenes.SubScene>() == null;
+                if (_noSubScene)
+                    CenterLabel(new Rect(0, h * 0.45f + 44, w, 30),
+                        "Bu sahnede SubScene yok. Play'i durdurup Assets/Scenes/SampleScene'i açın.", _label);
                 DrawAttribution(w, h);
                 return;
             }
