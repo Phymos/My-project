@@ -41,6 +41,9 @@ Shader "HordeSimulator/InkLit"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
+            // the same paper as the ground (GroundOverlayView sets it globally); unset = no grain
+            TEXTURE2D(_HordePaperGlobal); SAMPLER(sampler_HordePaperGlobal);
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -93,6 +96,13 @@ Shader "HordeSimulator/InkLit"
                 half h2 = Lines(px.x - px.y, 0.2) * smoothstep(0.75, 0.95, dark);
                 half hatch = max(h1, h2) * (roof > 0.5 ? (1 - sun.shadowAttenuation) : 1);
                 c = lerp(c, _InkColor.rgb, hatch * 0.7);
+
+                // printed on paper: roofs take the grain in plan, walls on their own face
+                float3 wp = input.positionWS * 0.06;
+                float2 puv = roof > 0.5 ? wp.xz : (abs(n.x) > abs(n.z) ? wp.zy : wp.xy);
+                half3 avg = SAMPLE_TEXTURE2D_LOD(_HordePaperGlobal, sampler_HordePaperGlobal, float2(0.5, 0.5), 12).rgb;
+                half3 grain = SAMPLE_TEXTURE2D(_HordePaperGlobal, sampler_HordePaperGlobal, puv).rgb / (avg + 1e-3);
+                c *= lerp(half3(1, 1, 1), 1 + (grain - 1) * 1.6, step(0.02, dot(avg, 0.333)));
             #if defined(_SCREEN_SPACE_OCCLUSION)
                 AmbientOcclusionFactor ao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(input.positionCS));
                 c *= ao.indirectAmbientOcclusion;

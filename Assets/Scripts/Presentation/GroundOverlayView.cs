@@ -402,6 +402,14 @@ namespace HordeSimulator.Presentation
             m.SetColor("_HordeColor", new Color32(150, 28, 22, 255));
             m.SetColor("_TrailColor", new Color32(214, 150, 128, 255));
             m.SetFloat("_CellCount", city.Size);
+            var paper = Resources.Load<Texture2D>("HordePaper");
+            if (paper != null)
+            {
+                m.SetTexture("_PaperTex", paper);
+                Shader.SetGlobalTexture("_HordePaperGlobal", paper); // buildings print on the same paper
+            }
+            var stains = Resources.Load<Texture2D>("HordeParchment");
+            if (stains != null) m.SetTexture("_StainTex", stains);
         }
 
         /// <summary>

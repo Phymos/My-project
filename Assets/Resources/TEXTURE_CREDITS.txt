@@ -1,0 +1,3 @@
+HordePaper.jpg      - "Paper 006" by ambientCG (https://ambientcg.com/view?id=Paper006), CC0 1.0
+HordeParchment.png  - "large parchment texture" from OpenGameArt (https://opengameart.org/content/large-parchment-texture), CC0
+Both are public domain (CC0); credit is not required but kept here for reference.

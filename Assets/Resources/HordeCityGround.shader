@@ -23,6 +23,11 @@ Shader "HordeSimulator/CityGround"
         _CellCount ("Map size in cells", Float) = 320
         _InkColor ("Ink", Color) = (0.24, 0.16, 0.10, 1)
         _InkAmount ("Ink strength", Range(0, 1)) = 0.85
+        _PaperTex ("Paper grain (tiles)", 2D) = "white" {}
+        _PaperScale ("Paper tiles per cell", Float) = 0.06
+        _PaperAmount ("Paper grain strength", Range(0, 3)) = 1.6
+        _StainTex ("Parchment stains (whole map)", 2D) = "white" {}
+        _StainAmount ("Stain strength", Range(0, 1)) = 0.55
     }
 
     SubShader
@@ -51,6 +56,11 @@ Shader "HordeSimulator/CityGround"
             float _CellCount;
             half4 _InkColor;
             half _InkAmount;
+            float4 _PaperTex_ST;
+            float _PaperScale;
+            half _PaperAmount;
+            float4 _StainTex_ST;
+            half _StainAmount;
         CBUFFER_END
         ENDHLSL
 
@@ -71,6 +81,8 @@ Shader "HordeSimulator/CityGround"
             TEXTURE2D(_MaskTex); SAMPLER(sampler_MaskTex);
             TEXTURE2D(_TintTex); SAMPLER(sampler_TintTex);
             TEXTURE2D(_HordeTex); SAMPLER(sampler_HordeTex);
+            TEXTURE2D(_PaperTex); SAMPLER(sampler_PaperTex);
+            TEXTURE2D(_StainTex); SAMPLER(sampler_StainTex);
 
             float Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 
@@ -125,11 +137,23 @@ Shader "HordeSimulator/CityGround"
                 float4 m = SAMPLE_TEXTURE2D(_MaskTex, sampler_MaskTex, input.uv);
                 float2 cell = input.uv * _CellCount;
                 // the paper: fibres, slow stains and darker, worn map edges
-                float grain = Noise(cell * 7.3) * 0.5 + Noise(cell * 19.1) * 0.5;
-                float stain = Noise(cell * 0.045) * 0.6 + Noise(cell * 0.16) * 0.4;
+                // real paper (Resources/HordePaper, tiling) sampled twice at unrelated scales and angles so it
+                // never visibly repeats; each divided by its own average (top mip) to keep only the variation
+                float2 pa = cell * _PaperScale;
+                float2 pb = float2(pa.x * 0.8 - pa.y * 0.6, pa.x * 0.6 + pa.y * 0.8) * 0.37 + 0.31;
+                half3 paperAvg = SAMPLE_TEXTURE2D_LOD(_PaperTex, sampler_PaperTex, float2(0.5, 0.5), 12).rgb + 1e-3;
+                half3 paperA = SAMPLE_TEXTURE2D(_PaperTex, sampler_PaperTex, pa).rgb / paperAvg;
+                half3 paperB = SAMPLE_TEXTURE2D(_PaperTex, sampler_PaperTex, pb).rgb / paperAvg;
+                half3 paper = 1 + ((paperA + paperB) * 0.5 - 1) * _PaperAmount;
+                float grain = saturate(dot(paper, 0.333) * 2 - 1.5);
+                // parchment stains (Resources/HordeParchment) stretched once over the whole map
+                half3 stainAvg = SAMPLE_TEXTURE2D_LOD(_StainTex, sampler_StainTex, float2(0.5, 0.5), 12).rgb + 1e-3;
+                half3 stainTex = SAMPLE_TEXTURE2D(_StainTex, sampler_StainTex, input.uv).rgb / stainAvg;
+                half3 stainMul = lerp(half3(1, 1, 1), stainTex, _StainAmount);
+                float stain = saturate(1.2 - dot(stainTex, 0.333));
                 float2 e = min(input.uv, 1 - input.uv);
                 float worn = 1 - smoothstep(0.0, 0.08, min(e.x, e.y));
-                half3 c = _GroundColor.rgb * (0.95 + grain * 0.07) * (1.04 - stain * 0.12);
+                half3 c = _GroundColor.rgb;
 
                 half green = Edge(m.r);
                 // gardens and parks: a washed colour with stippled "trees"
@@ -166,6 +190,7 @@ Shader "HordeSimulator/CityGround"
                 c = lerp(c, _HordeColor.rgb * (0.9 + grain * 0.15), mass * _MassAmount);
                 c = lerp(c, _HordeColor.rgb * 0.55, rim * 0.6);
                 c *= t.g;
+                c *= paper * stainMul; // everything is printed on the same sheet, ink and horde included
                 c *= 1 - worn * 0.35 * (0.6 + stain);
 
                 half shadow = MainLightRealtimeShadow(TransformWorldToShadowCoord(input.positionWS));
