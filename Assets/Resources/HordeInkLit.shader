@@ -41,6 +41,33 @@ Shader "HordeSimulator/InkLit"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareNormalsTexture.hlsl"
+
+            // ink outline from the depth/normals prepass (the renderer's SSAO already makes both): a line where a
+            // neighbour pixel is much farther away (roof edge against the street below) or faces another way
+            // (where the roof meets a wall, wall meets wall). About two screen pixels wide at any zoom.
+            half InkEdge(float4 positionCS, float3 n)
+            {
+                float2 uv = GetNormalizedScreenSpaceUV(positionCS);
+                float2 texel = 1.0 / _ScreenParams.xy;
+                float dC = LinearEyeDepth(SampleSceneDepth(uv), _ZBufferParams);
+                half edge = 0;
+                const float2 dirs[4] = { float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1) };
+                [unroll] for (int i = 0; i < 4; i++)
+                {
+                    [unroll] for (int r = 1; r <= 2; r++)
+                    {
+                        float2 uv2 = uv + dirs[i] * texel * r;
+                        float dN = LinearEyeDepth(SampleSceneDepth(uv2), _ZBufferParams);
+                        edge = max(edge, step(dC * 0.012 + 0.12, dN - dC));
+                        float3 nN = SampleSceneNormals(uv2);
+                        edge = max(edge, step(dot(nN, n), 0.5) * step(abs(dN - dC), dC * 0.02 + 0.3) * step(r, 1.5));
+                    }
+                }
+                return edge;
+            }
+
             // the same paper as the ground (GroundOverlayView sets it globally); unset = no grain
             TEXTURE2D(_HordePaperGlobal); SAMPLER(sampler_HordePaperGlobal);
 
@@ -96,6 +123,7 @@ Shader "HordeSimulator/InkLit"
                 half h2 = Lines(px.x - px.y, 0.2) * smoothstep(0.75, 0.95, dark);
                 half hatch = max(h1, h2) * (roof > 0.5 ? (1 - sun.shadowAttenuation) : 1);
                 c = lerp(c, _InkColor.rgb, hatch * 0.7);
+                c = lerp(c, _InkColor.rgb, InkEdge(input.positionCS, n) * 0.85);
 
                 // printed on paper: roofs take the grain in plan, walls on their own face
                 float3 wp = input.positionWS * 0.06;

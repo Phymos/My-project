@@ -239,7 +239,7 @@ namespace HordeSimulator.Presentation
             var kind = (BuildingKind)(key / 3);
             bool district = key % 3 == 2, inside = key % 3 != 1;
             var color = KindColor(kind);
-            if (district) color = Color.Lerp(color, Color.white, 0.18f);
+            if (district) color = Color.Lerp(color, new Color(0.58f, 0.68f, 0.86f), 0.4f); // defended quarter: blue-washed blocks
             if (!inside) color = new Color(0.56f, 0.49f, 0.41f);
             color *= ShadeFactor[shade];
             color.a = 1f;
@@ -279,7 +279,7 @@ namespace HordeSimulator.Presentation
         private void BuildGroup(CityMap city, BuildingKind kind, bool inside, bool district, List<Box> boxes, float metersPerCell)
         {
             var color = KindColor(kind);
-            if (district) color = Color.Lerp(color, Color.white, 0.18f);
+            if (district) color = Color.Lerp(color, new Color(0.58f, 0.68f, 0.86f), 0.4f); // defended quarter: blue-washed blocks
             if (!inside) color = new Color(0.56f, 0.49f, 0.41f);
             var material = MaterialFactory.Lit(color, 0.1f);
             int maxBoxes = MaxVerticesPerMesh / VerticesPerBox;

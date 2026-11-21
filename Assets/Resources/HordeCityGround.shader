@@ -169,7 +169,13 @@ Shader "HordeSimulator/CityGround"
                 c = lerp(c, _BridgeColor.rgb, bridge);
 
                 half4 t = SAMPLE_TEXTURE2D(_TintTex, sampler_TintTex, input.uv);
-                c = lerp(c, _SafeColor.rgb, _SafeAmount * t.r * (1 - water * (1 - bridge))); // water keeps its colour
+                // the defended district: a blue wash with diagonal blue-ink hatching, the old way of marking a quarter
+                half safe = t.r * (1 - water * (1 - bridge)); // water keeps its colour
+                float hx = (cell.x + cell.y) * 0.7;
+                float hw = max(fwidth(hx) * 2, 1e-3);
+                half hatchSafe = saturate((0.18 - abs(frac(hx) - 0.5) * 2) / hw + 0.5);
+                c = lerp(c, _SafeColor.rgb, _SafeAmount * safe);
+                c = lerp(c, _SafeColor.rgb * 0.55, hatchSafe * safe * 0.45);
 
                 // ink outlines: shore, road edges, bridges and parks, slightly broken like a pen line
                 half pen = 0.75 + 0.25 * Noise(cell * 3.3);

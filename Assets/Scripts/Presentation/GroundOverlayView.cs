@@ -398,7 +398,8 @@ namespace HordeSimulator.Presentation
             m.SetColor("_WaterColor", WaterColor);
             m.SetColor("_RoadColor", RoadColor);
             m.SetColor("_BridgeColor", BridgeColor);
-            m.SetColor("_SafeColor", new Color32(150, 168, 176, 255));
+            m.SetColor("_SafeColor", new Color32(96, 128, 186, 255));
+            m.SetFloat("_SafeAmount", 0.3f);
             m.SetColor("_HordeColor", new Color32(150, 28, 22, 255));
             m.SetColor("_TrailColor", new Color32(214, 150, 128, 255));
             m.SetFloat("_CellCount", city.Size);

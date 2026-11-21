@@ -26,8 +26,8 @@ namespace HordeSimulator.Presentation
         public Color acidColor = new Color(0.55f, 0.9f, 0.15f);
         public Color repairColor = new Color(0.3f, 1f, 0.45f);
         public Color rampColor = new Color(0.35f, 0.12f, 0.12f);
-        public Color safeZoneColor = new Color(1f, 0.82f, 0.18f);
-        public Color garrisonColor = new Color(0.62f, 0.42f, 0.9f);
+        public Color safeZoneColor = new Color(0.92f, 0.72f, 0.22f); // gilded, like a marked landmark
+        public Color garrisonColor = new Color(0.44f, 0.36f, 0.58f);
         public Color barricadeColor = new Color(0.75f, 0.95f, 1f);
 
         private class SegmentVisual
@@ -245,8 +245,8 @@ namespace HordeSimulator.Presentation
             {
                 _districtBorder = new GameObject("DistrictBorder");
                 _districtBorder.transform.SetParent(_root, false);
-                _borderCore = NewBorderLayer("Core", MaterialFactory.Unlit(new Color(0.55f, 0.95f, 1f)));
-                _borderGlowMaterial = MaterialFactory.Transparent(new Color(0.3f, 0.8f, 1f, 0.35f), additive: true);
+                _borderCore = NewBorderLayer("Core", MaterialFactory.Unlit(new Color(0.12f, 0.2f, 0.42f))); // blue ink line
+                _borderGlowMaterial = MaterialFactory.Transparent(new Color(0.25f, 0.4f, 0.75f, 0.25f));
                 _borderGlow = NewBorderLayer("Glow", _borderGlowMaterial);
             }
             SetBorderMesh(_borderCore, plan, 0.45f, 0.32f);
@@ -317,7 +317,7 @@ namespace HordeSimulator.Presentation
         {
             if (_borderGlowMaterial == null || _districtBorder == null || !_districtBorder.activeSelf) return;
             float p = 0.5f + 0.5f * Mathf.Sin(Time.time * 2.2f);
-            MaterialFactory.SetColor(_borderGlowMaterial, new Color(0.3f, 0.8f, 1f, Mathf.Lerp(0.18f, 0.45f, p)));
+            MaterialFactory.SetColor(_borderGlowMaterial, new Color(0.25f, 0.4f, 0.75f, Mathf.Lerp(0.12f, 0.3f, p)));
         }
 
         /// <summary>Irregular city structure: one mesh of unit-height cell boxes (merged per row), scaled in y by health.</summary>
