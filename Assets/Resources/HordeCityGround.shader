@@ -60,6 +60,7 @@ Shader "HordeSimulator/CityGround"
             #pragma fragment frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
@@ -134,6 +135,11 @@ Shader "HordeSimulator/CityGround"
 
                 half shadow = MainLightRealtimeShadow(TransformWorldToShadowCoord(input.positionWS));
                 c *= lerp(1 - _ShadowStrength, 1, shadow);
+            #if defined(_SCREEN_SPACE_OCCLUSION)
+                // soft darkening at the foot of the buildings (the renderer's SSAO)
+                AmbientOcclusionFactor ao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(input.positionCS));
+                c *= ao.indirectAmbientOcclusion;
+            #endif
                 return half4(c, 1);
             }
             ENDHLSL

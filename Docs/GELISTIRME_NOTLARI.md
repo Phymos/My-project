@@ -374,3 +374,12 @@ Tasarım: `Docs/specs/2026-11-21-kusatma-kampanyasi-tasarim.md`.
 - **Kütle:** birimlerin altında açık yeşil, birbirine kaynayan bir halı; kalabalık tek tek nokta değil canlı bir kütle gibi okunur.
 - Shader'da iki oktavlı gürültü hücre kenarlarını organik kırar. Ayarlar materyalde: `_TrailAmount` 0,6, `_MassAmount` 0,85, `_HordeColor`, `_TrailColor`.
 - Oyunda denenmedi; renk ve yoğunluk muhtemelen oyunda ayar ister.
+
+## Görsel yenileme 4: gün ışığı ve maket görünümü
+
+- **Gündüz paleti:** sıcak açık kaldırım, gri asfalt, açık yeşil park, mavi su, krem binalar (`GroundOverlayView` renkleri, `CityView.KindColor`); siviller mercan rengi (açık zeminde ve yeşil sürüden ayrı okunsun), kamera arka planı açık pus.
+- **`SceneMood`** (çalışma anında, sahne/varlık düzenlemeden): kuzeybatıdan alçak sıcak güneş (gölgeler kameraya doğru düşer, bize bakan duvarlar gölgede), Trilight ortam ışığı, gölge mesafesi kamera yakınlığına göre (URP varlığındaki 50 m şehrin çoğunu gölgesiz bırakıyordu; oyun bitince eski değer geri yazılır), üstte bir post volume: hafif kontrast/doygunluk ve zoom'u izleyen uzak bulanıklık (tilt-shift benzeri).
+- Zemin shader'ı artık SSAO'yu da alıyor (bina diplerinde yumuşak koyulaşma).
+- `HordeSimulator.asmdef`'e URP Core/Universal runtime referansları eklendi.
+- Önizleme editörde render edildi; oyunda ayar (renkler, bulanıklık gücü, gölge koyuluğu) muhtemelen gerekecek.
+

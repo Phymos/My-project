@@ -48,12 +48,13 @@ namespace HordeSimulator.Presentation
             AddIfMissing<MapSelectPanel>();
             GetComponent<MapSelectPanel>().Init(MapService);
             AddIfMissing<HordeHUD>();
+            AddIfMissing<SceneMood>();
 
             var cam = Camera.main;
             if (cam != null)
             {
                 cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = new Color(0.07f, 0.11f, 0.17f);
+                cam.backgroundColor = new Color(0.56f, 0.62f, 0.68f); // daytime haze beyond the map
             }
             if (cam != null && cam.GetComponent<StrategyCameraController>() == null)
                 cam.gameObject.AddComponent<StrategyCameraController>();

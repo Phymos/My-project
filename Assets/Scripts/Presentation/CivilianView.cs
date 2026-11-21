@@ -13,7 +13,7 @@ namespace HordeSimulator.Presentation
     /// </summary>
     public class CivilianView : MonoBehaviour
     {
-        public Color color = new Color(1f, 1f, 0.96f);
+        public Color color = new Color(1f, 0.42f, 0.24f); // coral: reads on the daytime pavement, apart from the green horde
         public float scale = 0.55f;
 
         private Mesh _mesh;

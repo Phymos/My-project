@@ -348,9 +348,10 @@ namespace HordeSimulator.Presentation
         /// <summary>One calm beige for every building (kind only nudges it a little).</summary>
         public static Color KindColor(BuildingKind kind) => kind switch
         {
-            BuildingKind.Religious => new Color(0.82f, 0.75f, 0.62f),
-            BuildingKind.Industrial => new Color(0.72f, 0.66f, 0.56f),
-            _ => new Color(0.78f, 0.71f, 0.59f)
+            BuildingKind.Religious => new Color(0.97f, 0.91f, 0.78f),
+            BuildingKind.Industrial => new Color(0.80f, 0.78f, 0.74f),
+            BuildingKind.Commercial => new Color(0.90f, 0.88f, 0.84f),
+            _ => new Color(0.93f, 0.87f, 0.78f)
         };
 
         // ------------------------------------------------------------------ cleanup
