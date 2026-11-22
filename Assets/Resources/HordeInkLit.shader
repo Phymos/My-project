@@ -10,6 +10,8 @@ Shader "HordeSimulator/InkLit"
         _InkColor ("Ink", Color) = (0.24, 0.16, 0.10, 1)
         _HatchSpacing ("Hatch spacing (px)", Float) = 6
         _Smoothness ("Unused (URP/Lit compatibility)", Range(0, 1)) = 0.1
+        _UseVertexColor ("Multiply by vertex colour", Range(0, 1)) = 0
+        _EdgeAmount ("Ink outline strength", Range(0, 1)) = 0.85
     }
 
     SubShader
@@ -23,6 +25,8 @@ Shader "HordeSimulator/InkLit"
             half4 _InkColor;
             float _HatchSpacing;
             half _Smoothness;
+            half _UseVertexColor;
+            half _EdgeAmount;
         CBUFFER_END
         ENDHLSL
 
@@ -87,11 +91,13 @@ Shader "HordeSimulator/InkLit"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
+                half4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct Varyings
             {
+                half4 color : COLOR;
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS : TEXCOORD1;
@@ -105,6 +111,7 @@ Shader "HordeSimulator/InkLit"
                 o.positionCS = p.positionCS;
                 o.positionWS = p.positionWS;
                 o.normalWS = TransformObjectToWorldNormal(input.normalOS);
+                o.color = input.color;
                 return o;
             }
 
@@ -126,7 +133,9 @@ Shader "HordeSimulator/InkLit"
 
                 // roofs in the base colour (blocks read darker than the blank streets, like a Nolli plan);
                 // walls darker, more so away from the sun
-                half3 c = lerp(_BaseColor.rgb * (0.62 + 0.25 * shade), _BaseColor.rgb * (0.88 + 0.12 * sun.shadowAttenuation), roof);
+                // soldiers' meshes carry their colours (cloth, steel, wood, skin) per vertex
+                half3 baseCol = _BaseColor.rgb * lerp(half3(1, 1, 1), input.color.rgb, _UseVertexColor);
+                half3 c = lerp(baseCol * (0.62 + 0.25 * shade), baseCol * (0.88 + 0.12 * sun.shadowAttenuation), roof);
 
                 // hatching: one set of diagonals in shade, a crossing set in deep shade
                 float2 px = input.positionCS.xy / _HatchSpacing;
@@ -135,7 +144,7 @@ Shader "HordeSimulator/InkLit"
                 half h2 = Lines(px.x - px.y, 0.2) * smoothstep(0.75, 0.95, dark);
                 half hatch = max(h1, h2) * (roof > 0.5 ? (1 - sun.shadowAttenuation) : 1);
                 c = lerp(c, _InkColor.rgb, hatch * 0.7);
-                c = lerp(c, _InkColor.rgb, InkEdge(input.positionCS, n) * 0.85);
+                c = lerp(c, _InkColor.rgb, InkEdge(input.positionCS, n) * _EdgeAmount);
 
                 // printed on paper: roofs take the grain in plan, walls on their own face
                 float3 wp = input.positionWS * 0.06;

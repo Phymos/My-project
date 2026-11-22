@@ -52,8 +52,8 @@ namespace HordeSimulator.War
         // visuals
         private GameObject _root;
         private Mesh _cube;
-        private readonly Material[,] _mats = new Material[2, 4];
-        private readonly Material[] _corpseMat = new Material[2];
+        private readonly Mesh[,] _soldierMesh = new Mesh[2, SoldierMeshes.Looks];
+        private Material _soldierMat;
         private Material _arrowMat, _selMat;
         private readonly List<Matrix4x4> _batch = new List<Matrix4x4>(1023);
         private LineRenderer _dragLine;
@@ -140,8 +140,8 @@ namespace HordeSimulator.War
             if (_root != null) Destroy(_root);
             _root = null;
             _orderLines.Clear();
-            foreach (var m in _mats) if (m != null) Destroy(m);
-            foreach (var m in _corpseMat) if (m != null) Destroy(m);
+            if (_soldierMat != null) Destroy(_soldierMat);
+            foreach (var m in _soldierMesh) if (m != null) Destroy(m);
             if (_arrowMat != null) Destroy(_arrowMat);
             if (_selMat != null) Destroy(_selMat);
             CityView.HiddenVersion++;
@@ -542,18 +542,12 @@ namespace HordeSimulator.War
             _cube = tmp.GetComponent<MeshFilter>().sharedMesh;
             Destroy(tmp);
             for (int t = 0; t < 2; t++)
-            {
-                for (int u = 0; u < 4; u++)
-                {
-                    float k = u == 0 ? 0.8f : u == 1 ? 1f : u == 2 ? 1.25f : 0.65f;
-                    var c = TeamColor[t] * k;
-                    c.a = 1f;
-                    _mats[t, u] = Instanced(MaterialFactory.Lit(c));
-                }
-                var dc = TeamColor[t] * 0.35f;
-                dc.a = 1f;
-                _corpseMat[t] = Instanced(MaterialFactory.Lit(dc));
-            }
+                for (int l = 0; l < SoldierMeshes.Looks; l++)
+                    _soldierMesh[t, l] = SoldierMeshes.Create((SoldierMeshes.Look)l, TeamColor[t]);
+            // one ink material for every soldier: colours come from the meshes, thin outlines (they are small)
+            _soldierMat = Instanced(MaterialFactory.Lit(Color.white));
+            if (_soldierMat.HasProperty("_UseVertexColor")) _soldierMat.SetFloat("_UseVertexColor", 1f);
+            if (_soldierMat.HasProperty("_EdgeAmount")) _soldierMat.SetFloat("_EdgeAmount", 0.35f);
             _arrowMat = Instanced(MaterialFactory.Unlit(new Color(0.15f, 0.12f, 0.1f)));
             _selMat = Instanced(MaterialFactory.Unlit(new Color(1f, 0.85f, 0.2f)));
             _dragLine = NewLine("FrontLine", new Color(1f, 0.85f, 0.2f), 0.5f);
@@ -586,46 +580,58 @@ namespace HordeSimulator.War
         /// <summary>Submits this frame's soldier / arrow meshes (also for previews rendered by hand).</summary>
         public void Draw()
         {
-            if (_sim == null || _cube == null) return;
-            // soldiers by team and type
+            if (_sim == null || _cube == null || _soldierMat == null) return;
+            // soldiers by team and look (spears go down when the line holds or fights)
+            float now = Time.time;
+            var rp = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
             for (int t = 0; t < 2; t++)
-            for (int u = 0; u < 4; u++)
+            for (int l = 0; l < (int)SoldierMeshes.Look.Fallen; l++)
             {
-                var rp = new RenderParams(_mats[t, u]) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
                 _batch.Clear();
-                bool cav = u == (int)UnitType.Cavalry;
-                var size = cav ? new Vector3(0.32f, 0.85f, 0.75f) : new Vector3(0.24f, 0.7f, 0.24f);
                 for (int i = 0; i < _sim.Count; i++)
                 {
-                    if (_sim.Alive[i] == 0 || _sim.Team[i] != t || _sim.Type[i] != u) continue;
+                    if (_sim.Alive[i] == 0 || _sim.Team[i] != t) continue;
+                    var type = (UnitType)_sim.Type[i];
+                    var reg = _sim.Regiments[_sim.Reg[i]];
+                    bool fighting = _sim.Free[i] == 1 || reg.Engaged;
+                    var look = type == UnitType.Shield ? SoldierMeshes.Look.Shield
+                        : type == UnitType.Archer ? SoldierMeshes.Look.Archer
+                        : type == UnitType.Cavalry ? SoldierMeshes.Look.Cavalry
+                        : (reg.Order == RegimentOrder.Hold || fighting ? SoldierMeshes.Look.SpearLevel : SoldierMeshes.Look.SpearUp);
+                    if ((int)look != l) continue;
                     var p = _sim.Pos[i];
                     var v = _sim.Vel[i];
-                    var reg = _sim.Regiments[_sim.Reg[i]];
-                    var f = math.lengthsq(v) > 0.3f ? math.normalize(v) : reg.Facing;
-                    var rot = Quaternion.LookRotation(new Vector3(f.x, 0f, f.y));
-                    _batch.Add(Matrix4x4.TRS(new Vector3(p.x, size.y * 0.5f, p.y), rot, size));
-                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _cube, 0, _batch); _batch.Clear(); }
+                    float speed = math.length(v);
+                    var f = speed > 0.55f ? v / speed : reg.Facing;
+                    var fwd = new Vector3(f.x, 0f, f.y);
+                    // a step's bob while walking, a short lunge when striking
+                    float y = speed > 0.3f ? Mathf.Abs(Mathf.Sin(now * (type == UnitType.Cavalry ? 7f : 10f) + i * 1.7f)) * (type == UnitType.Cavalry ? 0.05f : 0.03f) : 0f;
+                    float cd = UnitStats.For(type).AttackCooldown;
+                    float lunge = fighting && _sim.AttackCd[i] > cd * 0.75f ? 0.07f : 0f;
+                    var pos = new Vector3(p.x, y, p.y) + fwd * lunge;
+                    _batch.Add(Matrix4x4.TRS(pos, Quaternion.LookRotation(fwd), Vector3.one));
+                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch); _batch.Clear(); }
                 }
-                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _cube, 0, _batch);
+                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch);
             }
             // the fallen
+            var rpDead = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
             for (int t = 0; t < 2; t++)
             {
-                var rp = new RenderParams(_corpseMat[t]) { shadowCastingMode = ShadowCastingMode.Off };
                 _batch.Clear();
                 for (int k = 0; k < _sim.Corpses.Count; k++)
                 {
                     var c = _sim.Corpses[k];
                     if (c.team != t) continue;
                     float ang = (k * 137.5f) % 360f;
-                    _batch.Add(Matrix4x4.TRS(new Vector3(c.pos.x, 0.04f, c.pos.y), Quaternion.Euler(0f, ang, 0f), new Vector3(0.22f, 0.06f, 0.45f)));
-                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _cube, 0, _batch); _batch.Clear(); }
+                    _batch.Add(Matrix4x4.TRS(new Vector3(c.pos.x, 0f, c.pos.y), Quaternion.Euler(0f, ang, 0f), Vector3.one));
+                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rpDead, _soldierMesh[t, (int)SoldierMeshes.Look.Fallen], 0, _batch); _batch.Clear(); }
                 }
-                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _cube, 0, _batch);
+                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rpDead, _soldierMesh[t, (int)SoldierMeshes.Look.Fallen], 0, _batch);
             }
             // arrows in flight
             {
-                var rp = new RenderParams(_arrowMat) { shadowCastingMode = ShadowCastingMode.Off };
+                var rpArrow = new RenderParams(_arrowMat) { shadowCastingMode = ShadowCastingMode.Off };
                 _batch.Clear();
                 foreach (var a in _sim.Arrows)
                 {
@@ -638,9 +644,9 @@ namespace HordeSimulator.War
                     var d = math.normalizesafe(a.To - a.From);
                     var dir = new Vector3(d.x, dh, d.y);
                     _batch.Add(Matrix4x4.TRS(new Vector3(p.x, h, p.y), Quaternion.LookRotation(dir), new Vector3(0.04f, 0.04f, 0.5f)));
-                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _cube, 0, _batch); _batch.Clear(); }
+                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rpArrow, _cube, 0, _batch); _batch.Clear(); }
                 }
-                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _cube, 0, _batch);
+                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rpArrow, _cube, 0, _batch);
             }
             // selected regiments: a marker at the target front and a line to it
             int line = 0;

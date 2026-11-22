@@ -1,0 +1,162 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace HordeSimulator.War
+{
+    /// <summary>
+    /// Low-poly soldiers built from boxes, colours in the vertices (drawn with the ink shader's vertex-colour
+    /// mode): a tunic in the team colour, skin, steel, wood, a horse. Units are grid cells (2.5 m): a man is
+    /// 0.7 cells (1.75 m) tall and faces +z. One mesh per team and look, drawn with GPU instancing.
+    /// </summary>
+    public static class SoldierMeshes
+    {
+        public enum Look
+        {
+            Shield = 0,
+            SpearUp = 1,       // marching: spear upright
+            SpearLevel = 2,    // holding the line / fighting: spear lowered to the front
+            Archer = 3,
+            Cavalry = 4,
+            Fallen = 5
+        }
+
+        public const int Looks = 6;
+
+        private static readonly Color Skin = new Color(0.86f, 0.68f, 0.52f);
+        private static readonly Color Steel = new Color(0.62f, 0.64f, 0.66f);
+        private static readonly Color DarkSteel = new Color(0.36f, 0.37f, 0.4f);
+        private static readonly Color Wood = new Color(0.48f, 0.33f, 0.2f);
+        private static readonly Color Leather = new Color(0.4f, 0.27f, 0.17f);
+        private static readonly Color Horse = new Color(0.42f, 0.28f, 0.18f);
+        private static readonly Color HorseDark = new Color(0.22f, 0.15f, 0.1f);
+        private static readonly Color Legs = new Color(0.3f, 0.26f, 0.22f);
+
+        private class Builder
+        {
+            public readonly List<Vector3> V = new List<Vector3>();
+            public readonly List<Vector3> N = new List<Vector3>();
+            public readonly List<Color> C = new List<Color>();
+            public readonly List<int> I = new List<int>();
+
+            /// <summary>A box: centre, size, rotation (degrees, applied before placing), colour.</summary>
+            public void Box(Vector3 c, Vector3 size, Vector3 euler, Color col)
+            {
+                var q = Quaternion.Euler(euler);
+                var h = size * 0.5f;
+                // six faces: normal, then two axes spanning the face
+                var faces = new[]
+                {
+                    (Vector3.right, Vector3.forward, Vector3.up), (Vector3.left, Vector3.back, Vector3.up),
+                    (Vector3.up, Vector3.right, Vector3.forward), (Vector3.down, Vector3.right, Vector3.back),
+                    (Vector3.forward, Vector3.left, Vector3.up), (Vector3.back, Vector3.right, Vector3.up)
+                };
+                foreach (var (n, u, w) in faces)
+                {
+                    var nn = Vector3.Scale(n, h);
+                    var uu = Vector3.Scale(u, h);
+                    var ww = Vector3.Scale(w, h);
+                    int s = V.Count;
+                    V.Add(c + q * (nn - uu - ww));
+                    V.Add(c + q * (nn + uu - ww));
+                    V.Add(c + q * (nn + uu + ww));
+                    V.Add(c + q * (nn - uu + ww));
+                    var rn = q * n;
+                    for (int k = 0; k < 4; k++) { N.Add(rn); C.Add(col); }
+                    // Unity's front face: Cross(b - a, c - a) points out of it
+                    bool flip = Vector3.Dot(Vector3.Cross(V[s + 1] - V[s], V[s + 2] - V[s]), rn) < 0f;
+                    if (!flip) { I.Add(s); I.Add(s + 1); I.Add(s + 2); I.Add(s); I.Add(s + 2); I.Add(s + 3); }
+                    else { I.Add(s); I.Add(s + 2); I.Add(s + 1); I.Add(s); I.Add(s + 3); I.Add(s + 2); }
+                }
+            }
+
+            public Mesh Build(string name)
+            {
+                var m = new Mesh { name = name };
+                m.SetVertices(V);
+                m.SetNormals(N);
+                m.SetColors(C);
+                m.SetTriangles(I, 0);
+                m.RecalculateBounds();
+                return m;
+            }
+        }
+
+        /// <summary>A man on foot: legs, tunic in the team colour, head and helmet. Returns the shoulder height.</summary>
+        private static void Man(Builder b, Color tunic, float y0 = 0f)
+        {
+            b.Box(new Vector3(-0.045f, y0 + 0.16f, 0f), new Vector3(0.07f, 0.32f, 0.08f), Vector3.zero, Legs);
+            b.Box(new Vector3(0.045f, y0 + 0.16f, 0f), new Vector3(0.07f, 0.32f, 0.08f), Vector3.zero, Legs);
+            b.Box(new Vector3(0f, y0 + 0.45f, 0f), new Vector3(0.22f, 0.27f, 0.13f), Vector3.zero, tunic);
+            b.Box(new Vector3(0f, y0 + 0.33f, 0f), new Vector3(0.23f, 0.04f, 0.14f), Vector3.zero, Leather); // belt
+            b.Box(new Vector3(0f, y0 + 0.64f, 0f), new Vector3(0.11f, 0.11f, 0.11f), Vector3.zero, Skin);
+            b.Box(new Vector3(0f, y0 + 0.7f, 0f), new Vector3(0.13f, 0.05f, 0.13f), Vector3.zero, Steel);   // helmet
+        }
+
+        public static Mesh Create(Look look, Color team)
+        {
+            var b = new Builder();
+            var shieldCol = Color.Lerp(team, Color.black, 0.25f);
+            switch (look)
+            {
+                case Look.Shield:
+                    Man(b, team);
+                    b.Box(new Vector3(-0.07f, 0.42f, 0.1f), new Vector3(0.26f, 0.34f, 0.03f), new Vector3(0f, -12f, 0f), shieldCol);
+                    b.Box(new Vector3(-0.07f, 0.42f, 0.118f), new Vector3(0.05f, 0.05f, 0.02f), new Vector3(0f, -12f, 0f), Steel); // boss
+                    b.Box(new Vector3(0.14f, 0.42f, 0.08f), new Vector3(0.025f, 0.025f, 0.3f), new Vector3(-35f, 0f, 0f), Steel);   // sword
+                    break;
+                case Look.SpearUp:
+                    Man(b, team);
+                    b.Box(new Vector3(0.13f, 0.62f, 0.04f), new Vector3(0.025f, 1.1f, 0.025f), Vector3.zero, Wood);
+                    b.Box(new Vector3(0.13f, 1.2f, 0.04f), new Vector3(0.04f, 0.09f, 0.025f), Vector3.zero, Steel);
+                    b.Box(new Vector3(-0.12f, 0.44f, 0.05f), new Vector3(0.04f, 0.2f, 0.14f), Vector3.zero, shieldCol); // small buckler
+                    break;
+                case Look.SpearLevel:
+                    Man(b, team);
+                    b.Box(new Vector3(0.1f, 0.47f, 0.42f), new Vector3(0.025f, 0.025f, 1.2f), Vector3.zero, Wood);
+                    b.Box(new Vector3(0.1f, 0.47f, 1.05f), new Vector3(0.025f, 0.04f, 0.09f), Vector3.zero, Steel);
+                    b.Box(new Vector3(-0.12f, 0.44f, 0.05f), new Vector3(0.04f, 0.2f, 0.14f), Vector3.zero, shieldCol);
+                    break;
+                case Look.Archer:
+                    Man(b, Color.Lerp(team, new Color(0.55f, 0.5f, 0.35f), 0.35f)); // lighter, earthier coat
+                    // bow: three staves bent around the left hand, and the string
+                    b.Box(new Vector3(-0.12f, 0.5f, 0.12f), new Vector3(0.02f, 0.22f, 0.02f), Vector3.zero, Wood);
+                    b.Box(new Vector3(-0.12f, 0.68f, 0.09f), new Vector3(0.02f, 0.18f, 0.02f), new Vector3(-25f, 0f, 0f), Wood);
+                    b.Box(new Vector3(-0.12f, 0.32f, 0.09f), new Vector3(0.02f, 0.18f, 0.02f), new Vector3(25f, 0f, 0f), Wood);
+                    b.Box(new Vector3(-0.12f, 0.5f, 0.06f), new Vector3(0.006f, 0.56f, 0.006f), Vector3.zero, new Color(0.85f, 0.82f, 0.75f));
+                    b.Box(new Vector3(0.06f, 0.52f, -0.1f), new Vector3(0.07f, 0.26f, 0.07f), new Vector3(15f, 0f, 0f), Leather); // quiver
+                    b.Box(new Vector3(0.06f, 0.67f, -0.12f), new Vector3(0.05f, 0.06f, 0.05f), new Vector3(15f, 0f, 0f), new Color(0.9f, 0.88f, 0.8f)); // fletchings
+                    break;
+                case Look.Cavalry:
+                    // horse
+                    b.Box(new Vector3(0f, 0.42f, 0f), new Vector3(0.24f, 0.24f, 0.62f), Vector3.zero, Horse);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float x = k % 2 == 0 ? -0.08f : 0.08f, z = k < 2 ? 0.22f : -0.22f;
+                        b.Box(new Vector3(x, 0.15f, z), new Vector3(0.06f, 0.32f, 0.07f), Vector3.zero, HorseDark);
+                    }
+                    b.Box(new Vector3(0f, 0.6f, 0.33f), new Vector3(0.11f, 0.24f, 0.12f), new Vector3(30f, 0f, 0f), Horse);   // neck
+                    b.Box(new Vector3(0f, 0.7f, 0.45f), new Vector3(0.1f, 0.1f, 0.22f), new Vector3(20f, 0f, 0f), Horse);     // head
+                    b.Box(new Vector3(0f, 0.66f, 0.27f), new Vector3(0.03f, 0.2f, 0.16f), new Vector3(30f, 0f, 0f), HorseDark); // mane
+                    b.Box(new Vector3(0f, 0.45f, -0.34f), new Vector3(0.04f, 0.18f, 0.05f), new Vector3(-30f, 0f, 0f), HorseDark); // tail
+                    b.Box(new Vector3(0f, 0.55f, 0f), new Vector3(0.26f, 0.03f, 0.3f), Vector3.zero, team);                     // saddle cloth
+                    // rider
+                    b.Box(new Vector3(0f, 0.72f, 0f), new Vector3(0.2f, 0.25f, 0.12f), Vector3.zero, team);
+                    b.Box(new Vector3(-0.1f, 0.56f, 0.02f), new Vector3(0.05f, 0.2f, 0.08f), Vector3.zero, Legs);
+                    b.Box(new Vector3(0.1f, 0.56f, 0.02f), new Vector3(0.05f, 0.2f, 0.08f), Vector3.zero, Legs);
+                    b.Box(new Vector3(0f, 0.91f, 0f), new Vector3(0.1f, 0.1f, 0.1f), Vector3.zero, Skin);
+                    b.Box(new Vector3(0f, 0.97f, 0f), new Vector3(0.12f, 0.05f, 0.12f), Vector3.zero, Steel);
+                    b.Box(new Vector3(0.13f, 0.78f, 0.2f), new Vector3(0.02f, 0.02f, 0.34f), new Vector3(-20f, 0f, 0f), Steel); // sword
+                    b.Box(new Vector3(-0.13f, 0.7f, 0.05f), new Vector3(0.03f, 0.22f, 0.16f), Vector3.zero, shieldCol);        // kite shield
+                    break;
+                case Look.Fallen:
+                    // a body on the ground and a dropped weapon
+                    b.Box(new Vector3(0f, 0.04f, 0f), new Vector3(0.2f, 0.08f, 0.42f), new Vector3(0f, 0f, 0f), Color.Lerp(team, Color.black, 0.45f));
+                    b.Box(new Vector3(0f, 0.05f, 0.25f), new Vector3(0.1f, 0.08f, 0.1f), Vector3.zero, Color.Lerp(Skin, Color.black, 0.3f));
+                    b.Box(new Vector3(0.14f, 0.02f, 0.05f), new Vector3(0.02f, 0.02f, 0.4f), new Vector3(0f, 25f, 0f), DarkSteel);
+                    break;
+            }
+            return b.Build($"Soldier_{look}");
+        }
+    }
+}
