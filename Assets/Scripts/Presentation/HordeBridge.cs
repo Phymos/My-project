@@ -224,6 +224,16 @@ namespace HordeSimulator.Presentation
             _gameQuery.SetSingleton(game);
         }
 
+        /// <summary>Removes every horde unit (Preparation only; ResetSpawnPoint brings them back).</summary>
+        public static void ClearHorde()
+        {
+            if (!EnsureQueries()) return;
+            Sync();
+            var g = _gameQuery.GetSingleton<GameState>();
+            g.RequestClearUnits = 1;
+            _gameQuery.SetSingleton(g);
+        }
+
         public static void SetCorpseRamps(bool enabled)
         {
             if (!EnsureQueries() || _configQuery.IsEmpty) return;

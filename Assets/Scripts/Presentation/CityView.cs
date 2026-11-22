@@ -46,6 +46,11 @@ namespace HordeSimulator.Presentation
             public int X0, X1, Z0, Z1; // full-map cells, max exclusive
         }
 
+        /// <summary>Buildings not drawn (burnt or blown up in the fire trial); bump HiddenVersion after a change.</summary>
+        public static readonly HashSet<int> Hidden = new HashSet<int>();
+        public static int HiddenVersion;
+        private int _seenHidden = -1;
+
         private void LateUpdate()
         {
             if (!HordeBridge.IsReady) return;
@@ -63,9 +68,10 @@ namespace HordeSimulator.Presentation
 
             int layout = HordeBridge.Castle.LayoutVersion;
             if (_builtCity != city || _builtSite != HordeBridge.CurrentSite || _root == null || map.Version != _seenVersion ||
-                layout != _seenLayout)
+                layout != _seenLayout || HiddenVersion != _seenHidden)
             {
                 _seenLayout = layout;
+                _seenHidden = HiddenVersion;
                 var window = new RectInt(map.WindowMin.x, map.WindowMin.y, map.WindowSize, map.WindowSize);
                 Build(city, HordeBridge.CurrentSite, window);
                 _seenVersion = map.Version;
@@ -111,15 +117,19 @@ namespace HordeSimulator.Presentation
             if (HordeBridge.CityDefenseActive)
                 foreach (var st in CityDefensePlanner.LastPlan.Structures)
                     if (st.BuildingId >= 0) defendedIds.Add(st.BuildingId);
-            var districtIds = HordeBridge.CityDefenseActive ? CityDefensePlanner.LastPlan.DistrictBuildings : null;
+            var districtIds = HordeBridge.CityDefenseActive && !FireTrial.Active ? CityDefensePlanner.LastPlan.DistrictBuildings : null;
+            if (FireTrial.Active) defendedIds.Clear(); // the fire trial shows the plain city (shelters are ordinary houses)
+            foreach (int h in Hidden) defendedIds.Add(h);
             var polygonDrawn = BuildPolygons(city, window, plaza, defendedIds, districtIds, metersPerCell, kinds);
 
             // 2) everything else (multi-ring footprints, failed triangulations): merged cell boxes as before
+            if (FireTrial.Active) _defended.Clear();
             foreach (int i in AllCellsOf(city, polygonDrawn)) _defended.Add(i);
+            if (Hidden.Count > 0) foreach (int i in AllCellsOf(city, Hidden)) _defended.Add(i);
             var boxes = MergeBoxes(city, plaza, window, _defended);
             // groups[kind * 3 + (district ? 2 : inside ? 0 : 1)]
             var groups = new List<Box>[kinds * 3];
-            var district = HordeBridge.CityDefenseActive ? CityDefensePlanner.LastPlan.DistrictBuildings : null;
+            var district = HordeBridge.CityDefenseActive && !FireTrial.Active ? CityDefensePlanner.LastPlan.DistrictBuildings : null;
             for (int g = 0; g < groups.Length; g++) groups[g] = new List<Box>();
             foreach (var b in boxes)
             {

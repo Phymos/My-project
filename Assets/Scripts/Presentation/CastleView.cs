@@ -68,6 +68,8 @@ namespace HordeSimulator.Presentation
         private void LateUpdate()
         {
             if (!HordeBridge.IsReady || _root == null) return;
+            if (FireTrial.Active != !_root.gameObject.activeSelf) _root.gameObject.SetActive(!FireTrial.Active);
+            if (FireTrial.Active) return;
             HordeBridge.Sync();
 
             var castle = HordeBridge.Castle;

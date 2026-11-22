@@ -50,6 +50,7 @@ namespace HordeSimulator.Presentation
             AddIfMissing<HordeHUD>();
             AddIfMissing<SceneMood>();
             AddIfMissing<AudioDirector>();
+            AddIfMissing<FireTrial>();
 
             var cam = Camera.main;
             if (cam != null)

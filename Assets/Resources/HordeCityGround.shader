@@ -83,6 +83,18 @@ Shader "HordeSimulator/CityGround"
             TEXTURE2D(_HordeTex); SAMPLER(sampler_HordeTex);
             TEXTURE2D(_PaperTex); SAMPLER(sampler_PaperTex);
             TEXTURE2D(_StainTex); SAMPLER(sampler_StainTex);
+            // fire trial night (FireTrial sets these globally; unset = 0 = daylight, no effect)
+            float _HordeNight;
+            float4 _HordeFireParams; // x = 1 / window size (cells)
+            TEXTURE2D(_HordeFireTex); SAMPLER(sampler_HordeFireTex);
+            half3 NightAndFire(half3 c, float3 positionWS)
+            {
+                if (_HordeNight <= 0) return c;
+                half heat = SAMPLE_TEXTURE2D_LOD(_HordeFireTex, sampler_HordeFireTex, positionWS.xz * _HordeFireParams.x, 0).r;
+                half3 night = c * lerp(half3(1, 1, 1), half3(0.2, 0.23, 0.38), _HordeNight);
+                return night + c * heat * half3(1.7, 0.75, 0.28) * _HordeNight;
+            }
+
 
             float Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 
@@ -206,6 +218,7 @@ Shader "HordeSimulator/CityGround"
                 AmbientOcclusionFactor ao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(input.positionCS));
                 c *= ao.indirectAmbientOcclusion;
             #endif
+                c = NightAndFire(c, input.positionWS);
                 return half4(c, 1);
             }
             ENDHLSL

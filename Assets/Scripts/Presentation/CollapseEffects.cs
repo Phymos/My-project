@@ -168,7 +168,7 @@ namespace HordeSimulator.Presentation
         }
 
         /// <summary>Soft round dot (generated once) for the dust billboards.</summary>
-        private static Texture2D SoftDot()
+        internal static Texture2D SoftDot()
         {
             if (_softDot != null) return _softDot;
             const int N = 64;

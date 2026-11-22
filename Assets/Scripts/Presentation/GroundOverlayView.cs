@@ -69,8 +69,24 @@ namespace HordeSimulator.Presentation
         // spawn beacon
         private Transform _beacon;
 
+        private bool _fireHidden;
+
         private void LateUpdate()
         {
+            // fire trial: plain map (no safe-zone tint, no horde carpet, no spawn overlay)
+            if (FireTrial.Active != _fireHidden)
+            {
+                _fireHidden = FireTrial.Active;
+                if (_terrainMaterial != null && _terrainMaterial.HasProperty("_SafeAmount"))
+                {
+                    _terrainMaterial.SetFloat("_SafeAmount", _fireHidden ? 0f : 0.3f);
+                    _terrainMaterial.SetFloat("_MassAmount", _fireHidden ? 0f : 0.85f);
+                    _terrainMaterial.SetFloat("_TrailAmount", _fireHidden ? 0f : 0.6f);
+                }
+                if (_quad != null) _quad.SetActive(!_fireHidden);
+                if (_beacon != null) _beacon.gameObject.SetActive(!_fireHidden);
+            }
+            if (_fireHidden) return;
             if (Keyboard.current != null && Keyboard.current.hKey.wasPressedThisFrame &&
                 !StrategyCameraController.HotkeysBlocked())
             {
