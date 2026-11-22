@@ -326,7 +326,7 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
-        public void Move_SeveralToOneSpot_TheyFormUpApart_NoSwirl()
+        public void Move_SeveralToOneSpot_TheyGoThere_AndSettle_NoSwirl()
         {
             int w = 100;
             var walk = new bool[w * w];
@@ -340,7 +340,7 @@ namespace HordeSimulator.Tests
             sim.Build();
             for (int s = 0; s < 60; s++) sim.Step(1f / 30f);
             foreach (var r in sim.Regiments) sim.OrderMove(r, new float2(51, 60), new float2(0, 1));
-            Assert.Greater(math.distance(sim.Regiments[0].Destination, sim.Regiments[1].Destination), 2f, "the second does not take the first one's place");
+            foreach (var r in sim.Regiments) Assert.Less(math.distance(r.Destination, new float2(51, 60)), 0.6f, "every one is sent where it was told");
             for (int s = 0; s < 30 * 100; s++) sim.Step(1f / 30f);
             foreach (var r in sim.Regiments)
             {

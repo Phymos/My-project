@@ -257,9 +257,8 @@ namespace HordeSimulator.War
         // ============================================================ orders
 
         /// <summary>
-        /// March to `target` and face `facing` there. Unless `exact` (a door, a stair foot), a spot where another
-        /// regiment of ours stands or is going is not taken: the regiment forms up just behind (or beside) it, so
-        /// two blocks never try to stand in each other.
+        /// March to `target` and face `facing` there. Unless `exact` (a door, a stair foot), a click on a house or
+        /// into a closed yard means the nearest ground the regiment can walk to.
         /// </summary>
         public void OrderMove(Regiment r, float2 target, float2 facing, int files = -1, bool exact = false)
         {
@@ -267,14 +266,12 @@ namespace HordeSimulator.War
             if (files > 0) r.Files = math.clamp(files, 2, 80);
             r.Order = RegimentOrder.Move;
             r.RamGate = -1;
-            r.OrderedAt = Time;
             r.Target = SnapWalkable(target);
             r.TargetFacing = math.normalizesafe(facing, r.Facing);
             if (!exact)
             {
                 // a click on a house or into a closed yard: the nearest ground this regiment can actually walk to
                 r.Target = NearestReachable(r, r.Target);
-                r.Target = FreeSpot(r, r.Target, r.TargetFacing);
             }
             r.ChargeTarget = -1;
             r.Waypoints.Clear();
@@ -282,33 +279,6 @@ namespace HordeSimulator.War
             foreach (int i in r.Members) Free[i] = 0;
             r.Broken = false;
             PlanRoute(r);
-        }
-
-        /// <summary>
-        /// The ground a formation would cover with its front centred at `front`, facing `face`: the files that fit
-        /// the street there and the ranks behind them (the same rules as FitFiles).
-        /// </summary>
-        private void FootprintAt(Regiment r, float2 front, float2 face, out float halfWidth, out float depth)
-        {
-            var st = UnitStats.For(r.Type);
-            var right = new float2(face.y, -face.x);
-            float depthFree = 0f;
-            for (float d = 0.5f; d <= 24f; d += 0.5f)
-            {
-                if (!Walkable(front - face * d)) break;
-                depthFree = d;
-            }
-            int alive = math.max(1, r.Alive);
-            int maxRanks = math.max(1, (int)math.floor((depthFree - 0.25f) / st.Spacing) + 1);
-            int want = math.max(r.Files, (alive + maxRanks - 1) / maxRanks);
-            float half = want * st.Spacing * 0.5f, left = 0f, rightFree = 0f;
-            for (float d = 0.5f; d <= half; d += 0.5f) { if (!Walkable(front - right * d)) break; left = d; }
-            for (float d = 0.5f; d <= half; d += 0.5f) { if (!Walkable(front + right * d)) break; rightFree = d; }
-            int files = math.clamp((int)math.floor((left + rightFree + 0.5f) / st.Spacing), 2, want);
-            files = math.min(files, alive);
-            int ranks = (alive + files - 1) / files;
-            halfWidth = files * st.Spacing * 0.5f + 0.3f;
-            depth = ranks * st.Spacing + 0.5f;
         }
 
         /// <summary>The open cell nearest to p that this regiment can walk to (p itself if it can).</summary>
@@ -334,69 +304,6 @@ namespace HordeSimulator.War
                 if (best < float.MaxValue) return at;
             }
             return p;
-        }
-
-        /// <summary>Does the block (front, face, half width, depth) cover point p?</summary>
-        private static bool InBlock(float2 p, float2 front, float2 face, float halfWidth, float depth)
-        {
-            var d = p - front;
-            float along = -math.dot(d, face), across = math.dot(d, new float2(face.y, -face.x));
-            return along > -0.4f && along < depth && math.abs(across) < halfWidth;
-        }
-
-        /// <summary>
-        /// `want` if no other regiment of ours stands or is bound there; else the nearest open spot that is free:
-        /// behind it first (the natural place in a street), then to either side, then in front.
-        /// </summary>
-        private float2 FreeSpot(Regiment r, float2 want, float2 face)
-        {
-            // the others: where they will stand (marching) or stand now (holding)
-            var others = new List<(float2 front, float2 face, float hw, float depth)>();
-            foreach (var o in Regiments)
-            {
-                if (o == r || o.Team != r.Team || o.Alive == 0 || o.Climbed || o.Type == UnitType.Ram) continue;
-                // selected with us and not yet given this order: it is about to leave where it stands
-                if (r.Selected && o.Selected && o.OrderedAt != Time) continue;
-                if (o.Order == RegimentOrder.Charge || o.Order == RegimentOrder.Retreat) continue;
-                var front = o.Order == RegimentOrder.Move ? o.Destination : o.Anchor;
-                var of = o.Order == RegimentOrder.Move ? o.TargetFacing : o.Facing;
-                if (math.distancesq(front, want) > 60f * 60f) continue;
-                FootprintAt(o, front, of, out float ohw, out float od);
-                others.Add((front, of, ohw, od));
-            }
-            if (others.Count == 0) return want;
-            var right = new float2(face.y, -face.x);
-            // only a short step aside: further than that it is no longer where the player pointed
-            for (float d = 0f; d <= 12f; d += 0.5f)
-            {
-                for (int k = 0; k < 4; k++)
-                {
-                    if (d == 0f && k > 0) break;
-                    var c = k == 0 ? want - face * d : k == 1 ? want + right * d : k == 2 ? want - right * d : want + face * d;
-                    if (!Walkable(c) || PathSteps(r, c) == int.MaxValue) continue;
-                    if (!Overlaps(r, c, face, others)) return c;
-                }
-            }
-            return want;
-        }
-
-        private bool Overlaps(Regiment r, float2 front, float2 face, List<(float2 front, float2 face, float hw, float depth)> others)
-        {
-            FootprintAt(r, front, face, out float hw, out float depth);
-            var right = new float2(face.y, -face.x);
-            // sample our block every half cell and see whether any of it lies in theirs (and theirs in ours)
-            foreach (var o in others)
-            {
-                if (math.distance(o.front, front) > hw + depth + o.hw + o.depth) continue;
-                for (float a = 0f; a <= depth; a += 0.5f)
-                for (float x = -hw; x <= hw; x += 0.5f)
-                    if (InBlock(front - face * a + right * x, o.front, o.face, o.hw, o.depth)) return true;
-                var oright = new float2(o.face.y, -o.face.x);
-                for (float a = 0f; a <= o.depth; a += 0.5f)
-                for (float x = -o.hw; x <= o.hw; x += 0.5f)
-                    if (InBlock(o.front - o.face * a + oright * x, front, face, hw, depth)) return true;
-            }
-            return false;
         }
 
         /// <summary>
@@ -1814,6 +1721,8 @@ namespace HordeSimulator.War
                 float bestE = float.MaxValue;
                 float2 enemyAt = 0f;
                 float2 push = 0f;
+                var toMine = Slot[i] - pos;
+                bool blocked = false; // a man of another regiment of ours between me and my place
                 for (int dz = -2; dz <= 2; dz++)
                 for (int dx = -2; dx <= 2; dx++)
                 {
@@ -1826,6 +1735,8 @@ namespace HordeSimulator.War
                         float dist2 = math.lengthsq(d);
                         if (Team[j] != Team[i] && dist2 < bestE) { bestE = dist2; enemyAt = Pos[j]; }
                         float r = myR + Radius(Type[j]);
+                        if (!blocked && Team[j] == Team[i] && Reg[j] != Reg[i] && dist2 < r * r * 1.6f && math.dot(-d, toMine) > 0f)
+                            blocked = true;
                         if (dist2 >= r * r || dist2 < 1e-8f) continue;
                         float dist = math.sqrt(dist2);
                         float share = MassOf(j) / (myM + MassOf(j));
@@ -1853,6 +1764,8 @@ namespace HordeSimulator.War
                         if (math.lengthsq(want) < 1e-6f) want = toSlot / l;
                         speed *= 1.15f; // catching up
                     }
+                    else if (blocked && l < 2.5f && RegBraced[Reg[i]] == 1)
+                        want = 0f; // formed up, nearly in place, another regiment's man in the way: wait, do not shove
                     else if (l > 0.05f)
                         want = toSlot / l * math.saturate(l / 0.8f);
                 }

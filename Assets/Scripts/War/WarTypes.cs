@@ -118,7 +118,6 @@ namespace HordeSimulator.War
         public int RamGate = -1;         // rams: the gate it is ordered to batter
         public bool Ramming;             // rams: at the door and swinging
         public int ShootTarget = -1;     // archers: the regiment to shoot at when it is in range (else the nearest)
-        public float OrderedAt = -1f;    // sim time of the last move order (orders given together share it)
         public bool Selected;
         public float2 Centroid;
 
