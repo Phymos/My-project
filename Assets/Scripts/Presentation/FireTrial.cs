@@ -91,6 +91,10 @@ namespace HordeSimulator.Presentation
             if (!Active)
             {
                 if (_root != null) Stop();
+                var kb = Keyboard.current;
+                if (kb != null && kb.yKey.wasPressedThisFrame && !StrategyCameraController.HotkeysBlocked() && HordeBridge.IsReady &&
+                    HordeBridge.MapState.HasCity == 1 && HordeBridge.CurrentCity != null && HordeBridge.Game.Phase == GamePhase.Preparation)
+                    Begin();
                 return;
             }
             if (!HordeBridge.IsReady || HordeBridge.CurrentCity != _city || HordeBridge.Game.Phase != GamePhase.Preparation)
@@ -941,6 +945,7 @@ namespace HordeSimulator.Presentation
         private void OnGUI()
         {
             if (!HordeBridge.IsReady) return;
+            GUI.depth = -10; // above the HUD
             EnsureStyles();
             _gui = Mathf.Max(0.75f, Screen.height / 1080f);
             GUI.matrix = Matrix4x4.Scale(new Vector3(_gui, _gui, 1f));
@@ -952,8 +957,9 @@ namespace HordeSimulator.Presentation
                 var map = HordeBridge.MapState;
                 if (map.HasCity == 1 && HordeBridge.CurrentCity != null && HordeBridge.Game.Phase == GamePhase.Preparation)
                 {
-                    var r = new Rect(sw * 0.5f - 120f, 12f, 240f, 38f);
-                    if (GUI.Button(r, "YANGIN DENEMESİ", _button)) Begin();
+                    // under the HUD's "Harita değiştir" button (top left)
+                    var r = new Rect(16f, 108f, 190f, 36f);
+                    if (GUI.Button(r, "Yangın denemesi [Y]", _button)) Begin();
                 }
                 return;
             }
