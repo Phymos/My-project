@@ -95,6 +95,7 @@ namespace HordeSimulator.War
         public int ChargeTarget = -1;    // regiment id being charged
         public float2 Home;
         public bool Engaged;             // soldiers are in melee contact
+        public bool Broken;              // ranks broken for a charge (soldiers fight free)
         public bool Selected;
         public float2 Centroid;
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
 
@@ -28,12 +29,19 @@ namespace HordeSimulator.War
         public NativeArray<byte> Team, Type, Alive, Free;   // Free = fighting out of formation
         public NativeArray<int> Reg;
         public NativeArray<float> Hp, AttackCd, ShootCd;
-        private NativeArray<float2> _newPos, _newVel, _facing;
-        private NativeArray<byte> _braced;
+        private NativeArray<float2> _newPos, _newVel, _regFacing;
+        private NativeArray<byte> _regBraced;
         private NativeArray<int> _head, _next, _regContact, _hits;
         private NativeArray<UnitStats> _stats;
         private NativeArray<byte> _walk;
-        private NativeArray<int> _fields;      // regiment fields, Regiments.Count * W * H
+        private NativeArray<int> _fields;      // regiment fields to the march target, Regiments.Count * W * H
+        private NativeArray<int> _form;        // regiment fields to the anchor (soldiers rejoin the column by it)
+        private NativeArray<int> _queue;       // BFS work queue (W * H)
+        private float[] _slotTimer;
+        private int[] _formCell;               // anchor cell each formation field was built from
+        private float[] _formTimer;
+        private int[][] _slotOrder;            // members in slot order (front rank first), re-sorted by position
+        private float[] _reorderTimer;
         private NativeList<float2> _deadNow;
         private NativeList<byte> _deadTeam;
         private bool _built;
@@ -42,6 +50,8 @@ namespace HordeSimulator.War
         public readonly List<Arrow> Arrows = new List<Arrow>();
         public readonly int[] Losses = new int[2];
         public readonly int[] Strength = new int[2];
+        /// <summary>Seconds spent: [0] regiments, [1] movement, [2] combat, [3] arrows and the rest.</summary>
+        public readonly double[] Prof = new double[4];
 
         public struct Arrow
         {
@@ -62,6 +72,14 @@ namespace HordeSimulator.War
             W = w;
             H = h;
             _walkManaged = walkable;
+        }
+
+        /// <summary>Debug: regiment field value at a point (int.MaxValue = unreachable).</summary>
+        public int FieldAt(int regiment, float2 p)
+        {
+            int x = (int)math.floor(p.x), z = (int)math.floor(p.y);
+            if (x < 0 || z < 0 || x >= W || z >= H) return int.MaxValue;
+            return _fields[regiment * W * H + z * W + x];
         }
 
         public bool Walkable(int x, int z) => x >= 0 && z >= 0 && x < W && z < H && _walkManaged[z * W + x];
@@ -94,8 +112,8 @@ namespace HordeSimulator.War
             ShootCd = new NativeArray<float>(n, Allocator.Persistent);
             _newPos = new NativeArray<float2>(n, Allocator.Persistent);
             _newVel = new NativeArray<float2>(n, Allocator.Persistent);
-            _facing = new NativeArray<float2>(n, Allocator.Persistent);
-            _braced = new NativeArray<byte>(n, Allocator.Persistent);
+            _regFacing = new NativeArray<float2>(math.max(1, _pending.Count), Allocator.Persistent);
+            _regBraced = new NativeArray<byte>(math.max(1, _pending.Count), Allocator.Persistent);
             _next = new NativeArray<int>(n, Allocator.Persistent);
             _head = new NativeArray<int>(W * H, Allocator.Persistent);
             _walk = new NativeArray<byte>(W * H, Allocator.Persistent);
@@ -103,6 +121,13 @@ namespace HordeSimulator.War
             _regContact = new NativeArray<int>(math.max(1, _pending.Count), Allocator.Persistent);
             _hits = new NativeArray<int>(math.max(1, _pending.Count), Allocator.Persistent);
             _fields = new NativeArray<int>(math.max(1, _pending.Count) * W * H, Allocator.Persistent);
+            _form = new NativeArray<int>(math.max(1, _pending.Count) * W * H, Allocator.Persistent);
+            _queue = new NativeArray<int>(W * H, Allocator.Persistent);
+            _slotTimer = new float[math.max(1, _pending.Count)];
+            _formCell = new int[math.max(1, _pending.Count)];
+            _formTimer = new float[math.max(1, _pending.Count)];
+            _slotOrder = new int[math.max(1, _pending.Count)][];
+            _reorderTimer = new float[math.max(1, _pending.Count)];
             _deadNow = new NativeList<float2>(64, Allocator.Persistent);
             _deadTeam = new NativeList<byte>(64, Allocator.Persistent);
             _stats = new NativeArray<UnitStats>(4, Allocator.Persistent);
@@ -133,6 +158,9 @@ namespace HordeSimulator.War
                     ShootCd[i] = _rng.NextFloat(0f, st.ShootCooldown);
                 }
                 s += p.count;
+                _slotOrder[r.Id] = (int[])r.Members.Clone();
+                _formCell[r.Id] = -1;
+                BuildFormField(r);
                 FitFiles(r);
                 AssignSlots(r);
                 foreach (int i in r.Members)
@@ -159,6 +187,7 @@ namespace HordeSimulator.War
             r.Waypoints.Clear();
             SetFieldTo(r, r.Target);
             foreach (int i in r.Members) Free[i] = 0;
+            r.Broken = false;
         }
 
         /// <summary>March through the given points in order (the route the player drew), facing `facing` at the end.</summary>
@@ -185,6 +214,7 @@ namespace HordeSimulator.War
             r.Waypoints.Clear();
             r.TargetFacing = r.Facing;
             foreach (int i in r.Members) Free[i] = 0;
+            r.Broken = false;
         }
 
         public void OrderHold(Regiment r)
@@ -195,6 +225,7 @@ namespace HordeSimulator.War
             r.ChargeTarget = -1;
             SetFieldTo(r, r.Anchor);
             foreach (int i in r.Members) Free[i] = 0;
+            r.Broken = false;
         }
 
         public void OrderCharge(Regiment r, int enemyRegiment = -1)
@@ -216,6 +247,7 @@ namespace HordeSimulator.War
             r.ChargeTarget = -1;
             SetFieldTo(r, r.Target);
             foreach (int i in r.Members) Free[i] = 0;
+            r.Broken = false;
         }
 
         public Regiment NearestEnemy(Regiment r, UnitType? only = null)
@@ -260,26 +292,30 @@ namespace HordeSimulator.War
                     RunAi();
                 }
             }
+            double t0 = UnityEngine.Time.realtimeSinceStartupAsDouble;
             UpdateRegiments(dt);
+            double t1 = UnityEngine.Time.realtimeSinceStartupAsDouble;
+            Prof[0] += t1 - t0;
 
-            for (int i = 0; i < Count; i++)
+            for (int r = 0; r < Regiments.Count; r++)
             {
-                int r = Reg[i];
                 var reg = Regiments[r];
-                _facing[i] = reg.Facing;
+                _regFacing[r] = reg.Facing;
                 bool still = reg.Order == RegimentOrder.Hold || (reg.Order == RegimentOrder.Move && math.distancesq(reg.Anchor, reg.Target) < 1f);
-                _braced[i] = (byte)(still && Free[i] == 0 ? 1 : 0);
+                _regBraced[r] = (byte)(still ? 1 : 0);
             }
 
             new BuildGridJob { Pos = Pos, Alive = Alive, Head = _head, Next = _next, W = W, H = H }.Run();
             new MoveJob
             {
                 Pos = Pos, Vel = Vel, Slot = Slot, Team = Team, Type = Type, Alive = Alive, Free = Free, Reg = Reg,
-                Braced = _braced, Head = _head, Next = _next, Walk = _walk, Fields = _fields, Stats = _stats,
+                RegBraced = _regBraced, Head = _head, Next = _next, Walk = _walk, Fields = _form, Stats = _stats,
                 NewPos = _newPos, NewVel = _newVel, AttackCd = AttackCd, W = W, H = H, Dt = dt
             }.Schedule(Count, 64).Complete();
             Pos.CopyFrom(_newPos);
             Vel.CopyFrom(_newVel);
+            double t2 = UnityEngine.Time.realtimeSinceStartupAsDouble;
+            Prof[1] += t2 - t1;
 
             new BuildGridJob { Pos = Pos, Alive = Alive, Head = _head, Next = _next, W = W, H = H }.Run();
             for (int k = 0; k < _hits.Length; k++) _hits[k] = 0;
@@ -288,7 +324,7 @@ namespace HordeSimulator.War
             new CombatJob
             {
                 Pos = Pos, Vel = Vel, Team = Team, Type = Type, Alive = Alive, Reg = Reg, Hp = Hp, AttackCd = AttackCd,
-                Facing = _facing, Head = _head, Next = _next, Stats = _stats, Hits = _hits, W = W, H = H,
+                RegFacing = _regFacing, Free = Free, Head = _head, Next = _next, Stats = _stats, Hits = _hits, W = W, H = H,
                 Seed = (uint)(Time * 1000f) * 2654435761u + 1u, DeadPos = _deadNow, DeadTeam = _deadTeam
             }.Run();
             for (int k = 0; k < _deadNow.Length; k++)
@@ -298,10 +334,13 @@ namespace HordeSimulator.War
             }
             for (int r = 0; r < Regiments.Count; r++)
                 _regContact[r] = _hits[r] > 0 ? 20 : math.max(0, _regContact[r] - 1);
+            double t3 = UnityEngine.Time.realtimeSinceStartupAsDouble;
+            Prof[2] += t3 - t2;
 
             Shoot(dt);
             UpdateArrows(dt);
             Recount();
+            Prof[3] += UnityEngine.Time.realtimeSinceStartupAsDouble - t3;
         }
 
         private void Recount()
@@ -353,7 +392,11 @@ namespace HordeSimulator.War
                     }
                     // close enough: ranks break, everyone goes for the nearest enemy
                     bool close = math.distance(r.Centroid, e.Centroid) < 9f + st.Speed;
-                    foreach (int i in r.Members) Free[i] = (byte)(close ? 1 : 0);
+                    if (close != r.Broken)
+                    {
+                        r.Broken = close;
+                        foreach (int i in r.Members) Free[i] = (byte)(close ? 1 : 0);
+                    }
                 }
 
                 if (r.Order == RegimentOrder.Advance)
@@ -368,7 +411,21 @@ namespace HordeSimulator.War
                     r.FieldAge = 0.3f;
                     FitFiles(r);
                 }
-                AssignSlots(r);
+                if ((_formTimer[r.Id] -= dt) <= 0f && AnchorCell(r) != _formCell[r.Id])
+                {
+                    _formTimer[r.Id] = 0.4f;
+                    BuildFormField(r);
+                }
+                if ((_reorderTimer[r.Id] -= dt) <= 0f)
+                {
+                    _reorderTimer[r.Id] = 0.5f;
+                    ReorderSlots(r);
+                }
+                if ((_slotTimer[r.Id] -= dt) <= 0f)
+                {
+                    _slotTimer[r.Id] = 0.1f;
+                    AssignSlots(r);
+                }
             }
         }
 
@@ -411,7 +468,7 @@ namespace HordeSimulator.War
                 if (++n >= 40) break;
             }
             lag = n > 0 ? lag / n : 0f;
-            float speed = st.Speed * (r.Order == RegimentOrder.Retreat ? 0.95f : 0.82f) * math.saturate(1.4f - lag / 3f);
+            float speed = st.Speed * (r.Order == RegimentOrder.Retreat ? 0.95f : 0.82f) * math.clamp(1.4f - lag / 3f, 0.35f, 1f);
             // open ground straight to the goal: walk straight; a goal ahead of the ordered front is reached in line
             // (the formation keeps its facing and width), otherwise the regiment turns into a column
             bool straight = ClearLine(r.Anchor, goal);
@@ -492,7 +549,7 @@ namespace HordeSimulator.War
             var right = new float2(r.Facing.y, -r.Facing.x);
             int files = math.max(1, math.min(r.FilesNow, math.max(1, r.Alive)));
             int k = 0;
-            foreach (int i in r.Members)
+            foreach (int i in _slotOrder[r.Id])
             {
                 if (Alive[i] == 0) continue;
                 int rank = k / files, file = k % files;
@@ -505,40 +562,81 @@ namespace HordeSimulator.War
                     for (int t = 1; t <= 6 && !Walkable(s); t++) s = math.lerp(s, r.Anchor - r.Facing * (rank * st.Spacing + 0.4f), t / 6f);
                     if (!Walkable(s)) s = SnapWalkable(s);
                 }
+                // a slot the regiment cannot walk to (a closed courtyard behind a facade) goes back to the column
+                if (!Reachable(r, s)) s = SnapReachable(r, r.Anchor - r.Facing * (rank * st.Spacing + 0.25f));
                 Slot[i] = s;
                 k++;
             }
+        }
+
+        private bool Reachable(Regiment r, float2 p)
+        {
+            int x = (int)math.floor(p.x), z = (int)math.floor(p.y);
+            if (x < 0 || z < 0 || x >= W || z >= H) return false;
+            return _form[r.Id * W * H + z * W + x] != int.MaxValue;
+        }
+
+        private int AnchorCell(Regiment r)
+        {
+            int x = math.clamp((int)math.floor(r.Anchor.x), 0, W - 1), z = math.clamp((int)math.floor(r.Anchor.y), 0, H - 1);
+            return z * W + x;
+        }
+
+        /// <summary>Distance to the anchor over open ground: stragglers follow it back to the column.</summary>
+        private void BuildFormField(Regiment r)
+        {
+            var a = SnapWalkable(r.Anchor);
+            int ax = math.clamp((int)math.floor(a.x), 0, W - 1), az = math.clamp((int)math.floor(a.y), 0, H - 1);
+            _formCell[r.Id] = AnchorCell(r);
+            new FieldJob { Walk = _walk, Out = _form, Queue = _queue, Offset = r.Id * W * H, Start = az * W + ax, W = W, H = H }.Run();
+        }
+
+        /// <summary>
+        /// Who stands where: the men nearest the front take the front ranks, the ones behind the rear ranks,
+        /// left to right within a rank. Re-sorted twice a second, so a man who fell behind does not have to
+        /// push through the whole formation to reach a slot in the front.
+        /// </summary>
+        private void ReorderSlots(Regiment r)
+        {
+            var order = _slotOrder[r.Id];
+            var right = new float2(r.Facing.y, -r.Facing.x);
+            int files = math.max(1, math.min(r.FilesNow, math.max(1, r.Alive)));
+            // depth behind the front, then across
+            System.Array.Sort(order, (x, y) =>
+            {
+                if (Alive[x] != Alive[y]) return Alive[y].CompareTo(Alive[x]); // the living first
+                float dx = math.dot(r.Anchor - Pos[x], r.Facing), dy = math.dot(r.Anchor - Pos[y], r.Facing);
+                return dx.CompareTo(dy);
+            });
+            for (int start = 0; start < order.Length; start += files)
+            {
+                int len = math.min(files, order.Length - start);
+                System.Array.Sort(order, start, len, Comparer<int>.Create((x, y) =>
+                    math.dot(Pos[x] - r.Anchor, right).CompareTo(math.dot(Pos[y] - r.Anchor, right))));
+            }
+        }
+
+        private float2 SnapReachable(Regiment r, float2 p)
+        {
+            if (Reachable(r, p)) return p;
+            for (int rad = 1; rad < 5; rad++)
+                for (int dz = -rad; dz <= rad; dz++)
+                for (int dx = -rad; dx <= rad; dx++)
+                {
+                    if (math.abs(dx) != rad && math.abs(dz) != rad) continue;
+                    var q = new float2(math.floor(p.x) + dx + 0.5f, math.floor(p.y) + dz + 0.5f);
+                    if (Reachable(r, q)) return q;
+                }
+            return r.Anchor;
         }
 
         private readonly Queue<int> _bfs = new Queue<int>();
 
         private void SetFieldTo(Regiment r, float2 target)
         {
-            int baseIdx = r.Id * W * H;
-            for (int i = 0; i < W * H; i++) _fields[baseIdx + i] = int.MaxValue;
             var t = SnapWalkable(target);
             int tx = math.clamp((int)math.floor(t.x), 0, W - 1), tz = math.clamp((int)math.floor(t.y), 0, H - 1);
-            int start = tz * W + tx;
-            _fields[baseIdx + start] = 0;
-            _bfs.Clear();
-            _bfs.Enqueue(start);
-            while (_bfs.Count > 0)
-            {
-                int c = _bfs.Dequeue();
-                int d = _fields[baseIdx + c] + 1;
-                int x = c % W, z = c / W;
-                if (x + 1 < W) Visit(baseIdx, c + 1, d);
-                if (x > 0) Visit(baseIdx, c - 1, d);
-                if (z + 1 < H) Visit(baseIdx, c + W, d);
-                if (z > 0) Visit(baseIdx, c - W, d);
-            }
-        }
-
-        private void Visit(int baseIdx, int c, int d)
-        {
-            if (_walk[c] == 0 || _fields[baseIdx + c] <= d) return;
-            _fields[baseIdx + c] = d;
-            _bfs.Enqueue(c);
+            new FieldJob { Walk = _walk, Out = _fields, Queue = _queue, Offset = r.Id * W * H, Start = tz * W + tx, W = W, H = H }.Run();
         }
 
         private float2 FieldDirection(Regiment r, float2 p)
@@ -670,12 +768,49 @@ namespace HordeSimulator.War
             if (!_built) return;
             Pos.Dispose(); Vel.Dispose(); Slot.Dispose(); Team.Dispose(); Type.Dispose(); Alive.Dispose(); Free.Dispose();
             Reg.Dispose(); Hp.Dispose(); AttackCd.Dispose(); ShootCd.Dispose(); _newPos.Dispose(); _newVel.Dispose();
-            _facing.Dispose(); _braced.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _regContact.Dispose();
-            _hits.Dispose(); _fields.Dispose(); _deadNow.Dispose(); _deadTeam.Dispose(); _stats.Dispose();
+            _regFacing.Dispose(); _regBraced.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _regContact.Dispose();
+            _hits.Dispose(); _fields.Dispose(); _form.Dispose(); _queue.Dispose(); _deadNow.Dispose(); _deadTeam.Dispose(); _stats.Dispose();
             _built = false;
         }
 
         // ============================================================ jobs
+
+        /// <summary>Breadth-first distance (steps) from Start over walkable cells into Out[Offset ..].</summary>
+        [BurstCompile]
+        private struct FieldJob : IJob
+        {
+            [ReadOnly] public NativeArray<byte> Walk;
+            [NativeDisableContainerSafetyRestriction] public NativeArray<int> Out;
+            public NativeArray<int> Queue;
+            public int Offset, Start, W, H;
+
+            public void Execute()
+            {
+                int n = W * H;
+                for (int i = 0; i < n; i++) Out[Offset + i] = int.MaxValue;
+                if (Walk[Start] == 0) return;
+                int head = 0, tail = 0;
+                Out[Offset + Start] = 0;
+                Queue[tail++] = Start;
+                while (head < tail)
+                {
+                    int c = Queue[head++];
+                    int d = Out[Offset + c] + 1;
+                    int x = c % W, z = c / W;
+                    if (x + 1 < W) Try(c + 1, d, ref tail);
+                    if (x > 0) Try(c - 1, d, ref tail);
+                    if (z + 1 < H) Try(c + W, d, ref tail);
+                    if (z > 0) Try(c - W, d, ref tail);
+                }
+            }
+
+            private void Try(int c, int d, ref int tail)
+            {
+                if (Walk[c] == 0 || Out[Offset + c] <= d) return;
+                Out[Offset + c] = d;
+                Queue[tail++] = c;
+            }
+        }
 
         [BurstCompile]
         private struct BuildGridJob : IJob
@@ -708,7 +843,7 @@ namespace HordeSimulator.War
         private struct MoveJob : IJobParallelFor
         {
             [ReadOnly] public NativeArray<float2> Pos, Vel, Slot;
-            [ReadOnly] public NativeArray<byte> Team, Type, Alive, Free, Braced, Walk;
+            [ReadOnly] public NativeArray<byte> Team, Type, Alive, Free, RegBraced, Walk;
             [ReadOnly] public NativeArray<int> Reg, Head, Next, Fields;
             [ReadOnly] public NativeArray<UnitStats> Stats;
             [NativeDisableParallelForRestriction] public NativeArray<float> AttackCd;
@@ -717,7 +852,11 @@ namespace HordeSimulator.War
             public float Dt;
 
             private float Radius(int t) => t == (int)UnitType.Cavalry ? 0.3f : 0.17f;
-            private float MassOf(int i) => Stats[Type[i]].Mass * (Braced[i] == 1 && Type[i] == (byte)UnitType.Shield ? 3f : Braced[i] == 1 ? 1.5f : 1f);
+            private float MassOf(int i)
+            {
+                bool braced = RegBraced[Reg[i]] == 1 && Free[i] == 0;
+                return Stats[Type[i]].Mass * (braced && Type[i] == (byte)UnitType.Shield ? 3f : braced ? 1.5f : 1f);
+            }
 
             private bool Open(float2 p)
             {
@@ -780,7 +919,8 @@ namespace HordeSimulator.War
                 {
                     var toSlot = Slot[i] - pos;
                     float l = math.length(toSlot);
-                    if (l > 4f)
+                    // far away, or a building corner between it and its place: walk around it along the field
+                    if (l > 4f || (l > 1f && !ClearSeg(pos, Slot[i])))
                     {
                         want = FieldDir(Reg[i], pos);
                         if (math.lengthsq(want) < 1e-6f) want = toSlot / l;
@@ -799,7 +939,22 @@ namespace HordeSimulator.War
                 float pl = math.length(push);
                 if (pl > 0.12f) push *= 0.12f / pl;
                 var np = pos + vel * Dt + push * 0.6f;
-                if (Open(pos) && !Open(np))
+                if (!Open(pos))
+                {
+                    // pushed into a wall cell somehow: out to the nearest open neighbour
+                    float bestD = float.MaxValue;
+                    float2 exit = pos;
+                    for (int dz = -1; dz <= 1; dz++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        var c = new float2(cx + dx + 0.5f, cz + dz + 0.5f);
+                        if (!Open(c)) continue;
+                        float d2 = math.distancesq(c, pos);
+                        if (d2 < bestD) { bestD = d2; exit = c; }
+                    }
+                    np = pos + math.normalizesafe(exit - pos) * math.max(0.05f, st.Speed * Dt);
+                }
+                else if (!Open(np) || CutsCorner(pos, np))
                 {
                     var xOnly = new float2(np.x, pos.y);
                     var zOnly = new float2(pos.x, np.y);
@@ -810,6 +965,23 @@ namespace HordeSimulator.War
                 }
                 NewPos[i] = np;
                 NewVel[i] = vel;
+            }
+
+            /// <summary>Moving diagonally between two buildings that only touch at a corner.</summary>
+            private bool CutsCorner(float2 a, float2 b)
+            {
+                int ax = (int)math.floor(a.x), az = (int)math.floor(a.y), bx = (int)math.floor(b.x), bz = (int)math.floor(b.y);
+                if (ax == bx || az == bz) return false;
+                return !Open(new float2(bx + 0.5f, az + 0.5f)) || !Open(new float2(ax + 0.5f, bz + 0.5f));
+            }
+
+            private bool ClearSeg(float2 a, float2 b)
+            {
+                float len = math.distance(a, b);
+                var d = (b - a) / math.max(len, 1e-4f);
+                for (float t = 0.4f; t < len; t += 0.4f)
+                    if (!Open(a + d * t)) return false;
+                return true;
             }
 
             private float2 FieldDir(int reg, float2 p)
@@ -847,7 +1019,8 @@ namespace HordeSimulator.War
             public NativeArray<byte> Alive;
             [ReadOnly] public NativeArray<int> Reg, Head, Next;
             public NativeArray<float> Hp, AttackCd;
-            [ReadOnly] public NativeArray<float2> Facing;
+            [ReadOnly] public NativeArray<float2> RegFacing;
+            [ReadOnly] public NativeArray<byte> Free;
             [ReadOnly] public NativeArray<UnitStats> Stats;
             public NativeArray<int> Hits;
             public NativeList<float2> DeadPos;
@@ -891,7 +1064,9 @@ namespace HordeSimulator.War
                     }
                     if (Type[target] == (byte)UnitType.Cavalry) dmg *= st.VsCavalry;
                     var fromDir = math.normalizesafe(pos - Pos[target]);
-                    if (math.dot(Facing[target], fromDir) > 0.4f) dmg *= 1f - ts.FrontBlock;
+                    // a shield stops blows from the front; a man fighting out of the ranks faces whoever he fights
+                    var tf = Free[target] == 1 ? -fromDir : RegFacing[Reg[target]];
+                    if (math.dot(tf, fromDir) > 0.4f) dmg *= 1f - ts.FrontBlock;
                     Hp[target] -= dmg;
                     Hits[Reg[i]]++;
                     Hits[Reg[target]]++;

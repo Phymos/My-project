@@ -100,6 +100,27 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Move_AroundABuilding_NobodyIsLeftBehind()
+        {
+            int w = 100;
+            var walk = Open(w, w);
+            for (int z = 30; z < 70; z++)
+            for (int x = 30; x < 70; x++)
+                walk[z * w + x] = false; // a big block in the way
+            using var sim = new WarSim(walk, w, w);
+            sim.AddRegiment(0, UnitType.Spear, 160, new float2(22, 50), new float2(1, 0), 24);
+            sim.Build();
+            var r = sim.Regiments[0];
+            sim.OrderMove(r, new float2(50, 85), new float2(0, 1));
+            for (int s = 0; s < 30 * 180 && r.Order != RegimentOrder.Hold; s++) sim.Step(1f / 30f);
+            for (int s = 0; s < 30 * 10; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(RegimentOrder.Hold, r.Order, "arrived");
+            int behind = 0;
+            for (int i = 0; i < sim.Count; i++) if (math.distance(sim.Pos[i], sim.Slot[i]) > 3f) behind++;
+            Assert.AreEqual(0, behind, "everyone reached a place in the formation");
+        }
+
+        [Test]
         public void Battle_BothSidesTakeLosses_AndNothingBreaks()
         {
             using var sim = new WarSim(Open(160, 160), 160, 160);
