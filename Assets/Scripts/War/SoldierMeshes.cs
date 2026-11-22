@@ -93,6 +93,55 @@ namespace HordeSimulator.War
             b.Box(new Vector3(0f, y0 + 0.7f, 0f), new Vector3(0.13f, 0.05f, 0.13f), Vector3.zero, Steel);   // helmet
         }
 
+        /// <summary>
+        /// A battering ram's shed, facing +z, centred on the origin: a wheeled frame ~2.8 cells (7 m) long under
+        /// a pitched roof of hides, a strip of the team colour along the ridge. The log is a mesh of its own.
+        /// </summary>
+        public static Mesh CreateRamShed(Color team)
+        {
+            var b = new Builder();
+            const float len = 2.8f, wid = 1.1f, eave = 0.75f, ridge = 1.25f;
+            // wheels
+            for (int k = 0; k < 6; k++)
+            {
+                float x = k % 2 == 0 ? -wid * 0.5f - 0.04f : wid * 0.5f + 0.04f;
+                float z = (k / 2 - 1) * len * 0.36f;
+                b.Box(new Vector3(x, 0.17f, z), new Vector3(0.07f, 0.34f, 0.34f), Vector3.zero, Color.Lerp(Wood, Color.black, 0.25f));
+            }
+            // frame and posts
+            b.Box(new Vector3(-wid * 0.5f, 0.3f, 0f), new Vector3(0.1f, 0.1f, len), Vector3.zero, Wood);
+            b.Box(new Vector3(wid * 0.5f, 0.3f, 0f), new Vector3(0.1f, 0.1f, len), Vector3.zero, Wood);
+            for (int k = 0; k < 4; k++)
+            {
+                float z = -len * 0.5f + 0.05f + k * (len - 0.1f) / 3f;
+                b.Box(new Vector3(-wid * 0.5f, eave * 0.5f + 0.15f, z), new Vector3(0.08f, eave, 0.08f), Vector3.zero, Wood);
+                b.Box(new Vector3(wid * 0.5f, eave * 0.5f + 0.15f, z), new Vector3(0.08f, eave, 0.08f), Vector3.zero, Wood);
+            }
+            // pitched roof: two slabs meeting at the ridge, hides darker at the eaves
+            float run = wid * 0.5f + 0.12f, rise = ridge - eave;
+            float slope = Mathf.Sqrt(run * run + rise * rise);
+            float ang = Mathf.Atan2(rise, run) * Mathf.Rad2Deg;
+            var hide = new Color(0.55f, 0.42f, 0.3f);
+            b.Box(new Vector3(-run * 0.5f, eave + 0.15f + rise * 0.5f, 0f), new Vector3(slope, 0.07f, len + 0.2f), new Vector3(0f, 0f, ang), hide);
+            b.Box(new Vector3(run * 0.5f, eave + 0.15f + rise * 0.5f, 0f), new Vector3(slope, 0.07f, len + 0.2f), new Vector3(0f, 0f, -ang), hide);
+            b.Box(new Vector3(0f, ridge + 0.17f, 0f), new Vector3(0.14f, 0.06f, len + 0.24f), Vector3.zero, team);
+            // the log's chains from the ridge beam
+            b.Box(new Vector3(0f, (ridge + 0.55f) * 0.5f + 0.1f, len * 0.25f), new Vector3(0.03f, ridge - 0.55f, 0.03f), Vector3.zero, DarkSteel);
+            b.Box(new Vector3(0f, (ridge + 0.55f) * 0.5f + 0.1f, -len * 0.25f), new Vector3(0.03f, ridge - 0.55f, 0.03f), Vector3.zero, DarkSteel);
+            return b.Build("RamShed");
+        }
+
+        /// <summary>The ram's log, hung under the shed (+z forward, the iron head out in front).</summary>
+        public static Mesh CreateRamLog()
+        {
+            var b = new Builder();
+            b.Box(new Vector3(0f, 0.55f, 0.2f), new Vector3(0.2f, 0.2f, 3.2f), Vector3.zero, new Color(0.42f, 0.29f, 0.18f));
+            b.Box(new Vector3(0f, 0.55f, 1.85f), new Vector3(0.28f, 0.28f, 0.22f), Vector3.zero, DarkSteel);
+            b.Box(new Vector3(0f, 0.55f, 0.9f), new Vector3(0.23f, 0.23f, 0.05f), Vector3.zero, DarkSteel);
+            b.Box(new Vector3(0f, 0.55f, -0.6f), new Vector3(0.23f, 0.23f, 0.05f), Vector3.zero, DarkSteel);
+            return b.Build("RamLog");
+        }
+
         public static Mesh Create(Look look, Color team)
         {
             var b = new Builder();

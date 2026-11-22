@@ -237,5 +237,135 @@ namespace HordeSimulator.Tests
             // the braced wall is pushed back by less than two ranks
             Assert.Less(c0 - sim.Regiments[0].Centroid.x, 1.6f);
         }
+
+        /// <summary>Soldiers that step against the march direction in one tick (the worst tick of the march).</summary>
+        private static int WorstBackStep(WarSim sim, Regiment r, float2 target, float2 facing, out float avgPath, out float moved)
+        {
+            var travel = math.normalize(target - r.Centroid);
+            var c0 = r.Centroid;
+            sim.OrderMove(r, target, facing);
+            var prev = new float2[sim.Count];
+            for (int i = 0; i < sim.Count; i++) prev[i] = sim.Pos[i];
+            int worst = 0;
+            float path = 0f;
+            float holdAt = -1f;
+            for (int s = 0; s < 30 * 80; s++)
+            {
+                sim.Step(1f / 30f);
+                int back = 0;
+                for (int i = 0; i < sim.Count; i++)
+                {
+                    var d = sim.Pos[i] - prev[i];
+                    path += math.length(d);
+                    if (math.dot(d, travel) < -0.01f) back++;
+                    prev[i] = sim.Pos[i];
+                }
+                worst = math.max(worst, back);
+                if (holdAt < 0f && r.Order == RegimentOrder.Hold) holdAt = sim.Time;
+                if (holdAt > 0f && sim.Time > holdAt + 4f) break;
+            }
+            avgPath = path / sim.Count;
+            moved = math.distance(c0, r.Centroid);
+            return worst;
+        }
+
+        [Test]
+        public void March_AheadAtAnAngle_NobodyStepsBackFirst()
+        {
+            using var sim = new WarSim(Open(160, 160), 160, 160);
+            sim.AddRegiment(0, UnitType.Shield, 160, new float2(60, 80), new float2(1, 0), 24);
+            sim.Build();
+            for (int s = 0; s < 60; s++) sim.Step(1f / 30f);
+            var r = sim.Regiments[0];
+            var target = new float2(90, 100); // ~35 degrees off the current front
+            int worst = WorstBackStep(sim, r, target, math.normalize(target - r.Centroid), out _, out _);
+            Assert.LessOrEqual(worst, 5, "the line walks obliquely and wheels at marching pace, nobody backs off");
+            Assert.AreEqual(RegimentOrder.Hold, r.Order);
+        }
+
+        [Test]
+        public void Arrive_FacingBack_TurnsAboutWithoutSwirling()
+        {
+            using var sim = new WarSim(Open(160, 160), 160, 160);
+            sim.AddRegiment(0, UnitType.Shield, 160, new float2(60, 80), new float2(1, 0), 24);
+            sim.Build();
+            for (int s = 0; s < 60; s++) sim.Step(1f / 30f);
+            var r = sim.Regiments[0];
+            WorstBackStep(sim, r, new float2(100, 80), new float2(-1, 0), out float path, out float moved);
+            Assert.AreEqual(RegimentOrder.Hold, r.Order);
+            Assert.Greater(math.dot(r.Facing, new float2(-1, 0)), 0.99f);
+            // each man walks about as far as the regiment moved: no swing round the front
+            Assert.Less(path, moved + 4f);
+        }
+
+        [Test]
+        public void Ram_BreaksTheGate_ManyTimesFasterThanSwords()
+        {
+            using var sim = WalledField(out var gate, out _);
+            sim.AddRegiment(1, UnitType.Ram, 12, new float2(50, 30), new float2(0, 1), 2);
+            sim.Build();
+            var ram = sim.Regiments[0];
+            Assert.IsTrue(sim.OrderRam(ram, gate));
+            float broke = -1f;
+            for (int s = 0; s < 30 * 120 && broke < 0f; s++)
+            {
+                sim.Step(1f / 30f);
+                if (gate.Broken) broke = sim.Time;
+            }
+            Assert.Greater(broke, 0f, "the ram broke the gate");
+            // 20 cells of road at a ram's pace and ~15 s of blows; swords alone need minutes (see above)
+            Assert.Less(broke, 60f);
+            Assert.IsTrue(sim.Walkable(49, 50));
+        }
+
+        [Test]
+        public void Ram_Roof_KeepsMostArrowsOff()
+        {
+            using var sim = new WarSim(Open(100, 100), 100, 100);
+            sim.AddRegiment(0, UnitType.Archer, 100, new float2(50, 70), new float2(0, -1), 20);
+            sim.AddRegiment(1, UnitType.Ram, 12, new float2(50, 52), new float2(0, 1), 2);
+            sim.AddRegiment(1, UnitType.Spear, 12, new float2(60, 52), new float2(0, 1), 4);
+            sim.Build();
+            var archers = sim.Regiments[0];
+            archers.ShootTarget = 1;
+            for (int s = 0; s < 30 * 20; s++) sim.Step(1f / 30f);
+            int ramLeft = sim.Regiments[1].Alive;
+            archers.ShootTarget = 2;
+            for (int s = 0; s < 30 * 20; s++) sim.Step(1f / 30f);
+            int spearLeft = sim.Regiments[2].Alive;
+            Assert.Greater(ramLeft, spearLeft, "the same volleys kill more men in the open than under the roof");
+            Assert.Greater(ramLeft, 6);
+        }
+
+        [Test]
+        public void Ai_RamLeads_FootWaitOutOfBowShot_ThenStorm()
+        {
+            using var sim = WalledField(out var gate, out var wall);
+            sim.AddRegiment(0, UnitType.Archer, 40, new float2(40, 60), new float2(0, -1), 10);
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(50, 70), new float2(0, -1), 12);
+            sim.AddRegiment(1, UnitType.Ram, 12, new float2(50, 25), new float2(0, 1), 2);
+            sim.AddRegiment(1, UnitType.Shield, 100, new float2(30, 10), new float2(0, 1), 16);
+            sim.AddRegiment(1, UnitType.Archer, 60, new float2(70, 10), new float2(0, 1), 12);
+            sim.Build();
+            sim.AiTeam[1] = true;
+            Assert.IsTrue(sim.OrderGarrison(sim.Regiments[0], wall));
+            var foot = sim.Regiments[3];
+            var archers = sim.Regiments[4];
+            float nearest = float.MaxValue, archersNearest = float.MaxValue;
+            float broke = -1f;
+            for (int s = 0; s < 30 * 180 && broke < 0f; s++)
+            {
+                sim.Step(1f / 30f);
+                if (sim.Time > 20f) nearest = math.min(nearest, math.distance(foot.Centroid, gate.Center));
+                if (sim.Time > 20f) archersNearest = math.min(archersNearest, math.distance(archers.Centroid, gate.Center));
+                if (gate.Broken) broke = sim.Time;
+            }
+            Assert.Greater(broke, 0f, "the ram got through");
+            Assert.Greater(nearest, 24f, "the foot waited out of bow shot while the ram worked");
+            // 60 archers against 40 behind merlons is a losing duel: they wait too
+            Assert.Greater(archersNearest, 24f, "the outmatched archers kept out of the wall's reach");
+            for (int s = 0; s < 30 * 60; s++) sim.Step(1f / 30f);
+            Assert.Greater(sim.Losses[0], 0, "and then the foot stormed in");
+        }
     }
 }

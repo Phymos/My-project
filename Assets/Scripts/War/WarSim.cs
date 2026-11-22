@@ -208,8 +208,8 @@ namespace HordeSimulator.War
             _reorderTimer = new float[_capacity];
             _deadNow = new NativeList<float2>(64, Allocator.Persistent);
             _deadTeam = new NativeList<byte>(64, Allocator.Persistent);
-            _stats = new NativeArray<UnitStats>(4, Allocator.Persistent);
-            for (int t = 0; t < 4; t++) _stats[t] = UnitStats.For((UnitType)t);
+            _stats = new NativeArray<UnitStats>(UnitStats.Types, Allocator.Persistent);
+            for (int t = 0; t < UnitStats.Types; t++) _stats[t] = UnitStats.For((UnitType)t);
 
             int s = 0;
             foreach (var p in _pending)
@@ -261,6 +261,7 @@ namespace HordeSimulator.War
             LeaveWall(r);
             if (files > 0) r.Files = math.clamp(files, 2, 80);
             r.Order = RegimentOrder.Move;
+            r.RamGate = -1;
             r.Target = SnapWalkable(target);
             r.TargetFacing = math.normalizesafe(facing, r.Facing);
             r.ChargeTarget = -1;
@@ -375,7 +376,7 @@ namespace HordeSimulator.War
         /// <summary>March to the wall / tower and climb it: the men stand on top (three a cell), the rest wait below.</summary>
         public bool OrderGarrison(Regiment r, Structure st)
         {
-            if (st == null || st.Kind == HordeSimulator.Map.Fortification.Gate || st.Team != r.Team) return false;
+            if (st == null || st.Kind == HordeSimulator.Map.Fortification.Gate || st.Team != r.Team || r.Type == UnitType.Ram) return false;
             if (st.Garrison >= 0 && st.Garrison != r.Id && Regiments[st.Garrison].Alive > 0) return false;
             LeaveWall(r);
             if (!TryStairs(r, st, out var access)) return false;
@@ -383,6 +384,48 @@ namespace HordeSimulator.War
             r.GarrisonOn = st.Id;
             st.Garrison = r.Id;
             return true;
+        }
+
+        /// <summary>A ram rolls to the door of an enemy gate and batters it until it breaks. False if it cannot.</summary>
+        public bool OrderRam(Regiment r, Structure gate)
+        {
+            if (r.Type != UnitType.Ram || gate == null || gate.Kind != HordeSimulator.Map.Fortification.Gate ||
+                gate.Broken || gate.Team == r.Team) return false;
+            var access = AccessPoint(r, gate);
+            if (PathSteps(r, access) == int.MaxValue) return false;
+            OrderMove(r, access, math.normalizesafe(gate.Center - access, r.Facing));
+            r.RamGate = gate.Id;
+            return true;
+        }
+
+        /// <summary>The ram's head is at the door: an open cell next to the gate within a cell of its front.</summary>
+        private bool AtDoor(Regiment r, Structure gate)
+        {
+            int cx = (int)math.floor(r.Anchor.x), cz = (int)math.floor(r.Anchor.y);
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int x = cx + dx, z = cz + dz;
+                if (x < 0 || z < 0 || x >= W || z >= H) continue;
+                if (_gateAdj[z * W + x] == gate.Id) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Rams at their gate swing; the crew's strength sets the pace (half a crew, half the blows).</summary>
+        private void Batter(float dt)
+        {
+            foreach (var r in Regiments)
+            {
+                r.Ramming = false;
+                if (r.Type != UnitType.Ram || r.Alive == 0 || r.RamGate < 0) continue;
+                var gate = Structures[r.RamGate];
+                if (gate.Broken) { r.RamGate = -1; continue; }
+                if (r.Order != RegimentOrder.Hold || !AtDoor(r, gate)) continue;
+                r.Ramming = true;
+                gate.Hp -= UnitStats.RamDamagePerSecond * math.min(1f, r.Alive / 8f) * dt;
+                if (gate.Hp <= 0f) BreakGate(gate);
+            }
         }
 
         private void Climb(Regiment r, Structure st)
@@ -674,6 +717,7 @@ namespace HordeSimulator.War
                 st.Hp -= math.min(_gateDmg[st.Id], GateSwordDamagePerSecond * dt);
                 if (st.Hp <= 0f) BreakGate(st);
             }
+            Batter(dt);
             double t3 = UnityEngine.Time.realtimeSinceStartupAsDouble;
             Prof[2] += t3 - t2;
 
@@ -783,7 +827,10 @@ namespace HordeSimulator.War
             if (distGoal < 0.6f)
             {
                 r.Anchor = goal;
-                r.Facing = Turn(r.Facing, r.TargetFacing, dt * 1.5f);
+                // facing the other way: every man turns about where he stands (the rear rank becomes the
+                // front) instead of the whole block swinging round its front like a door
+                if (math.dot(r.Facing, r.TargetFacing) < -0.17f) FaceAbout(r, r.TargetFacing, false);
+                else r.Facing = Turn(r.Facing, r.TargetFacing, dt * 1.5f);
                 if (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Retreat)
                 {
                     float a = math.dot(r.Facing, r.TargetFacing);
@@ -815,26 +862,101 @@ namespace HordeSimulator.War
             }
             lag = n > 0 ? lag / n : 0f;
             float speed = st.Speed * (r.Order == RegimentOrder.Retreat ? 0.95f : 0.82f) * math.clamp(1.4f - lag / 3f, 0.35f, 1f);
-            // open ground straight to the goal: walk straight; a goal ahead of the ordered front is reached in line
-            // (the formation keeps its facing and width), otherwise the regiment turns into a column
             bool straight = ClearLine(r.Anchor, goal);
             float2 dir = straight ? math.normalizesafe(goal - r.Anchor) : FieldDirection(r, r.Anchor);
             if (math.lengthsq(dir) < 1e-6f) dir = math.normalizesafe(goal - r.Anchor);
-            bool inLine = straight && r.Waypoints.Count == 0 && r.Order == RegimentOrder.Move && math.dot(dir, r.TargetFacing) > 0.45f;
-            if (inLine) speed *= 0.8f; // a line advances slower than a column
+            // which way the ranks face while they go:
+            //  - a goal ahead of the ordered front: advance in line, already facing the ordered way
+            //  - the last stretch: turn to the ordered front while closing in (unless it is the opposite way:
+            //    then turn about on the spot at the end)
+            //  - open ground and the goal not far off the current front: keep the front and walk obliquely
+            //  - otherwise (streets, behind, round corners): face the way and march as a column
+            bool move = r.Order == RegimentOrder.Move && r.Waypoints.Count == 0 && straight;
+            float hw = HalfWidth(r);
+            float turnLeft = math.acos(math.clamp(math.dot(r.Facing, r.TargetFacing), -1f, 1f));
+            bool lastStretch = move && distGoal < 2f * HalfDepth(r) + 4f + turnLeft * hw * 1.3f &&
+                               math.dot(dir, r.TargetFacing) > -0.17f;
+            float2 want;
+            if (lastStretch) want = r.TargetFacing;
+            else if (straight && r.Order == RegimentOrder.Move && math.dot(dir, r.Facing) > 0.5f) want = r.Facing;
+            else if (move && math.dot(dir, r.TargetFacing) > 0.45f) want = r.TargetFacing;
+            else want = dir;
+            if (math.dot(want, dir) < 0.9f) speed *= 0.8f; // a line advancing (or edging sideways) is slower than a column
             float step = math.min(speed * dt, distGoal);
             var next = r.Anchor + dir * step;
             if (Walkable(next)) r.Anchor = next;
-            r.Facing = Turn(r.Facing, inLine ? r.TargetFacing : dir, dt * 2f);
+            else
+            {
+                // a corner in the way after all: follow the road map round it
+                var around = FieldDirection(r, r.Anchor);
+                if (Walkable(r.Anchor + around * step)) r.Anchor += around * step;
+            }
+            // a wheel goes at marching pace: the outer end of the line walks no faster than the men do
+            float rate = math.clamp(1.1f * st.Speed / math.max(hw, 0.5f), 0.5f, 2.5f);
+            // a broad line turned right round faces about where it stands; a column (or a ram) just wheels
+            // round its head, so a zig-zag lane does not make it jump back and forth
+            if (r.FilesNow > 4 && r.Type != UnitType.Ram && math.dot(r.Facing, want) < -0.5f) FaceAbout(r, want, true);
+            else Wheel(r, want, dt * rate);
         }
 
+        /// <summary>Half the depth of the formation (ranks behind the front), in cells.</summary>
+        private float HalfDepth(Regiment r)
+        {
+            int files = math.max(1, math.min(r.FilesNow, math.max(1, r.Alive)));
+            int ranks = (r.Alive + files - 1) / files;
+            return ranks * UnitStats.For(r.Type).Spacing * 0.5f;
+        }
+
+        /// <summary>Half the width of the front, in cells.</summary>
+        private float HalfWidth(Regiment r) => math.max(1, math.min(r.FilesNow, r.Alive)) * UnitStats.For(r.Type).Spacing * 0.5f;
+
+        /// <summary>
+        /// Turns the formation towards `to` round its middle, not its front: a broad line wheels about its
+        /// centre (no one walks backwards much), a long column about a point near its head (the head leads).
+        /// </summary>
+        private void Wheel(Regiment r, float2 to, float maxAngle)
+        {
+            var nf = Turn(r.Facing, to, maxAngle);
+            float pivot = math.min(HalfDepth(r), HalfWidth(r));
+            var center = r.Anchor - r.Facing * pivot;
+            var na = center + nf * pivot;
+            if (Walkable(na) && Walkable(center)) r.Anchor = na;
+            r.Facing = nf;
+        }
+
+        /// <summary>
+        /// About turn: the men turn where they stand and the rear rank becomes the front. Marching, the block
+        /// stays where it is (the anchor jumps to the new front); arriving, the front stays on the ordered spot.
+        /// </summary>
+        private void FaceAbout(Regiment r, float2 to, bool keepBlock)
+        {
+            to = math.normalizesafe(to, -r.Facing);
+            if (keepBlock)
+            {
+                float hd = HalfDepth(r);
+                var na = r.Anchor - r.Facing * hd + to * hd;
+                if (Walkable(na)) r.Anchor = na;
+            }
+            r.Facing = to;
+            ReorderSlots(r);
+            _slotTimer[r.Id] = 0f;
+        }
+
+        /// <summary>
+        /// Open ground all the way from a to b, a body's width wide (fine steps, so the line cannot slip past the
+        /// corner of a building between two samples).
+        /// </summary>
         private bool ClearLine(float2 a, float2 b)
         {
             float len = math.distance(a, b);
             var d = (b - a) / math.max(len, 1e-4f);
-            for (float t = 0f; t < len; t += 0.5f)
-                if (!Walkable(a + d * t)) return false;
-            return true;
+            var side = new float2(d.y, -d.x) * 0.2f;
+            for (float t = 0f; t < len; t += 0.15f)
+            {
+                var p = a + d * t;
+                if (!Walkable(p) || !Walkable(p + side) || !Walkable(p - side)) return false;
+            }
+            return Walkable(b);
         }
 
         private static float2 Turn(float2 from, float2 to, float maxAngle)
@@ -1002,10 +1124,12 @@ namespace HordeSimulator.War
             {
                 if (r.Type != UnitType.Archer || r.Alive == 0 || r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Retreat) continue;
                 var st = UnitStats.For(r.Type);
-                var e = NearestEnemy(r);
+                float range = st.Range + (r.Climbed ? 8f : 0f); // from the wall walk they see and shoot further
+                // the chosen target while it is in range, else whoever is nearest
+                var e = r.ShootTarget >= 0 && r.ShootTarget < Regiments.Count ? Regiments[r.ShootTarget] : null;
+                if (e == null || e.Alive == 0 || e.Team == r.Team || math.distance(r.Centroid, e.Centroid) > range + 2f) e = NearestEnemy(r);
                 if (e == null) continue;
                 float dist = math.distance(r.Centroid, e.Centroid);
-                float range = st.Range + (r.Climbed ? 8f : 0f); // from the wall walk they see and shoot further
                 if (dist > range + 4f) continue;
                 foreach (int i in r.Members)
                 {
@@ -1064,6 +1188,7 @@ namespace HordeSimulator.War
                 var dir = math.normalizesafe(ar.From - Pos[best]);
                 if (Free[best] == 0 && math.dot(Regiments[Reg[best]].Facing, dir) > 0.3f) dmg *= 1f - st.FrontBlock;
                 if (OnWall[best] == 1) dmg *= 0.4f; // behind the merlons
+                if (Type[best] == (byte)UnitType.Ram) dmg *= UnitStats.RamRoofArrows; // under the ram's roof
                 Hp[best] -= dmg;
                 if (Hp[best] <= 0f)
                 {
@@ -1078,41 +1203,223 @@ namespace HordeSimulator.War
 
         private void RunAi()
         {
+            for (int team = 0; team < 2; team++)
+                if (AiTeam[team]) RunAiTeam(team);
+        }
+
+        /// <summary>
+        /// A siege as one plan: the ram goes for the nearest gate; the foot and horse wait on the road to it out
+        /// of bow shot from the walls and storm in when it breaks (with no ram they hack at the gate themselves);
+        /// the archers shoot at whoever guards that gate. Anyone they can walk to is fought at once.
+        /// </summary>
+        private void RunAiTeam(int team)
+        {
+            // one gate is the point of attack until it falls; then that breach is the way in
+            var focus = _aiFocus[team];
+            if (focus == null) focus = _aiFocus[team] = TargetGate(team);
+            if (focus != null && focus.Broken && !AnyEnemyReachable(team))
+            {
+                // through the gate, and still walls in the way (the yard of a double gate): on to the next gate
+                focus = _aiFocus[team] = TargetGate(team);
+            }
+            var gate = focus != null && !focus.Broken ? focus : null;
+            bool breached = focus != null && focus.Broken;
+
+            Regiment ram = null;
+            foreach (var r in Regiments)
+                if (r.Team == team && r.Type == UnitType.Ram && r.Alive > 0) { ram = r; break; }
+            if (ram != null && gate != null && ram.RamGate != gate.Id && !OrderRam(ram, gate)) ram = null;
+            bool rammed = ram != null && ram.RamGate >= 0;
+            int archersAlive = 0;
+            foreach (var r in Regiments) if (r.Team == team && r.Type == UnitType.Archer) archersAlive += r.Alive;
+
+            int waiting = 0;
             foreach (var r in Regiments)
             {
-                if (r.Alive == 0 || !AiTeam[r.Team]) continue;
+                if (r.Team != team || r.Alive == 0 || r.Type == UnitType.Ram) continue;
                 var st = UnitStats.For(r.Type);
                 if (r.Type == UnitType.Archer)
                 {
-                    var e = NearestEnemy(r);
+                    // at a gate: shoot the men on its walls only with odds of 2.5 to 1 (they stand behind merlons
+                    // and shoot further), else enemies on our side of the wall; nothing worth it: wait out of
+                    // bow shot. Once in (or in the open field): the nearest enemy.
+                    Regiment e;
+                    if (gate != null)
+                    {
+                        // (shooting blind over the wall at men behind it is not worth walking under its archers)
+                        var wallMen = EnemyNear(team, gate.Center, 45f, true);
+                        e = wallMen != null && archersAlive >= 2.5f * wallMen.Alive ? wallMen : null;
+                        e ??= NearestReachableEnemy(r);
+                        if (e == null)
+                        {
+                            r.ShootTarget = -1;
+                            WaitForTheBreach(r, gate, team, ref waiting);
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        // in the open (or through the breach): men on the walls only with the odds, else those below
+                        e = NearestEnemy(r);
+                        if (e != null && e.Climbed && archersAlive < 2.5f * e.Alive) e = NearestGroundEnemy(r);
+                    }
                     if (e == null) continue;
+                    r.ShootTarget = e.Id;
+                    float range = st.Range + (r.Climbed ? 8f : 0f);
                     float d = math.distance(r.Centroid, e.Centroid);
-                    var toward = math.normalizesafe(e.Centroid - r.Centroid);
-                    if (d > st.Range * 0.85f && r.Order != RegimentOrder.Move)
-                        OrderMove(r, r.Centroid + toward * (d - st.Range * 0.7f), toward);
-                    else if (d <= st.Range * 0.85f && r.Order == RegimentOrder.Hold)
-                        r.TargetFacing = toward;
+                    var toward = math.normalizesafe(e.Centroid - r.Centroid, r.Facing);
+                    if (r.Climbed || d <= range * 0.9f)
+                    {
+                        if (r.Order == RegimentOrder.Hold) r.TargetFacing = toward;
+                        continue;
+                    }
+                    if (!SpotAround(r, e.Centroid, range * 0.55f, range * 0.85f, out var spot)) continue;
+                    bool going = r.Order == RegimentOrder.Move && math.distance(r.Target, spot) < 4f;
+                    if (!going) OrderMove(r, spot, math.normalizesafe(e.Centroid - spot, toward));
                     continue;
                 }
-                // an enemy we can walk to: fight it. Otherwise (they are behind the walls) go and break a gate.
+                // an enemy we can walk to: fight it
                 var reach = NearestReachableEnemy(r);
                 if (reach != null)
                 {
                     if (r.Order != RegimentOrder.Charge || r.ChargeTarget != reach.Id) OrderCharge(r, reach.Id);
                     continue;
                 }
-                var gate = TargetGate(r.Team);
                 if (gate != null)
                 {
-                    var access = AccessPoint(r, gate);
-                    bool going = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Target, access) < 3f;
-                    if (!going) OrderMove(r, access, math.normalizesafe(gate.Center - access, r.Facing));
+                    if (rammed) WaitForTheBreach(r, gate, team, ref waiting);
+                    else
+                    {
+                        // no ram: hack at the door
+                        var access = AccessPoint(r, gate);
+                        bool going = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Target, access) < 3f;
+                        if (!going) OrderMove(r, access, math.normalizesafe(gate.Center - access, r.Facing));
+                    }
                     continue;
                 }
+                if (breached) continue; // everyone left is out of reach for now; the next round looks again
                 if (r.Order == RegimentOrder.Charge) continue;
                 var target = r.Type == UnitType.Cavalry ? NearestEnemy(r, UnitType.Archer) ?? NearestEnemy(r) : NearestEnemy(r);
                 if (target != null) OrderCharge(r, target.Id);
             }
+        }
+
+        private readonly Structure[] _aiFocus = new Structure[2];
+
+        /// <summary>Can any of this side's foot or horse walk to an enemy now?</summary>
+        private bool AnyEnemyReachable(int team)
+        {
+            foreach (var r in Regiments)
+            {
+                if (r.Team != team || r.Alive == 0 || r.Type == UnitType.Archer || r.Type == UnitType.Ram) continue;
+                if (NearestReachableEnemy(r) != null) return true;
+            }
+            return false;
+        }
+
+        /// <summary>The nearest enemy regiment that is not up on a wall.</summary>
+        private Regiment NearestGroundEnemy(Regiment r)
+        {
+            Regiment best = null;
+            float bd = float.MaxValue;
+            foreach (var e in Regiments)
+            {
+                if (e.Team == r.Team || e.Alive == 0 || e.Climbed) continue;
+                float d = math.distancesq(e.Centroid, r.Centroid);
+                if (d < bd) { bd = d; best = e; }
+            }
+            return best;
+        }
+
+        /// <summary>Stand on the road to the gate out of bow shot from every wall, one behind the other.</summary>
+        private void WaitForTheBreach(Regiment r, Structure gate, int team, ref int waiting)
+        {
+            var access = AccessPoint(r, gate);
+            float rad = 34f + 6f * waiting++;
+            if (!SpotAround(r, access, rad, rad + 12f, out var wait, team) &&
+                !SpotAround(r, access, rad, rad + 50f, out wait, team)) return;
+            bool there = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Target, wait) < 6f;
+            if (!there) OrderMove(r, wait, math.normalizesafe(access - wait, r.Facing));
+        }
+
+        /// <summary>The enemy regiment nearest to a point, if within maxDist (only those up on the walls if onWall).</summary>
+        private Regiment EnemyNear(int team, float2 at, float maxDist, bool onWall = false)
+        {
+            Regiment best = null;
+            float bd = maxDist * maxDist;
+            foreach (var e in Regiments)
+            {
+                if (e.Team == team || e.Alive == 0 || (onWall && !e.Climbed)) continue;
+                float d = math.distancesq(e.Centroid, at);
+                if (d < bd) { bd = d; best = e; }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Open ground rMin..rMax from `at` that this regiment can walk to (its own distance field), the nearest
+        /// by road. False if there is none.
+        /// </summary>
+        private bool SpotAround(Regiment r, float2 at, float rMin, float rMax, out float2 spot, int outOfShotOf = -1)
+        {
+            spot = r.Anchor;
+            int best = int.MaxValue;
+            var wallDist = outOfShotOf >= 0 ? EnemyWallDistance(outOfShotOf) : null;
+            for (int ring = 0; ring < 4; ring++)
+            {
+                float rad = math.lerp(rMin, rMax, ring / 3f);
+                for (int k = 0; k < 36; k++)
+                {
+                    float a = k * (math.PI * 2f / 36f);
+                    var p = at + new float2(math.cos(a), math.sin(a)) * rad;
+                    if (!Walkable(p)) continue;
+                    if (wallDist != null && wallDist[(int)math.floor(p.y) * W + (int)math.floor(p.x)] < WallBowShot) continue;
+                    int steps = PathSteps(r, p);
+                    if (steps < best) { best = steps; spot = new float2(math.floor(p.x) + 0.5f, math.floor(p.y) + 0.5f); }
+                }
+            }
+            return best != int.MaxValue;
+        }
+
+        /// <summary>Archers up on a wall reach this far (ground range 24 + 8), plus a little margin.</summary>
+        private const int WallBowShot = 34;
+
+        private readonly int[][] _enemyWallDist = new int[2][];
+
+        /// <summary>
+        /// For each cell, roughly how far (cells) the nearest wall or tower of the other side is: where an army
+        /// can wait out of bow shot. Built once per team (walls do not move).
+        /// </summary>
+        private int[] EnemyWallDistance(int team)
+        {
+            if (_enemyWallDist[team] != null) return _enemyWallDist[team];
+            var dist = new int[W * H];
+            for (int i = 0; i < dist.Length; i++) dist[i] = int.MaxValue;
+            var q = new Queue<int>();
+            foreach (var st in Structures)
+            {
+                if (st.Team == team || st.Kind == HordeSimulator.Map.Fortification.Gate) continue;
+                foreach (int c in st.Cells) { dist[c] = 0; q.Enqueue(c); }
+            }
+            // 8-neighbour flood: chessboard distance, within ~40 % of the true one, near enough here
+            while (q.Count > 0)
+            {
+                int c = q.Dequeue();
+                int x = c % W, z = c / W, d = dist[c] + 1;
+                if (d > 80) continue;
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx, nz = z + dz;
+                    if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
+                    int n = nz * W + nx;
+                    if (dist[n] <= d) continue;
+                    dist[n] = d;
+                    q.Enqueue(n);
+                }
+            }
+            _enemyWallDist[team] = dist;
+            return dist;
         }
 
         /// <summary>Nearest enemy regiment with a man on open ground this regiment can walk to (not up on a wall).</summary>
@@ -1452,7 +1759,7 @@ namespace HordeSimulator.War
                     {
                         // nobody to fight: hack at an enemy gate next to us
                         int g = GateAdj[cz * W + cx];
-                        if (g >= 0 && StructTeam[g] != Team[i])
+                        if (g >= 0 && StructTeam[g] != Team[i] && Type[i] != (byte)UnitType.Ram)
                         {
                             GateDmg[g] += st.Attack * (Type[i] == (byte)UnitType.Cavalry ? 0.05f : 0.15f); // swords barely dent an oak gate (rams will)
                             AttackCd[i] = st.AttackCooldown * rng.NextFloat(0.8f, 1.25f);

@@ -5,7 +5,7 @@ namespace HordeSimulator.War
     // Medieval siege warfare (Docs/specs/2026-11-22-ortacag-kusatma-savasi-tasarim.md), milestone M1:
     // regiments, formations and the physics of a melee. Units are in grid cells (2.5 m) and seconds.
 
-    public enum UnitType : byte { Shield = 0, Spear = 1, Archer = 2, Cavalry = 3 }
+    public enum UnitType : byte { Shield = 0, Spear = 1, Archer = 2, Cavalry = 3, Ram = 4 }
 
     public enum RegimentOrder : byte
     {
@@ -50,6 +50,13 @@ namespace HordeSimulator.War
                 FrontBlock = 0f, Spacing = 0.5f, Range = 24f, ShootCooldown = 3.5f, ArrowDamage = 14f,
                 VsCavalry = 1f, ChargeBonus = 1f
             },
+            // a battering ram: a roofed wagon with an iron-headed log, pushed by its crew (the crew are the
+            // regiment; they barely fight, the roof keeps most arrows off them)
+            UnitType.Ram => new UnitStats
+            {
+                Health = 110f, Attack = 3f, AttackCooldown = 1.6f, Reach = 0.5f, Speed = 0.75f, Mass = 3f,
+                FrontBlock = 0.3f, Spacing = 0.55f, VsCavalry = 1f, ChargeBonus = 1f
+            },
             _ => new UnitStats
             {
                 Health = 160f, Attack = 14f, AttackCooldown = 1.0f, Reach = 0.65f, Speed = 3.6f, Mass = 3.5f,
@@ -57,11 +64,21 @@ namespace HordeSimulator.War
             }
         };
 
+        /// <summary>Number of unit types (array sizes).</summary>
+        public const int Types = 5;
+
+        /// <summary>Gate damage per second of a fully crewed ram at the door (an oak gate of ~1600 lasts ~35 s).</summary>
+        public const float RamDamagePerSecond = 45f;
+
+        /// <summary>Share of an arrow's damage that gets through a ram's roof.</summary>
+        public const float RamRoofArrows = 0.2f;
+
         public static string NameTr(UnitType t) => t switch
         {
             UnitType.Shield => "Kalkanlı piyade",
             UnitType.Spear => "Mızraklı",
             UnitType.Archer => "Okçu",
+            UnitType.Ram => "Koçbaşı",
             _ => "Süvari"
         };
 
@@ -70,6 +87,7 @@ namespace HordeSimulator.War
             UnitType.Shield => "KAL",
             UnitType.Spear => "MZR",
             UnitType.Archer => "OKÇ",
+            UnitType.Ram => "KOÇ",
             _ => "SÜV"
         };
     }
@@ -97,6 +115,9 @@ namespace HordeSimulator.War
         public bool Broken;              // ranks broken for a charge (soldiers fight free)
         public int GarrisonOn = -1;      // structure it holds (or is marching to hold)
         public bool Climbed;             // its men are up on the wall
+        public int RamGate = -1;         // rams: the gate it is ordered to batter
+        public bool Ramming;             // rams: at the door and swinging
+        public int ShootTarget = -1;     // archers: the regiment to shoot at when it is in range (else the nearest)
         public bool Selected;
         public float2 Centroid;
 

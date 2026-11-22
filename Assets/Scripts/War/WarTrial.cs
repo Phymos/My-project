@@ -58,6 +58,8 @@ namespace HordeSimulator.War
         private GameObject _root;
         private Mesh _cube;
         private readonly Mesh[,] _soldierMesh = new Mesh[2, SoldierMeshes.Looks];
+        private readonly Mesh[] _ramShed = new Mesh[2];
+        private Mesh _ramLog;
         private Material _soldierMat;
         private Material _arrowMat, _selMat;
         private readonly List<Matrix4x4> _batch = new List<Matrix4x4>(1023);
@@ -177,6 +179,8 @@ namespace HordeSimulator.War
             if (_fortMesh != null) Destroy(_fortMesh);
             _gateDoors.Clear();
             foreach (var m in _soldierMesh) if (m != null) Destroy(m);
+            foreach (var m in _ramShed) if (m != null) Destroy(m);
+            if (_ramLog != null) Destroy(_ramLog);
             if (_arrowMat != null) Destroy(_arrowMat);
             if (_selMat != null) Destroy(_selMat);
             CityView.Hidden.Clear();
@@ -438,6 +442,9 @@ namespace HordeSimulator.War
         /// </summary>
         private void PlaceArmyIn(int team, List<(int cell, int steps)> side, int[] open, int minSteps, int maxSteps, float2 gate)
         {
+            // the attackers bring a battering ram (it goes nearest the gate)
+            bool ram = team == 1;
+            int need = ram ? 8 : 7;
             var cand = side.FindAll(e => e.steps >= minSteps && e.steps <= maxSteps);
             cand.Sort((p, q) => open[q.cell].CompareTo(open[p.cell]));
             var spots = new List<(float2 at, int steps)>();
@@ -448,9 +455,9 @@ namespace HordeSimulator.War
                 foreach (var sp in spots) if (math.distancesq(sp.at, at) < 12f * 12f) { clear = false; break; }
                 if (!clear) continue;
                 spots.Add((at, d));
-                if (spots.Count == 7) break;
+                if (spots.Count == need) break;
             }
-            if (spots.Count < 7)
+            if (spots.Count < need)
             {
                 // not enough room on this side: fall back to the old line around the roomiest spot
                 float2 c0 = spots.Count > 0 ? spots[0].at : PickOpen(side, open, minSteps, maxSteps);
@@ -458,10 +465,16 @@ namespace HordeSimulator.War
                 return;
             }
             spots.Sort((p, q) => p.steps.CompareTo(q.steps));
-            var types = new[] { UnitType.Spear, UnitType.Shield, UnitType.Shield, UnitType.Spear, UnitType.Archer, UnitType.Archer, UnitType.Cavalry };
-            int[] counts = { 140, 160, 160, 140, 100, 100, 60 };
-            int[] files = { 24, 24, 24, 24, 20, 20, 12 };
-            for (int k = 0; k < 7; k++)
+            var types = new List<UnitType> { UnitType.Spear, UnitType.Shield, UnitType.Shield, UnitType.Spear, UnitType.Archer, UnitType.Archer, UnitType.Cavalry };
+            var counts = new List<int> { 140, 160, 160, 140, 100, 100, 60 };
+            var files = new List<int> { 24, 24, 24, 24, 20, 20, 12 };
+            if (ram)
+            {
+                types.Insert(0, UnitType.Ram);
+                counts.Insert(0, 12);
+                files.Insert(0, 2);
+            }
+            for (int k = 0; k < need; k++)
             {
                 var at = _simSnap(spots[k].at);
                 _sim.AddRegiment(team, types[k], counts[k], at, math.normalizesafe(gate - at, new float2(0, 1)), files[k]);
@@ -638,6 +651,23 @@ namespace HordeSimulator.War
             return l;
         }
 
+        /// <summary>An intact gate of that team with a cell within 2.5 cells of p.</summary>
+        private WarSim.Structure GateNear(float2 p, int team)
+        {
+            WarSim.Structure best = null;
+            float bd = 2.5f * 2.5f;
+            foreach (var st in _sim.Structures)
+            {
+                if (st.Kind != Fortification.Gate || st.Broken || st.Team != team) continue;
+                foreach (int c in st.Cells)
+                {
+                    float d = math.distancesq(new float2(c % _w + 0.5f, c / _w + 0.5f), p);
+                    if (d < bd) { bd = d; best = st; }
+                }
+            }
+            return best;
+        }
+
         private Regiment RegimentAt(float2 p, int team)
         {
             // nearest soldier of that team within 2 cells, else nearest centroid within 4
@@ -741,7 +771,7 @@ namespace HordeSimulator.War
         private void MergeSelected()
         {
             var sel = Selected();
-            for (int t = 0; t < 4; t++)
+            for (int t = 0; t < UnitStats.Types; t++)
             {
                 var group = sel.FindAll(r => (int)r.Type == t);
                 if (group.Count < 2) continue;
@@ -762,6 +792,18 @@ namespace HordeSimulator.War
                 foreach (var r in sel)
                     if (!_sim.OrderGarrison(r, structure))
                         _sim.OrderGarrison(r, NearestFreeStructure(structure, r));
+                return;
+            }
+            var enemyGate = GateNear(p, 1 - _player);
+            if (enemyGate != null)
+            {
+                // rams batter it, everyone else hacks at it from its door
+                foreach (var r in sel)
+                {
+                    if (r.Type == UnitType.Ram && _sim.OrderRam(r, enemyGate)) continue;
+                    var access = _sim.AccessPoint(r, enemyGate);
+                    _sim.OrderMove(r, access, math.normalizesafe(enemyGate.Center - access, r.Facing));
+                }
                 return;
             }
             var enemy = RegimentAt(p, 1 - _player);
@@ -866,6 +908,8 @@ namespace HordeSimulator.War
             for (int t = 0; t < 2; t++)
                 for (int l = 0; l < SoldierMeshes.Looks; l++)
                     _soldierMesh[t, l] = SoldierMeshes.Create((SoldierMeshes.Look)l, TeamColor[t]);
+            for (int t = 0; t < 2; t++) _ramShed[t] = SoldierMeshes.CreateRamShed(TeamColor[t]);
+            _ramLog = SoldierMeshes.CreateRamLog();
             // one ink material for every soldier: colours come from the meshes, thin outlines (they are small)
             _soldierMat = Instanced(MaterialFactory.Lit(Color.white));
             if (_soldierMat.HasProperty("_UseVertexColor")) _soldierMat.SetFloat("_UseVertexColor", 1f);
@@ -989,6 +1033,7 @@ namespace HordeSimulator.War
                 {
                     if (_sim.Alive[i] == 0 || _sim.Team[i] != t) continue;
                     var type = (UnitType)_sim.Type[i];
+                    if (type == UnitType.Ram) continue; // the crew are under the shed
                     var reg = _sim.Regiments[_sim.Reg[i]];
                     bool fighting = _sim.Free[i] == 1 || reg.Engaged;
                     var look = type == UnitType.Shield ? SoldierMeshes.Look.Shield
@@ -1011,6 +1056,18 @@ namespace HordeSimulator.War
                     if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch); _batch.Clear(); }
                 }
                 if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch);
+            }
+            // rams: the shed over the crew, the log swinging at the door
+            foreach (var r in _sim.Regiments)
+            {
+                if (r.Type != UnitType.Ram || r.Alive == 0) continue;
+                var f = new Vector3(r.Facing.x, 0f, r.Facing.y);
+                var rot = Quaternion.LookRotation(f);
+                // the shed's nose a little behind the front of the crew
+                var at = new Vector3(r.Anchor.x, 0f, r.Anchor.y) - f * 1.5f;
+                Graphics.RenderMesh(rp, _ramShed[r.Team], 0, _toWorld * Matrix4x4.TRS(at, rot, Vector3.one));
+                float swing = r.Ramming ? Mathf.Pow(Mathf.Max(0f, Mathf.Sin(now * 2.2f)), 3f) * 0.55f - 0.15f : -0.2f;
+                Graphics.RenderMesh(rp, _ramLog, 0, _toWorld * Matrix4x4.TRS(at + f * swing, rot, Vector3.one));
             }
             // the fallen
             var rpDead = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
@@ -1171,7 +1228,7 @@ namespace HordeSimulator.War
             GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
             GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>{(_aiOn ? "" : "   (rakip YZ kapalı)")}", _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · H dur · Alt + sol sürükle: askerleri ayır · B böl · G birleştir · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · H dur · Alt + sol sürükle: askerleri ayır · B böl · G birleştir · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // bottom bar
