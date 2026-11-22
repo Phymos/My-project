@@ -14,7 +14,7 @@ namespace HordeSimulator.Presentation
     {
         public Vector3 focus = new Vector3(50f, 0f, 52f);
         public float distance = 80f;
-        public float minDistance = 18f;
+        public float minDistance = 4f; // close enough to see a soldier's shield and spear
         public float maxDistance = 140f;
         public float pitch = 52f;
         public float yaw;
@@ -151,7 +151,9 @@ namespace HordeSimulator.Presentation
 
         private void Apply()
         {
-            var rotation = Quaternion.Euler(pitch, yaw, 0f);
+            // zoomed right in, the camera tilts down towards the street so the soldiers are seen from the side
+            float tilt = distance < 18f ? Mathf.Lerp(30f, pitch, Mathf.InverseLerp(4f, 18f, distance)) : pitch;
+            var rotation = Quaternion.Euler(tilt, yaw, 0f);
             var position = focus - rotation * Vector3.forward * distance;
             if (_trauma > 0f)
             {
