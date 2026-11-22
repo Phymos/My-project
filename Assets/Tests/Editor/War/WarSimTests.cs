@@ -299,6 +299,62 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Formation_FacingAcrossANarrowStreet_StretchesAlongIt_NoPile()
+        {
+            int w = 100;
+            var walk = new bool[w * w];
+            for (int z = 0; z < w; z++)
+            for (int x = 0; x < w; x++)
+                walk[z * w + x] = x >= 50 && x < 54; // a 4-cell (10 m) street running north
+            using var sim = new WarSim(walk, w, w);
+            sim.AddRegiment(0, UnitType.Shield, 160, new float2(52, 30), new float2(0, 1), 24);
+            sim.Build();
+            var r = sim.Regiments[0];
+            sim.OrderMove(r, new float2(52, 70), new float2(1, 0)); // then face the house fronts across the street
+            for (int s = 0; s < 30 * 120 && r.Order != RegimentOrder.Hold; s++) sim.Step(1f / 30f);
+            for (int s = 0; s < 30 * 10; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(RegimentOrder.Hold, r.Order);
+            Assert.Greater(r.FilesNow, 24, "a longer line instead of ranks that would stand inside the houses");
+            int stacked = 0;
+            for (int i = 0; i < sim.Count; i++)
+            for (int j = i + 1; j < sim.Count; j++)
+                if (math.distance(sim.Slot[i], sim.Slot[j]) < 0.2f) { stacked++; break; }
+            Assert.AreEqual(0, stacked, "every man has a place of his own (no pile that swirls)");
+            float err = 0f;
+            for (int i = 0; i < sim.Count; i++) err += math.distance(sim.Pos[i], sim.Slot[i]);
+            Assert.Less(err / sim.Count, 0.5f, "and stands in it");
+        }
+
+        [Test]
+        public void Move_RoundACorner_FollowsTheStreetNotThroughTheHouses()
+        {
+            int w = 100;
+            var walk = new bool[w * w];
+            for (int z = 0; z < w; z++)
+            for (int x = 0; x < w; x++)
+                walk[z * w + x] = (z >= 20 && z < 26 && x >= 10 && x < 86) || (x >= 80 && x < 86 && z >= 20 && z < 90);
+            using var sim = new WarSim(walk, w, w);
+            sim.AddRegiment(0, UnitType.Spear, 100, new float2(20, 23), new float2(1, 0), 12);
+            sim.Build();
+            var r = sim.Regiments[0];
+            sim.OrderMove(r, new float2(83, 80), new float2(0, 1));
+            // the planned route: every leg on open ground
+            var prev = r.Anchor;
+            var legs = new System.Collections.Generic.List<float2> { r.Target };
+            legs.AddRange(r.Waypoints);
+            Assert.Greater(legs.Count, 1, "a bend at the corner");
+            foreach (var p in legs)
+            {
+                float len = math.distance(prev, p);
+                for (float t = 0f; t <= len; t += 0.2f) Assert.IsTrue(sim.Walkable(math.lerp(prev, p, t / math.max(len, 1e-3f))), "the route stays in the street");
+                prev = p;
+            }
+            for (int s = 0; s < 30 * 200 && r.Order != RegimentOrder.Hold; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(RegimentOrder.Hold, r.Order);
+            Assert.Less(math.distance(r.Anchor, new float2(83, 80)), 1f);
+        }
+
+        [Test]
         public void Ram_BreaksTheGate_ManyTimesFasterThanSwords()
         {
             using var sim = WalledField(out var gate, out _);

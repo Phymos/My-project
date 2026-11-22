@@ -269,6 +269,86 @@ namespace HordeSimulator.War
             SetFieldTo(r, r.Target);
             foreach (int i in r.Members) Free[i] = 0;
             r.Broken = false;
+            PlanRoute(r);
+        }
+
+        /// <summary>
+        /// The way to the target along the streets: down the road map from the anchor, then pulled straight
+        /// wherever the way is open and kept off the corners of buildings. The regiment marches point to point.
+        /// Nothing to plan if the target is in plain sight.
+        /// </summary>
+        private void PlanRoute(Regiment r)
+        {
+            var final = r.Target;
+            if (ClearLine(r.Anchor, final)) return;
+            int x = (int)math.floor(r.Anchor.x), z = (int)math.floor(r.Anchor.y);
+            if (x < 0 || z < 0 || x >= W || z >= H) return;
+            int baseIdx = r.Id * W * H;
+            if (_fields[baseIdx + z * W + x] == int.MaxValue) return;
+            // steepest descent over the field: cell centres from the anchor to the target
+            var cells = new List<float2>();
+            for (int guard = 0; guard < 6000; guard++)
+            {
+                int v = _fields[baseIdx + z * W + x];
+                if (v == 0) break;
+                int bx = -1, bz = -1, best = v;
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    int nx = x + dx, nz = z + dz;
+                    if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
+                    if (dx != 0 && dz != 0 && (_walk[z * W + nx] == 0 || _walk[nz * W + x] == 0)) continue;
+                    int nv = _fields[baseIdx + nz * W + nx];
+                    if (nv < best) { best = nv; bx = nx; bz = nz; }
+                }
+                if (bx < 0) break;
+                x = bx;
+                z = bz;
+                cells.Add(new float2(x + 0.5f, z + 0.5f));
+            }
+            if (cells.Count == 0) return;
+            cells[cells.Count - 1] = final;
+            // pull the string: from each corner, on to the farthest point still in plain sight
+            var pts = new List<float2>();
+            var cur = r.Anchor;
+            int i = 0;
+            while (i < cells.Count - 1)
+            {
+                int j = i + 1;
+                while (j + 1 < cells.Count && ClearLine(cur, cells[j + 1])) j++;
+                cur = cells[j];
+                pts.Add(cur);
+                i = j;
+            }
+            if (pts.Count == 0 || math.distancesq(pts[pts.Count - 1], final) > 1e-4f) pts.Add(final);
+            // keep the turns off the building corners: each bend moves up to 1.5 cells into the open
+            for (int k = 0; k < pts.Count - 1; k++)
+            {
+                var prev = k == 0 ? r.Anchor : pts[k - 1];
+                var next = pts[k + 1];
+                var v = pts[k];
+                float2 away = 0f;
+                for (int a = 0; a < 16; a++)
+                {
+                    float ang = a * (math.PI / 8f);
+                    var d = new float2(math.cos(ang), math.sin(ang));
+                    for (float t = 0.5f; t <= 3f; t += 0.5f)
+                        if (!Walkable(v + d * t)) { away -= d * (3.5f - t); break; }
+                }
+                if (math.lengthsq(away) < 1e-4f) continue;
+                var dir = math.normalize(away);
+                for (float push = 1.5f; push > 0.2f; push -= 0.5f)
+                {
+                    var c = v + dir * push;
+                    if (Walkable(c) && ClearLine(prev, c) && ClearLine(c, next)) { pts[k] = c; break; }
+                }
+            }
+            if (pts.Count < 2) return;
+            // march to the first bend; the rest is the route
+            r.Target = pts[0];
+            SetFieldTo(r, r.Target);
+            for (int k = 1; k < pts.Count; k++) r.Waypoints.Add(pts[k]);
         }
 
         /// <summary>March through the given points in order (the route the player drew), facing `facing` at the end.</summary>
@@ -276,6 +356,11 @@ namespace HordeSimulator.War
         {
             if (points == null || points.Count == 0) return;
             OrderMove(r, points[0], facing, files);
+            // the player's own route: drop the planned bends after the first point and follow the drawing
+            var first = r.Destination;
+            r.Waypoints.Clear();
+            r.Target = first;
+            SetFieldTo(r, r.Target);
             for (int k = 1; k < points.Count; k++) r.Waypoints.Add(SnapWalkable(points[k]));
         }
 
@@ -878,7 +963,7 @@ namespace HordeSimulator.War
                                math.dot(dir, r.TargetFacing) > -0.17f;
             float2 want;
             if (lastStretch) want = r.TargetFacing;
-            else if (straight && r.Order == RegimentOrder.Move && math.dot(dir, r.Facing) > 0.5f) want = r.Facing;
+            else if (straight && r.Order == RegimentOrder.Move && r.Waypoints.Count == 0 && math.dot(dir, r.Facing) > 0.5f) want = r.Facing;
             else if (move && math.dot(dir, r.TargetFacing) > 0.45f) want = r.TargetFacing;
             else want = dir;
             if (math.dot(want, dir) < 0.9f) speed *= 0.8f; // a line advancing (or edging sideways) is slower than a column
@@ -970,12 +1055,25 @@ namespace HordeSimulator.War
             return new float2(math.cos(a), math.sin(a));
         }
 
-        /// <summary>Soldiers per rank that fit the street at the anchor (scan sideways for buildings).</summary>
+        /// <summary>
+        /// Soldiers per rank that fit the street at the anchor (scan sideways for buildings). When the ranks would
+        /// not fit behind the front (a line facing across a narrow street), the line grows longer instead of
+        /// deeper, so nobody is left without a place.
+        /// </summary>
         private void FitFiles(Regiment r)
         {
             var st = UnitStats.For(r.Type);
             var right = new float2(r.Facing.y, -r.Facing.x);
-            float half = r.Files * st.Spacing * 0.5f;
+            float depthFree = 0f;
+            for (float d = 0.5f; d <= 24f; d += 0.5f)
+            {
+                if (!Walkable(r.Anchor - r.Facing * d)) break;
+                depthFree = d;
+            }
+            // rank k stands k * spacing + 0.25 behind the front (see AssignSlots)
+            int maxRanks = math.max(1, (int)math.floor((depthFree - 0.25f) / st.Spacing) + 1);
+            int want = math.max(r.Files, (math.max(1, r.Alive) + maxRanks - 1) / maxRanks);
+            float half = want * st.Spacing * 0.5f;
             float left = 0f, rightFree = 0f;
             for (float d = 0.5f; d <= half; d += 0.5f)
             {
@@ -988,7 +1086,7 @@ namespace HordeSimulator.War
                 rightFree = d;
             }
             int fit = (int)math.floor((left + rightFree + 0.5f) / st.Spacing);
-            r.FilesNow = math.clamp(fit, 2, r.Files);
+            r.FilesNow = math.clamp(fit, 2, want);
         }
 
         /// <summary>Slots in ranks behind the anchor; living soldiers fill them in order (the front stays full).</summary>
@@ -1274,7 +1372,7 @@ namespace HordeSimulator.War
                         continue;
                     }
                     if (!SpotAround(r, e.Centroid, range * 0.55f, range * 0.85f, out var spot)) continue;
-                    bool going = r.Order == RegimentOrder.Move && math.distance(r.Target, spot) < 4f;
+                    bool going = r.Order == RegimentOrder.Move && math.distance(r.Destination, spot) < 4f;
                     if (!going) OrderMove(r, spot, math.normalizesafe(e.Centroid - spot, toward));
                     continue;
                 }
@@ -1292,7 +1390,7 @@ namespace HordeSimulator.War
                     {
                         // no ram: hack at the door
                         var access = AccessPoint(r, gate);
-                        bool going = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Target, access) < 3f;
+                        bool going = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Destination, access) < 3f;
                         if (!going) OrderMove(r, access, math.normalizesafe(gate.Center - access, r.Facing));
                     }
                     continue;
@@ -1338,7 +1436,7 @@ namespace HordeSimulator.War
             float rad = 34f + 6f * waiting++;
             if (!SpotAround(r, access, rad, rad + 12f, out var wait, team) &&
                 !SpotAround(r, access, rad, rad + 50f, out wait, team)) return;
-            bool there = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Target, wait) < 6f;
+            bool there = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Destination, wait) < 6f;
             if (!there) OrderMove(r, wait, math.normalizesafe(access - wait, r.Facing));
         }
 

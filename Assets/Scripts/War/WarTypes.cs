@@ -122,6 +122,9 @@ namespace HordeSimulator.War
         public float2 Centroid;
 
         public readonly System.Collections.Generic.List<float2> Waypoints = new System.Collections.Generic.List<float2>();
+
+        /// <summary>Where the march ends: the last point of the route (or the target when there is no route).</summary>
+        public float2 Destination => Waypoints.Count > 0 ? Waypoints[Waypoints.Count - 1] : Target;
         public int[] Field;              // distance (steps) to Target over walkable cells; null = none
         public float FieldAge;
         public float RepathTimer;
