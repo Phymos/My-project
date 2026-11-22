@@ -32,7 +32,11 @@ namespace HordeSimulator.Map
                 "[\"natural\"~\"^(water|wood|coastline)$\"]",
                 "[\"water\"]",
                 "[\"landuse\"~\"^(grass|forest|reservoir)$\"]",
-                "[\"leisure\"=\"park\"]"
+                "[\"leisure\"=\"park\"]",
+                // fortifications that are not tagged as buildings (most city walls are plain barrier ways)
+                "[\"barrier\"~\"^(city_wall|city_gate)$\"]",
+                "[\"historic\"~\"^(citywalls|city_gate)$\"]",
+                "[\"tower:type\"=\"defensive\"]"
             };
             // Çok çokgenli ilişkiler yalnızca alan türleri için gerekli (yol/kıyı çizgisi ilişki olarak istenmez).
             string[] relationFilters =

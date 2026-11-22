@@ -141,6 +141,26 @@ namespace HordeSimulator.War
             _winner = -1;
             _speedIndex = 0;
             CreateVisuals();
+            FrameArmies();
+        }
+
+        /// <summary>Starts the camera over both armies (the gate between them), close enough to read the regiments.</summary>
+        private void FrameArmies()
+        {
+            var cam = FindAnyObjectByType<StrategyCameraController>();
+            if (cam == null) return;
+            float2 a = 0f, b = 0f;
+            int na = 0, nb = 0;
+            foreach (var r in _sim.Regiments)
+            {
+                if (r.Team == 0) { a += r.Centroid; na++; }
+                else { b += r.Centroid; nb++; }
+            }
+            if (na == 0 || nb == 0) return;
+            a /= na;
+            b /= nb;
+            float2 mid = (a + b) * 0.5f;
+            cam.Frame(_worldOff + new Vector3(mid.x, 0f, mid.y), math.distance(a, b) * 1.1f + 30f);
         }
 
         private void Stop()
@@ -213,73 +233,139 @@ namespace HordeSimulator.War
         /// </summary>
         private bool DeploySiege(int[] open)
         {
-            float2 mid = 0f;
-            int n = 0;
-            foreach (var st in _sim.Structures) { mid += st.Center; n++; }
-            if (n == 0) return false;
-            mid /= n;
+            if (_sim.Structures.Count == 0) return false;
+            var inside = Inside();
             var walk = new bool[_w * _w];
             for (int c = 0; c < walk.Length; c++) walk[c] = _sim.Walkable(c % _w, c / _w);
 
-            // each gate: the open ground it leads to on either side, walked from its door (40 steps). A real gate
-            // joins two large areas; the outer gate of a double gate only leads into the small yard between them.
+            // a town gate: open ground inside the ring on one side of its door, open country on the other. The
+            // outer gate of a double gate leads into the walled yard between the two (inside, but small)
             WarSim.Structure best = null;
             int bestScore = 0;
-            float2 bestOut = 0f, bestIn = 0f;
+            List<(int cell, int steps)> bestCountry = null, bestTown = null;
             foreach (var st in _sim.Structures)
             {
                 if (st.Kind != Fortification.Gate) continue;
-                if (!GateSides(st, walk, out var sideA, out var sideB)) continue;
-                var a = Region(sideA, walk, 40);
-                var b = Region(sideB, walk, 40);
-                // the two sides must not meet round the gate's ends within that walk: then it is no real gate
-                var reachedA = new HashSet<int>();
-                foreach (var (c, _) in a) reachedA.Add(c);
-                bool joined = false;
-                foreach (int c in sideB) if (reachedA.Contains(c)) { joined = true; break; }
-                if (joined) continue;
-                int score = math.min(a.Count, b.Count);
+                GateSides(st, walk, inside, out var inSeeds, out var outSeeds);
+                if (inSeeds.Count == 0 || outSeeds.Count == 0) continue;
+                // room for both armies: the open country before the gate and the town's streets behind it
+                var country = Region(outSeeds, walk, 90);
+                country.RemoveAll(e => inside[e.cell]);
+                var town = Region(inSeeds, walk, 70);
+                town.RemoveAll(e => !inside[e.cell]);
+                int score = math.min(country.Count, town.Count * 2);
                 if (score <= bestScore) continue;
-                // outside = the side whose ground lies farther from the middle of the fortifications
-                float2 ca = Mean(a), cb = Mean(b);
-                bool aOut = math.distancesq(ca, mid) > math.distancesq(cb, mid);
                 bestScore = score;
                 best = st;
-                bestOut = PickOpen(aOut ? a : b, open, 18, 40);
-                bestIn = PickOpen(aOut ? b : a, open, 12, 30);
+                bestCountry = country;
+                bestTown = town;
             }
-            if (best == null || bestScore < 200) return false;
-            PlaceArmy(1, bestOut, math.normalizesafe(best.Center - bestOut));
-            PlaceArmy(0, bestIn, math.normalizesafe(best.Center - bestIn));
+            if (best == null || bestScore < 1500) return false;
+            // each army stays on its own side of the wall: the defenders in the streets behind the gate, the
+            // attackers well out in the open country with room to form up and approach
+            PlaceArmyIn(1, bestCountry, open, 45, 90, best.Center);
+            PlaceArmyIn(0, bestTown, open, 8, 70, best.Center);
             return true;
         }
 
-        /// <summary>The open cells touching the gate, split into its two sides (connected among themselves around it).</summary>
-        private bool GateSides(WarSim.Structure gate, bool[] walk, out List<int> a, out List<int> b)
+        /// <summary>
+        /// The cells the walls cut off from the map's edge: a flood from the border over everything but the
+        /// fortifications (thickened by a cell to close hairline gaps in the drawing). True = inside the ring;
+        /// the wall cells themselves are false.
+        /// </summary>
+        private bool[] Inside()
         {
-            a = new List<int>();
-            b = new List<int>();
-            var touch = new HashSet<int>();
+            int n = _w * _w;
+            var block = new bool[n];
+            for (int z = 0; z < _w; z++)
+            for (int x = 0; x < _w; x++)
+            {
+                if (_city.Fort[z * _w + x] == 0) continue;
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx, nz = z + dz;
+                    if (nx >= 0 && nz >= 0 && nx < _w && nz < _w) block[nz * _w + nx] = true;
+                }
+            }
+            var outside = new bool[n];
+            var q = new Queue<int>();
+            for (int i = 0; i < _w; i++)
+            {
+                Seed(i);
+                Seed((_w - 1) * _w + i);
+                Seed(i * _w);
+                Seed(i * _w + _w - 1);
+            }
+            while (q.Count > 0)
+            {
+                int c = q.Dequeue();
+                int x = c % _w, z = c / _w;
+                if (x > 0) Seed(c - 1);
+                if (x < _w - 1) Seed(c + 1);
+                if (z > 0) Seed(c - _w);
+                if (z < _w - 1) Seed(c + _w);
+            }
+            // the thickened band along the walls takes the side of the nearest ground off it, so the cells right
+            // at a wall's foot (and a gate's door) belong to their own side
+            var inside = new bool[n];
+            var known = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                if (block[i]) continue;
+                inside[i] = !outside[i];
+                known[i] = true;
+                q.Enqueue(i);
+            }
+            while (q.Count > 0)
+            {
+                int c = q.Dequeue();
+                int x = c % _w, z = c / _w;
+                if (x > 0) Spread(c, c - 1);
+                if (x < _w - 1) Spread(c, c + 1);
+                if (z > 0) Spread(c, c - _w);
+                if (z < _w - 1) Spread(c, c + _w);
+            }
+            return inside;
+
+            void Spread(int from, int to)
+            {
+                if (known[to] || _city.Fort[to] != 0) return;
+                known[to] = true;
+                inside[to] = inside[from];
+                q.Enqueue(to);
+            }
+
+            void Seed(int c)
+            {
+                if (block[c] || outside[c]) return;
+                outside[c] = true;
+                q.Enqueue(c);
+            }
+        }
+
+        /// <summary>The open cells touching the gate (edge neighbours), split into the town side and the country side.</summary>
+        private void GateSides(WarSim.Structure gate, bool[] walk, bool[] inside, out List<int> inSeeds, out List<int> outSeeds)
+        {
+            var ins = new List<int>();
+            var outs = new List<int>();
+            inSeeds = ins;
+            outSeeds = outs;
+            var seen = new HashSet<int>();
             foreach (int c in gate.Cells)
             {
                 int x = c % _w, z = c / _w;
-                foreach (var d in new[] { new int2(1, 0), new int2(-1, 0), new int2(0, 1), new int2(0, -1) })
-                {
-                    int nx = x + d.x, nz = z + d.y;
-                    if (nx < 0 || nz < 0 || nx >= _w || nz >= _w) continue;
-                    int nc = nz * _w + nx;
-                    if (walk[nc]) touch.Add(nc);
-                }
+                if (x > 0) Touch(c - 1);
+                if (x < _w - 1) Touch(c + 1);
+                if (z > 0) Touch(c - _w);
+                if (z < _w - 1) Touch(c + _w);
             }
-            if (touch.Count < 2) return false;
-            // grow one side from the first touching cell within a few cells of the gate; the rest is the other side
-            int first = -1;
-            foreach (int t in touch) { first = t; break; }
-            var near = Region(new List<int> { first }, walk, 6);
-            var nearSet = new HashSet<int>();
-            foreach (var (cell, _) in near) nearSet.Add(cell);
-            foreach (int t in touch) (nearSet.Contains(t) ? a : b).Add(t);
-            return a.Count > 0 && b.Count > 0;
+
+            void Touch(int nc)
+            {
+                if (!walk[nc] || !seen.Add(nc)) return;
+                (inside[nc] ? ins : outs).Add(nc);
+            }
         }
 
         /// <summary>Breadth-first walk over open ground from the seeds, up to maxSteps: (cell, steps).</summary>
@@ -308,13 +394,6 @@ namespace HordeSimulator.War
                 }
             }
             return res;
-        }
-
-        private float2 Mean(List<(int cell, int steps)> cells)
-        {
-            float2 m = 0f;
-            foreach (var (c, _) in cells) m += new float2(c % _w + 0.5f, c / _w + 0.5f);
-            return cells.Count > 0 ? m / cells.Count : m;
         }
 
         /// <summary>The most open cell between minSteps and maxSteps from the gate on that side.</summary>
@@ -350,6 +429,43 @@ namespace HordeSimulator.War
                 if (v > best) { best = v; at = new float2(x + 0.5f, z + 0.5f); }
             }
             return at;
+        }
+
+        /// <summary>
+        /// An army on one side of a gate: seven roomy spots in that side's ground (minSteps..maxSteps from the gate),
+        /// 12+ cells apart; the nearest four take the front line, the next two the archers, the last the horse.
+        /// Every regiment faces the gate.
+        /// </summary>
+        private void PlaceArmyIn(int team, List<(int cell, int steps)> side, int[] open, int minSteps, int maxSteps, float2 gate)
+        {
+            var cand = side.FindAll(e => e.steps >= minSteps && e.steps <= maxSteps);
+            cand.Sort((p, q) => open[q.cell].CompareTo(open[p.cell]));
+            var spots = new List<(float2 at, int steps)>();
+            foreach (var (c, d) in cand)
+            {
+                var at = new float2(c % _w + 0.5f, c / _w + 0.5f);
+                bool clear = true;
+                foreach (var sp in spots) if (math.distancesq(sp.at, at) < 12f * 12f) { clear = false; break; }
+                if (!clear) continue;
+                spots.Add((at, d));
+                if (spots.Count == 7) break;
+            }
+            if (spots.Count < 7)
+            {
+                // not enough room on this side: fall back to the old line around the roomiest spot
+                float2 c0 = spots.Count > 0 ? spots[0].at : PickOpen(side, open, minSteps, maxSteps);
+                PlaceArmy(team, c0, math.normalizesafe(gate - c0));
+                return;
+            }
+            spots.Sort((p, q) => p.steps.CompareTo(q.steps));
+            var types = new[] { UnitType.Spear, UnitType.Shield, UnitType.Shield, UnitType.Spear, UnitType.Archer, UnitType.Archer, UnitType.Cavalry };
+            int[] counts = { 140, 160, 160, 140, 100, 100, 60 };
+            int[] files = { 24, 24, 24, 24, 20, 20, 12 };
+            for (int k = 0; k < 7; k++)
+            {
+                var at = _simSnap(spots[k].at);
+                _sim.AddRegiment(team, types[k], counts[k], at, math.normalizesafe(gate - at, new float2(0, 1)), files[k]);
+            }
         }
 
         private void PlaceArmy(int team, float2 c, float2 face)

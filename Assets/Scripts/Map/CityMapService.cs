@@ -55,7 +55,8 @@ namespace HordeSimulator.Map
                         var entry = BundledMaps.List(dir).FirstOrDefault(e => e.Id == id);
                         double clat = entry != null ? entry.Lat : lat;
                         double clon = entry != null ? entry.Lon : lon;
-                        return Build(BundledMaps.LoadJson(dir, id), clat, clon);
+                        int size = entry != null ? entry.Size : MapSize;
+                        return Build(BundledMaps.LoadJson(dir, id), clat, clon, size);
                     }, ct).ConfigureAwait(false);
                     return new CityMapLoadResult { Map = map, Ok = true };
                 }
@@ -110,10 +111,10 @@ namespace HordeSimulator.Map
             }
         }
 
-        static CityMap Build(string json, double lat, double lon)
+        static CityMap Build(string json, double lat, double lon, int size = MapSize)
         {
             var data = OsmParser.Parse(json);
-            return MapRasterizer.Rasterize(data, lat, lon, MapSize, MetersPerCell, detailScale: 4);
+            return MapRasterizer.Rasterize(data, lat, lon, size, MetersPerCell, detailScale: 4);
         }
 
         static CityMapLoadResult Fail(string msg)

@@ -140,9 +140,21 @@ namespace HordeSimulator.Presentation
                 boundsMax = new Vector2(window + 10f, window + 10f);
             }
             maxDistance = Mathf.Max(140f, window * 1.2f);
+            if (map.HasCity == 1 && city != null) maxDistance = Mathf.Max(maxDistance, city.Size * 0.8f);
 
             _homeFocus = new Vector3(citadel.x, 0f, citadel.y - frameOffsetZ);
             _homeDistance = 80f;
+            focus = _homeFocus;
+            distance = _homeDistance;
+            yaw = 0f;
+            Apply();
+        }
+
+        /// <summary>Looks at a point (world units) from the given distance and makes that the F-key home view.</summary>
+        public void Frame(Vector3 at, float dist)
+        {
+            _homeFocus = new Vector3(at.x, 0f, at.z);
+            _homeDistance = Mathf.Clamp(dist, minDistance, maxDistance);
             focus = _homeFocus;
             distance = _homeDistance;
             yaw = 0f;

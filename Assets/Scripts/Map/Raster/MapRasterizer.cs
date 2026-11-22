@@ -206,6 +206,58 @@ namespace HordeSimulator.Map
                         for (int k = 0; k + 1 < ring.Count; k++)
                             CellPainter.DrawLine(ring[k], ring[k + 1], width, size, paint);
                 }
+            OpenGatePassages(data, proj, map);
+        }
+
+        /// <summary>
+        /// A gate is mapped as its tower; the wall line is often drawn straight through the road behind (or in
+        /// front of) it, so breaking the door would open nothing. The road's own cells that cross wall or tower
+        /// within a few cells of a gate become part of that gate: the passage runs right through.
+        /// </summary>
+        static void OpenGatePassages(OsmData data, GeoProjection proj, CityMap map)
+        {
+            int size = map.Size;
+            bool anyGate = false;
+            foreach (var f in map.Forts) if (f.Kind == Fortification.Gate) { anyGate = true; break; }
+            if (!anyGate) return;
+            var road = new bool[size * size];
+            foreach (var w in data.Ways)
+            {
+                if (string.IsNullOrEmpty(Tag(w.Tags, "highway")) || w.Geometry.Count < 2) continue;
+                var line = Project(w.Geometry, proj);
+                for (int k = 0; k + 1 < line.Count; k++)
+                    CellPainter.DrawLine(line[k], line[k + 1], 1.4f, size, i => road[i] = true);
+            }
+            // flood from every gate cell along road cells that are wall or tower, up to 5 cells out
+            var dist = new Dictionary<int, int>();
+            var q = new Queue<int>();
+            for (int i = 0; i < map.Fort.Length; i++)
+                if (map.Fort[i] == (byte)Fortification.Gate) { dist[i] = 0; q.Enqueue(i); }
+            while (q.Count > 0)
+            {
+                int c = q.Dequeue();
+                int d = dist[c];
+                if (d >= 5) continue;
+                int x = c % size, z = c / size;
+                if (x > 0) Take(c, c - 1, d);
+                if (x < size - 1) Take(c, c + 1, d);
+                if (z > 0) Take(c, c - size, d);
+                if (z < size - 1) Take(c, c + size, d);
+            }
+
+            void Take(int from, int c, int d)
+            {
+                if (dist.ContainsKey(c) || !road[c]) return;
+                byte f = map.Fort[c];
+                if (f != (byte)Fortification.Wall && f != (byte)Fortification.Tower) return;
+                int gate = map.FortId[from];
+                if (map.FortId[c] >= 0) map.Forts[map.FortId[c]].CellCount--;
+                map.Fort[c] = (byte)Fortification.Gate;
+                map.FortId[c] = gate;
+                map.Forts[gate].CellCount++;
+                dist[c] = d + 1;
+                q.Enqueue(c);
+            }
         }
 
         /// <summary>

@@ -5,7 +5,8 @@ using UnityEngine;
 
 namespace HordeSimulator.Map
 {
-    public record BundledMapEntry(string Id, string NameTr, double Lat, double Lon);
+    /// <summary>A bundled city. <see cref="Size"/>: map side in cells (larger for walled towns whose walls outgrow the default).</summary>
+    public record BundledMapEntry(string Id, string NameTr, double Lat, double Lon, int Size = CityMapService.MapSize);
 
     /// <summary>StreamingAssets/Maps altındaki hazır şehir verileri.</summary>
     public static class BundledMaps
@@ -25,7 +26,8 @@ namespace HordeSimulator.Map
             if (!File.Exists(path)) return list;
             var arr = JArray.Parse(File.ReadAllText(path));
             foreach (var e in arr)
-                list.Add(new BundledMapEntry((string)e["id"], (string)e["nameTr"], (double)e["lat"], (double)e["lon"]));
+                list.Add(new BundledMapEntry((string)e["id"], (string)e["nameTr"], (double)e["lat"], (double)e["lon"],
+                    e["size"] != null ? (int)e["size"] : CityMapService.MapSize));
             return list;
         }
 

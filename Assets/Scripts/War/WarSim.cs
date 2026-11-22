@@ -90,7 +90,7 @@ namespace HordeSimulator.War
             {
                 Id = Structures.Count, Kind = kind, Cells = cells, Center = c / math.max(1, cells.Length), Height = height,
                 Team = team, Slots = slots.ToArray(),
-                MaxHp = kind == HordeSimulator.Map.Fortification.Gate ? 400f + 60f * cells.Length : 0f
+                MaxHp = kind == HordeSimulator.Map.Fortification.Gate ? 400f + 60f * System.Math.Min(cells.Length, 20) : 0f
             };
             st.Hp = st.MaxHp;
             Structures.Add(st);
