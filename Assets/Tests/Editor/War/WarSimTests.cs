@@ -326,6 +326,32 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Move_SeveralToOneSpot_TheyFormUpApart_NoSwirl()
+        {
+            int w = 100;
+            var walk = new bool[w * w];
+            for (int z = 0; z < w; z++)
+            for (int x = 0; x < w; x++)
+                walk[z * w + x] = x >= 46 && x < 56; // a 10-cell street
+            using var sim = new WarSim(walk, w, w);
+            sim.AddRegiment(0, UnitType.Shield, 160, new float2(51, 20), new float2(0, 1), 24);
+            sim.AddRegiment(0, UnitType.Spear, 140, new float2(51, 35), new float2(0, 1), 24);
+            sim.AddRegiment(0, UnitType.Cavalry, 60, new float2(51, 8), new float2(0, 1), 12);
+            sim.Build();
+            for (int s = 0; s < 60; s++) sim.Step(1f / 30f);
+            foreach (var r in sim.Regiments) sim.OrderMove(r, new float2(51, 60), new float2(0, 1));
+            Assert.Greater(math.distance(sim.Regiments[0].Destination, sim.Regiments[1].Destination), 2f, "the second does not take the first one's place");
+            for (int s = 0; s < 30 * 100; s++) sim.Step(1f / 30f);
+            foreach (var r in sim.Regiments)
+            {
+                Assert.AreEqual(RegimentOrder.Hold, r.Order);
+                float v = 0f;
+                foreach (int i in r.Members) v += math.length(sim.Vel[i]);
+                Assert.Less(v / r.Members.Length, 0.05f, $"{r.Type} stands still (nobody pushing round and round)");
+            }
+        }
+
+        [Test]
         public void Move_RoundACorner_FollowsTheStreetNotThroughTheHouses()
         {
             int w = 100;

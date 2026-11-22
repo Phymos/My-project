@@ -802,7 +802,7 @@ namespace HordeSimulator.War
                 {
                     if (r.Type == UnitType.Ram && _sim.OrderRam(r, enemyGate)) continue;
                     var access = _sim.AccessPoint(r, enemyGate);
-                    _sim.OrderMove(r, access, math.normalizesafe(enemyGate.Center - access, r.Facing));
+                    _sim.OrderMove(r, access, math.normalizesafe(enemyGate.Center - access, r.Facing), -1, true);
                 }
                 return;
             }
