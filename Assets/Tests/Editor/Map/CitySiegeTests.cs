@@ -228,6 +228,7 @@ namespace HordeSimulator.Tests
         /// (no abilities). Target: no city falls in round 1, a decent horde can take it within 6 rounds.
         /// Prints [CampaignReport] lines.
         /// </summary>
+        [Timeout(900000)] // six 10-minute rounds of simulation when the city holds
         [TestCase("kadikoy", false)]
         [TestCase("paris-cite", false)]
         [TestCase("rothenburg", false)]
@@ -239,7 +240,7 @@ namespace HordeSimulator.Tests
             var city = Rasterize(id);
             var suit = MapSuitability.Check(city, 160);
             Assert.IsTrue(suit.Ok, suit.ReasonTr);
-            BootAndStart(city, suit.Site, 10000, start: false);
+            BootAndStart(city, suit.Site, GameConfig.Default.BaseUnitCount, start: false);
             if (tunnels) BuyTunnels();
             Send(GameCommandType.StartBattle);
             Step(1);

@@ -215,7 +215,7 @@ namespace HordeSimulator.Editor
                 // Spawn Settings
                 var spawnGO = new GameObject("SpawnSettings");
                 var spawnAuth = spawnGO.AddComponent<HordeSimulator.ECS.SpawnSettingsAuthoring>();
-                spawnAuth.unitCount = 10000;
+                spawnAuth.unitCount = 7000;
                 spawnAuth.spawnAreaMin = new Vector3(20f, 0f, 2f);
                 spawnAuth.spawnAreaMax = new Vector3(80f, 0f, 18f);
                 spawnAuth.unitPrefab = unitPrefab;

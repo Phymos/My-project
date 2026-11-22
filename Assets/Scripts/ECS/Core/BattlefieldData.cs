@@ -36,6 +36,12 @@ namespace HordeSimulator.ECS
         /// </summary>
         public NativeArray<byte> Terrain;
 
+        /// <summary>Sub-cells per cell side of the fine density grid (unit-to-unit pushing).</summary>
+        public const int FineScale = 3;
+        /// <summary>Units per sub-cell (FineScale x finer than the grid), written this frame / last frame.</summary>
+        public NativeArray<int> FineDensity;
+        public NativeArray<int> FineDensityPrev;
+
         public bool IsCreated => Density.IsCreated;
 
         public void Allocate(int width, int height)
@@ -50,6 +56,8 @@ namespace HordeSimulator.ECS
             CellSegment = new NativeArray<int>(n, Allocator.Persistent);
             Counters = new NativeArray<int>(4, Allocator.Persistent);
             Terrain = new NativeArray<byte>(n, Allocator.Persistent);
+            FineDensity = new NativeArray<int>(n * FineScale * FineScale, Allocator.Persistent);
+            FineDensityPrev = new NativeArray<int>(n * FineScale * FineScale, Allocator.Persistent);
             for (int i = 0; i < n; i++) CellSegment[i] = -1;
         }
 
@@ -62,6 +70,8 @@ namespace HordeSimulator.ECS
             if (CellSegment.IsCreated) CellSegment.Dispose();
             if (Counters.IsCreated) Counters.Dispose();
             if (Terrain.IsCreated) Terrain.Dispose();
+            if (FineDensity.IsCreated) FineDensity.Dispose();
+            if (FineDensityPrev.IsCreated) FineDensityPrev.Dispose();
         }
     }
 }

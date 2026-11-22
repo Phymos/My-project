@@ -11,7 +11,7 @@ namespace HordeSimulator.ECS
     public class SpawnSettingsAuthoring : MonoBehaviour
     {
         [Header("Unit Count")]
-        public int unitCount = 10000;
+        public int unitCount = 7000;
 
         [Header("Spawn Area (world space)")]
         public Vector3 spawnAreaMin = new Vector3(10f, 0f, 0f);

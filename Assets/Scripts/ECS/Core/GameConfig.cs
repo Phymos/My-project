@@ -103,7 +103,7 @@ namespace HordeSimulator.ECS
             SeparationStrength = 0.35f,
             MaxAttackersPerCell = 4,
             CellCapacity = 10,
-            BaseUnitCount = 10000,
+            BaseUnitCount = 7000,
             UnitScale = 0.4f,
 
             WallSegmentHealth = 900f,
@@ -154,9 +154,9 @@ namespace HordeSimulator.ECS
             ArcherCost = 2f,
             BarricadeCellCost = 0.6f,
 
-            CiviliansBase = 800,
-            CiviliansPerWave = 200,
-            CiviliansMax = 2000,
+            CiviliansBase = 1500,
+            CiviliansPerWave = 350,
+            CiviliansMax = 3500,
             CivilianShelteredShare = 0.25f,
             CivilianSpeedMin = 2.2f,
             CivilianSpeedMax = 3.2f,
@@ -168,7 +168,7 @@ namespace HordeSimulator.ECS
             CityArcherMul = 2f,
             ShelterArchers = 4,
             CityShelterHealthMul = 1.5f,
-            BiomassPerCivilian = 0.5f
+            BiomassPerCivilian = 0.3f
         };
     }
 

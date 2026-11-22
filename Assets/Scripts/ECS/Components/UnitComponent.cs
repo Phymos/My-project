@@ -1,4 +1,5 @@
 using Unity.Entities;
+using Unity.Mathematics;
 
 namespace HordeSimulator.ECS
 {
@@ -28,5 +29,6 @@ namespace HordeSimulator.ECS
     {
         public int Cell;           // grid index the unit stands in
         public int AttackCell;     // obstacle cell it is pushing into, -1 if none
+        public float2 Velocity;    // world units / s on the ground plane (inertia: pushes ease in and out)
     }
 }

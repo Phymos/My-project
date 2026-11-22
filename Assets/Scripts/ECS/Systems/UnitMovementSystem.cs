@@ -44,6 +44,12 @@ namespace HordeSimulator.ECS
             data.DensityPrev.CopyFrom(data.Density);
             ClearArray(data.Density);
             ClearArray(data.Attackers);
+            bool fine = data.FineDensity.IsCreated && data.FineDensity.Length == data.Density.Length * BattlefieldData.FineScale * BattlefieldData.FineScale;
+            if (fine)
+            {
+                data.FineDensityPrev.CopyFrom(data.FineDensity);
+                ClearArray(data.FineDensity);
+            }
 
             var flowArray = new NativeArray<FlowFieldCellComponent>(flowBuffer.Length, Allocator.TempJob);
             flowBuffer.AsNativeArray().CopyTo(flowArray);
@@ -66,7 +72,12 @@ namespace HordeSimulator.ECS
                 MaxPileHeight = 3.5f,
                 LateralSpread = 0.9f,
                 DecoyTarget = game.DecoyTarget,
-                DecoyActive = (byte)(game.DecoyTimeLeft > 0f ? 1 : 0)
+                DecoyActive = (byte)(game.DecoyTimeLeft > 0f ? 1 : 0),
+                HasFine = (byte)(fine ? 1 : 0),
+                FinePrev = fine ? data.FineDensityPrev : data.DensityPrev,
+                Fine = new AtomicGrid(fine ? data.FineDensity : data.Density),
+                UnitPush = 0.2f,
+                Inertia = 7f
             };
 
             state.Dependency = job.ScheduleParallel(state.Dependency);
@@ -106,6 +117,13 @@ namespace HordeSimulator.ECS
         public float LateralSpread;
         public float2 DecoyTarget;
         public byte DecoyActive;
+        // unit-to-unit pushing: a FineScale x finer density grid; each unit is shoved out of crowded
+        // sub-cells, and velocity eases toward the wanted one so shoves ripple through a crowd
+        public byte HasFine;
+        [ReadOnly] [NativeDisableContainerSafetyRestriction] public NativeArray<int> FinePrev;
+        public AtomicGrid Fine;
+        public float UnitPush;
+        public float Inertia;
 
         public void Execute(ref LocalTransform transform, ref UnitState unitState, ref UnitModifiers mods,
             in UnitComponent unit)
@@ -181,23 +199,32 @@ namespace HordeSimulator.ECS
                     push += perp * (side * math.saturate((own - CrowdThreshold) / 12f) * LateralSpread);
                 }
 
-                float2 moveDir = dir + push;
+                // pushing: shoved away from the neighbours in the surrounding sub-cells (personal space)
+                float2 shove = HasFine == 1 ? Shove(pos2, mods.Seed) : float2.zero;
+
+                float2 moveDir = dir + push + shove;
                 float len = math.length(moveDir);
-                if (len > 0.0001f)
+                if (len > 0.0001f) moveDir /= math.max(len, 1f);
+                else moveDir = float2.zero;
+
+                float speed = unit.Speed;
+                if (mods.FrenzyTime > 0f) speed *= 2f;
+                if (mods.SlowTime > 0f) speed *= 0.5f;
+                if (cellIndex >= 0 && cellIndex < FlowField.Length && FlowField[cellIndex].Rubble == 1) speed *= RubbleSpeed;
+                float2 vel = unitState.Velocity;
+                vel += (moveDir * speed - vel) * math.saturate(DeltaTime * Inertia);
+
+                // pushing into a wall = attacking it (by the wanted step, not the eased velocity: a unit
+                // stopped by the wall keeps attacking it even though it no longer moves)
+                int blocked = BlockingCell(pos2 + moveDir * speed * DeltaTime);
+                if (blocked >= 0 && (FlowField[blocked].WallCost > 0f || FlowField[blocked].IsTarget == 1))
+                    unitState.AttackCell = blocked;
+
+                if (math.lengthsq(vel) > 1e-8f)
                 {
-                    moveDir /= math.max(len, 1f);
-
-                    float speed = unit.Speed;
-                    if (mods.FrenzyTime > 0f) speed *= 2f;
-                    if (mods.SlowTime > 0f) speed *= 0.5f;
-                    if (cellIndex >= 0 && cellIndex < FlowField.Length && FlowField[cellIndex].Rubble == 1) speed *= RubbleSpeed;
-
-                    float2 step = moveDir * speed * DeltaTime;
+                    float2 from = pos2;
+                    float2 step = vel * DeltaTime;
                     float2 next = pos2 + step;
-
-                    int blocked = BlockingCell(next);
-                    if (blocked >= 0 && (FlowField[blocked].WallCost > 0f || FlowField[blocked].IsTarget == 1))
-                        unitState.AttackCell = blocked; // pushing into a wall = attacking it
 
                     if (CanStand(next, cellIndex))
                     {
@@ -225,11 +252,13 @@ namespace HordeSimulator.ECS
                     pos2.x = math.clamp(pos2.x, GridOrigin.x, maxX);
                     pos2.y = math.clamp(pos2.y, GridOrigin.z, maxZ);
                     transform.Position = new float3(pos2.x, transform.Position.y, pos2.y);
+                    vel = (pos2 - from) / DeltaTime; // blocked or slid: keep only what really happened
 
                     gridPos = GridUtils.WorldToGrid(transform.Position, GridOrigin, CellSize);
                     gridPos = math.clamp(gridPos, int2.zero, new int2(GridWidth - 1, GridHeight - 1));
                     cellIndex = GridUtils.GridIndex(gridPos, GridWidth);
                 }
+                unitState.Velocity = vel;
             }
 
             // living pile: units in a packed cell climb on top of each other, so a crowd pressed
@@ -243,7 +272,44 @@ namespace HordeSimulator.ECS
 
             unitState.Cell = cellIndex;
             Density.Increment(cellIndex);
+            if (HasFine == 1) Fine.Increment(FineIndex(transform.Position.xz));
             if (unitState.AttackCell >= 0) Attackers.Increment(unitState.AttackCell);
+        }
+
+        private int FineIndex(float2 p)
+        {
+            int fw = GridWidth * BattlefieldData.FineScale, fh = GridHeight * BattlefieldData.FineScale;
+            int2 f = (int2)math.floor((p - GridOrigin.xz) / CellSize * BattlefieldData.FineScale);
+            f = math.clamp(f, int2.zero, new int2(fw - 1, fh - 1));
+            return f.y * fw + f.x;
+        }
+
+        private int FineSample(int2 f)
+        {
+            int fw = GridWidth * BattlefieldData.FineScale, fh = GridHeight * BattlefieldData.FineScale;
+            if (f.x < 0 || f.y < 0 || f.x >= fw || f.y >= fh) return 3;
+            int cell = (f.y / BattlefieldData.FineScale) * GridWidth + f.x / BattlefieldData.FineScale;
+            return FlowField[cell].IsWalkable == 0 ? 3 : FinePrev[f.y * fw + f.x];
+        }
+
+        /// <summary>
+        /// Away from fuller sub-cells (last frame's counts). In an evenly packed spot the gradient is ~0, so a
+        /// unit sharing its sub-cell drifts a little in its own random direction until it finds room.
+        /// </summary>
+        private float2 Shove(float2 p, uint seed)
+        {
+            int2 f = (int2)math.floor((p - GridOrigin.xz) / CellSize * BattlefieldData.FineScale);
+            float2 grad = new float2(FineSample(f + new int2(1, 0)) - FineSample(f - new int2(1, 0)),
+                                     FineSample(f + new int2(0, 1)) - FineSample(f - new int2(0, 1)));
+            float2 shove = -grad * UnitPush;
+            int own = FineSample(f);
+            if (own >= 2)
+            {
+                float a = (math.hash(new uint2(seed, 911u)) & 0xFFFF) / 65535f * 6.2831853f;
+                shove += new float2(math.cos(a), math.sin(a)) * (0.3f * math.saturate((own - 1) / 4f));
+            }
+            float l = math.length(shove);
+            return l > 0.9f ? shove * (0.9f / l) : shove;
         }
 
         private int Sample(int x, int z)

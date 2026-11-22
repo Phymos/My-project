@@ -240,7 +240,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f6425287317e9b2438328b834d435c17, type: 3}
   m_Name: 
   m_EditorClassIdentifier: HordeSimulator::HordeSimulator.ECS.SpawnSettingsAuthoring
-  unitCount: 10000
+  unitCount: 7000
   spawnAreaMin: {x: 20, y: 0, z: 2}
   spawnAreaMax: {x: 80, y: 0, z: 20}
   unitPrefab: {fileID: 4662722992377637118, guid: 12240fa4e0b35304cada6cb524134637, type: 3}
