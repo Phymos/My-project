@@ -12,7 +12,8 @@ namespace HordeSimulator.War
         Hold = 0,     // stand in formation where the anchor is
         Move = 1,     // march the anchor to Target, then face TargetFacing
         Charge = 2,   // march at the nearest enemy regiment, break ranks on contact and fight
-        Retreat = 3   // march back to the home point (formation kept loose, faster)
+        Retreat = 3,  // march back to the home point
+        Advance = 4   // step forward in line, the way the front faces, until something blocks it
     }
 
     /// <summary>Per-type numbers. Speeds in cells / s, damage in hit points, times in seconds.</summary>
@@ -36,24 +37,24 @@ namespace HordeSimulator.War
         {
             UnitType.Shield => new UnitStats
             {
-                Health = 100f, Attack = 9f, AttackCooldown = 1.1f, Reach = 0.95f, Speed = 1.3f, Mass = 1.4f,
-                FrontBlock = 0.65f, Spacing = 0.8f, VsCavalry = 1f, ChargeBonus = 1f
+                Health = 100f, Attack = 9f, AttackCooldown = 1.1f, Reach = 0.55f, Speed = 1.3f, Mass = 1.4f,
+                FrontBlock = 0.65f, Spacing = 0.42f, VsCavalry = 1f, ChargeBonus = 1f
             },
             UnitType.Spear => new UnitStats
             {
-                Health = 90f, Attack = 11f, AttackCooldown = 1.2f, Reach = 1.4f, Speed = 1.35f, Mass = 1.1f,
-                FrontBlock = 0.2f, Spacing = 0.8f, VsCavalry = 2.5f, ChargeBonus = 1f
+                Health = 90f, Attack = 11f, AttackCooldown = 1.2f, Reach = 0.85f, Speed = 1.35f, Mass = 1.1f,
+                FrontBlock = 0.2f, Spacing = 0.42f, VsCavalry = 2.5f, ChargeBonus = 1f
             },
             UnitType.Archer => new UnitStats
             {
-                Health = 70f, Attack = 5f, AttackCooldown = 1.4f, Reach = 0.85f, Speed = 1.4f, Mass = 0.9f,
-                FrontBlock = 0f, Spacing = 0.95f, Range = 24f, ShootCooldown = 3.5f, ArrowDamage = 14f,
+                Health = 70f, Attack = 5f, AttackCooldown = 1.4f, Reach = 0.5f, Speed = 1.4f, Mass = 0.9f,
+                FrontBlock = 0f, Spacing = 0.5f, Range = 24f, ShootCooldown = 3.5f, ArrowDamage = 14f,
                 VsCavalry = 1f, ChargeBonus = 1f
             },
             _ => new UnitStats
             {
-                Health = 160f, Attack = 14f, AttackCooldown = 1.0f, Reach = 1.05f, Speed = 3.6f, Mass = 3.5f,
-                FrontBlock = 0.1f, Spacing = 1.25f, ChargeBonus = 3f, VsCavalry = 1f
+                Health = 160f, Attack = 14f, AttackCooldown = 1.0f, Reach = 0.65f, Speed = 3.6f, Mass = 3.5f,
+                FrontBlock = 0.1f, Spacing = 0.8f, ChargeBonus = 3f, VsCavalry = 1f
             }
         };
 
@@ -97,6 +98,7 @@ namespace HordeSimulator.War
         public bool Selected;
         public float2 Centroid;
 
+        public readonly System.Collections.Generic.List<float2> Waypoints = new System.Collections.Generic.List<float2>();
         public int[] Field;              // distance (steps) to Target over walkable cells; null = none
         public float FieldAge;
         public float RepathTimer;

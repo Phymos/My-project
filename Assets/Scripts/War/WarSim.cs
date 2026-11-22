@@ -135,7 +135,11 @@ namespace HordeSimulator.War
                 s += p.count;
                 FitFiles(r);
                 AssignSlots(r);
-                foreach (int i in r.Members) Pos[i] = Slot[i] + _rng.NextFloat2(-0.1f, 0.1f);
+                foreach (int i in r.Members)
+                {
+                    var p0 = Slot[i] + _rng.NextFloat2(-0.05f, 0.05f);
+                    Pos[i] = Walkable(p0) ? p0 : SnapWalkable(p0) + _rng.NextFloat2(-0.3f, 0.3f);
+                }
                 SetFieldTo(r, r.Anchor);
             }
             _pending.Clear();
@@ -152,7 +156,34 @@ namespace HordeSimulator.War
             r.Target = SnapWalkable(target);
             r.TargetFacing = math.normalizesafe(facing, r.Facing);
             r.ChargeTarget = -1;
+            r.Waypoints.Clear();
             SetFieldTo(r, r.Target);
+            foreach (int i in r.Members) Free[i] = 0;
+        }
+
+        /// <summary>March through the given points in order (the route the player drew), facing `facing` at the end.</summary>
+        public void OrderPath(Regiment r, IList<float2> points, float2 facing, int files = -1)
+        {
+            if (points == null || points.Count == 0) return;
+            OrderMove(r, points[0], facing, files);
+            for (int k = 1; k < points.Count; k++) r.Waypoints.Add(SnapWalkable(points[k]));
+        }
+
+        /// <summary>One more point at the end of the current march (or a march to it).</summary>
+        public void OrderAppend(Regiment r, float2 point, float2 facing)
+        {
+            if (r.Order != RegimentOrder.Move) { OrderMove(r, point, facing); return; }
+            r.Waypoints.Add(SnapWalkable(point));
+            r.TargetFacing = math.normalizesafe(facing, r.TargetFacing);
+        }
+
+        /// <summary>Step forward in line, the way the front faces, until a building or the enemy stops it.</summary>
+        public void OrderAdvance(Regiment r)
+        {
+            r.Order = RegimentOrder.Advance;
+            r.ChargeTarget = -1;
+            r.Waypoints.Clear();
+            r.TargetFacing = r.Facing;
             foreach (int i in r.Members) Free[i] = 0;
         }
 
@@ -178,6 +209,7 @@ namespace HordeSimulator.War
 
         public void OrderRetreat(Regiment r)
         {
+            r.Waypoints.Clear();
             r.Order = RegimentOrder.Retreat;
             r.Target = SnapWalkable(r.Home);
             r.TargetFacing = r.Facing;
@@ -324,7 +356,9 @@ namespace HordeSimulator.War
                     foreach (int i in r.Members) Free[i] = (byte)(close ? 1 : 0);
                 }
 
-                if (r.Order != RegimentOrder.Hold && r.Order != RegimentOrder.Charge || (r.Order == RegimentOrder.Charge && !r.Engaged))
+                if (r.Order == RegimentOrder.Advance)
+                    AdvanceAnchor(r, st, dt);
+                else if (r.Order != RegimentOrder.Hold && r.Order != RegimentOrder.Charge || (r.Order == RegimentOrder.Charge && !r.Engaged))
                     MarchAnchor(r, st, dt);
                 else if (r.Order == RegimentOrder.Hold)
                     r.Facing = Turn(r.Facing, r.TargetFacing, dt * 1.5f);
@@ -342,6 +376,15 @@ namespace HordeSimulator.War
         {
             float2 goal = r.Target;
             float distGoal = math.distance(r.Anchor, goal);
+            // route: on to the next point without stopping
+            if (r.Waypoints.Count > 0 && distGoal < 1.5f)
+            {
+                r.Target = r.Waypoints[0];
+                r.Waypoints.RemoveAt(0);
+                SetFieldTo(r, r.Target);
+                goal = r.Target;
+                distGoal = math.distance(r.Anchor, goal);
+            }
             if (distGoal < 0.6f)
             {
                 r.Anchor = goal;
@@ -369,12 +412,45 @@ namespace HordeSimulator.War
             }
             lag = n > 0 ? lag / n : 0f;
             float speed = st.Speed * (r.Order == RegimentOrder.Retreat ? 0.95f : 0.82f) * math.saturate(1.4f - lag / 3f);
-            float2 dir = FieldDirection(r, r.Anchor);
+            // open ground straight to the goal: walk straight; a goal ahead of the ordered front is reached in line
+            // (the formation keeps its facing and width), otherwise the regiment turns into a column
+            bool straight = ClearLine(r.Anchor, goal);
+            float2 dir = straight ? math.normalizesafe(goal - r.Anchor) : FieldDirection(r, r.Anchor);
             if (math.lengthsq(dir) < 1e-6f) dir = math.normalizesafe(goal - r.Anchor);
+            bool inLine = straight && r.Waypoints.Count == 0 && r.Order == RegimentOrder.Move && math.dot(dir, r.TargetFacing) > 0.45f;
+            if (inLine) speed *= 0.8f; // a line advances slower than a column
             float step = math.min(speed * dt, distGoal);
             var next = r.Anchor + dir * step;
             if (Walkable(next)) r.Anchor = next;
-            r.Facing = Turn(r.Facing, dir, dt * 2f); // the column faces the way it marches (retreating men too)
+            r.Facing = Turn(r.Facing, inLine ? r.TargetFacing : dir, dt * 2f);
+        }
+
+        private void AdvanceAnchor(Regiment r, UnitStats st, float dt)
+        {
+            if (r.Engaged) return; // the line has met the enemy: it fights where it stands
+            float lag = 0f;
+            int n = 0;
+            foreach (int i in r.Members)
+            {
+                if (Alive[i] == 0) continue;
+                lag += math.distance(Pos[i], Slot[i]);
+                if (++n >= 40) break;
+            }
+            lag = n > 0 ? lag / n : 0f;
+            float speed = st.Speed * 0.55f * math.saturate(1.4f - lag / 2f);
+            var next = r.Anchor + r.Facing * speed * dt;
+            // a building ahead of the front stops the advance
+            if (!Walkable(r.Anchor + r.Facing * 1.5f)) { var f = r.Facing; OrderHold(r); r.TargetFacing = f; return; }
+            r.Anchor = next;
+        }
+
+        private bool ClearLine(float2 a, float2 b)
+        {
+            float len = math.distance(a, b);
+            var d = (b - a) / math.max(len, 1e-4f);
+            for (float t = 0f; t < len; t += 0.5f)
+                if (!Walkable(a + d * t)) return false;
+            return true;
         }
 
         private static float2 Turn(float2 from, float2 to, float maxAngle)
@@ -422,11 +498,12 @@ namespace HordeSimulator.War
                 int rank = k / files, file = k % files;
                 int inRank = math.min(files, r.Alive - rank * files);
                 float x = (file - (inRank - 1) * 0.5f) * st.Spacing;
-                float2 s = r.Anchor + right * x - r.Facing * (rank * st.Spacing + 0.4f);
+                float2 s = r.Anchor + right * x - r.Facing * (rank * st.Spacing + 0.25f);
                 if (!Walkable(s))
                 {
                     // pull the slot towards the anchor line until it is on open ground
                     for (int t = 1; t <= 6 && !Walkable(s); t++) s = math.lerp(s, r.Anchor - r.Facing * (rank * st.Spacing + 0.4f), t / 6f);
+                    if (!Walkable(s)) s = SnapWalkable(s);
                 }
                 Slot[i] = s;
                 k++;
@@ -535,7 +612,7 @@ namespace HordeSimulator.War
                 int cx = (int)math.floor(ar.To.x), cz = (int)math.floor(ar.To.y);
                 if (cx < 0 || cz < 0 || cx >= W || cz >= H) continue;
                 int best = -1;
-                float bd = 0.45f * 0.45f;
+                float bd = 0.3f * 0.3f;
                 for (int dz = -1; dz <= 1; dz++)
                 for (int dx = -1; dx <= 1; dx++)
                 {
@@ -639,7 +716,7 @@ namespace HordeSimulator.War
             public int W, H;
             public float Dt;
 
-            private float Radius(int t) => t == (int)UnitType.Cavalry ? 0.5f : 0.33f;
+            private float Radius(int t) => t == (int)UnitType.Cavalry ? 0.3f : 0.17f;
             private float MassOf(int i) => Stats[Type[i]].Mass * (Braced[i] == 1 && Type[i] == (byte)UnitType.Shield ? 3f : Braced[i] == 1 ? 1.5f : 1f);
 
             private bool Open(float2 p)
@@ -690,7 +767,7 @@ namespace HordeSimulator.War
                     }
                 }
 
-                float engage = Free[i] == 1 ? 6f : st.Reach + 0.6f;
+                float engage = Free[i] == 1 ? 6f : st.Reach + 0.4f;
                 if (bestE < engage * engage)
                 {
                     fighting = true;
@@ -722,7 +799,7 @@ namespace HordeSimulator.War
                 float pl = math.length(push);
                 if (pl > 0.12f) push *= 0.12f / pl;
                 var np = pos + vel * Dt + push * 0.6f;
-                if (!Open(np))
+                if (Open(pos) && !Open(np))
                 {
                     var xOnly = new float2(np.x, pos.y);
                     var zOnly = new float2(pos.x, np.y);

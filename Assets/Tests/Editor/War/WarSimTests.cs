@@ -44,7 +44,8 @@ namespace HordeSimulator.Tests
             using var sim = new WarSim(walk, w, w);
             sim.AddRegiment(0, UnitType.Spear, 120, new float2(40, 60), new float2(0, 1), 20);
             sim.Build();
-            Assert.LessOrEqual(sim.Regiments[0].FilesNow, 8, "the line folds into a column");
+            Assert.LessOrEqual(sim.Regiments[0].FilesNow, 15, "the line narrows to the street (6 cells = 15 m, ~1 m a man)");
+            Assert.GreaterOrEqual(sim.Regiments[0].FilesNow, 10, "but still fills it");
         }
 
         [Test]
@@ -59,6 +60,43 @@ namespace HordeSimulator.Tests
             Assert.AreEqual(RegimentOrder.Hold, r.Order, "arrived and holding");
             Assert.Less(math.distance(r.Centroid, new float2(80, 60)), 8f);
             Assert.Greater(math.dot(r.Facing, new float2(0, 1)), 0.95f, "faces the ordered way");
+        }
+
+        [Test]
+        public void Route_FollowsTheDrawnWaypoints()
+        {
+            using var sim = new WarSim(Open(120, 120), 120, 120);
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(20, 60), new float2(1, 0), 10);
+            sim.Build();
+            var r = sim.Regiments[0];
+            // a detour through (60, 20) instead of the straight way east
+            sim.OrderPath(r, new[] { new float2(60, 20), new float2(100, 60) }, new float2(1, 0));
+            float closest = float.MaxValue;
+            for (int s = 0; s < 30 * 150 && r.Order != RegimentOrder.Hold; s++)
+            {
+                sim.Step(1f / 30f);
+                closest = math.min(closest, math.distance(r.Anchor, new float2(60, 20)));
+            }
+            Assert.Less(closest, 2f, "passed the waypoint");
+            Assert.Less(math.distance(r.Anchor, new float2(100, 60)), 1f, "ended at the last point");
+        }
+
+        [Test]
+        public void Advance_KeepsTheLineAndStopsAtAWall()
+        {
+            int w = 80;
+            var walk = Open(w, w);
+            for (int x = 0; x < w; x++) walk[60 * w + x] = false; // a wall across the field at z = 60
+            using var sim = new WarSim(walk, w, w);
+            sim.AddRegiment(0, UnitType.Shield, 100, new float2(40, 30), new float2(0, 1), 20);
+            sim.Build();
+            var r = sim.Regiments[0];
+            sim.OrderAdvance(r);
+            for (int s = 0; s < 30 * 60 && r.Order == RegimentOrder.Advance; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(RegimentOrder.Hold, r.Order, "stopped");
+            Assert.Greater(r.Anchor.y, 55f, "walked up to the wall");
+            Assert.Greater(math.dot(r.Facing, new float2(0, 1)), 0.99f, "still facing forward");
+            Assert.AreEqual(20, r.FilesNow, "still a line, not a column");
         }
 
         [Test]

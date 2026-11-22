@@ -43,6 +43,9 @@ namespace HordeSimulator.War
         private Vector2 _leftStartScreen;
         private float2 _rightStartWorld;
         private Vector2 _rightStartScreen;
+        private bool _pathMode;
+        private readonly List<float2> _path = new List<float2>();
+        private LineRenderer _pathLine;
 
         // visuals
         private GameObject _root;
@@ -157,7 +160,7 @@ namespace HordeSimulator.War
         /// </summary>
         private void Deploy(bool[] walk)
         {
-            var open = OpenCounts(walk, 6);
+            var open = OpenCounts(walk, 10);
             // close enough to meet within a minute of marching (~150 m apart)
             var blue = BestOpen(open, 0.3f, 0.45f);
             var red = BestOpen(open, 0.55f, 0.7f);
@@ -172,15 +175,16 @@ namespace HordeSimulator.War
             // front line: spear, shield, shield, spear
             var front = new[] { UnitType.Spear, UnitType.Shield, UnitType.Shield, UnitType.Spear };
             int[] counts = { 140, 160, 160, 140 };
-            float lineW = 4 * 14f + 3 * 2f;
+            const float slot = 12f; // a 24-file regiment is ~10 cells (25 m) wide
+            float lineW = 4 * slot;
             for (int k = 0; k < 4; k++)
             {
-                float x = -lineW * 0.5f + k * 16f + 7f;
-                _sim.AddRegiment(team, front[k], counts[k], _simSnap(c + right * x), face, 18);
+                float x = -lineW * 0.5f + (k + 0.5f) * slot;
+                _sim.AddRegiment(team, front[k], counts[k], _simSnap(c + right * x), face, 24);
             }
-            _sim.AddRegiment(team, UnitType.Archer, 100, _simSnap(c - face * 14f - right * 10f), face, 22);
-            _sim.AddRegiment(team, UnitType.Archer, 100, _simSnap(c - face * 14f + right * 10f), face, 22);
-            _sim.AddRegiment(team, UnitType.Cavalry, 60, _simSnap(c + right * (lineW * 0.5f + 10f) - face * 6f), face, 12);
+            _sim.AddRegiment(team, UnitType.Archer, 100, _simSnap(c - face * 8f - right * 7f), face, 20);
+            _sim.AddRegiment(team, UnitType.Archer, 100, _simSnap(c - face * 8f + right * 7f), face, 20);
+            _sim.AddRegiment(team, UnitType.Cavalry, 60, _simSnap(c + right * (lineW * 0.5f + 7f) - face * 4f), face, 12);
         }
 
         private float2 _simSnap(float2 p)
@@ -252,6 +256,7 @@ namespace HordeSimulator.War
                 if (kb.cKey.wasPressedThisFrame) ForSelected(r => _sim.OrderCharge(r));
                 if (kb.hKey.wasPressedThisFrame) ForSelected(r => _sim.OrderHold(r));
                 if (kb.rKey.wasPressedThisFrame) ForSelected(r => _sim.OrderRetreat(r));
+                if (kb.vKey.wasPressedThisFrame) ForSelected(r => _sim.OrderAdvance(r));
                 if (kb.tabKey.wasPressedThisFrame) SwitchSide();
             }
             var mouse = Mouse.current;
@@ -266,13 +271,37 @@ namespace HordeSimulator.War
                 if ((mp - _leftStartScreen).magnitude < 8f) ClickSelect(mp, shift);
                 else BoxSelect(_leftStartScreen, mp, shift);
             }
+            bool ctrl = kb != null && kb.ctrlKey.isPressed;
             if (mouse.rightButton.wasPressedThisFrame && !OverGui(mp) && GroundPoint(mp, out var w0))
             {
                 _rightDown = true;
                 _rightStartWorld = w0;
                 _rightStartScreen = mp;
+                _pathMode = ctrl;
+                _path.Clear();
+                _path.Add(w0);
             }
-            if (_rightDown && GroundPoint(mp, out var wNow))
+            if (_rightDown && _pathMode && GroundPoint(mp, out var wp))
+            {
+                // Ctrl + right drag: the route follows the mouse
+                if (math.distance(wp, _path[_path.Count - 1]) >= 2.5f) _path.Add(wp);
+                if (_pathLine != null)
+                {
+                    _pathLine.enabled = _path.Count > 1;
+                    _pathLine.positionCount = _path.Count + 1;
+                    for (int k = 0; k < _path.Count; k++) _pathLine.SetPosition(k, new Vector3(_path[k].x, 0.3f, _path[k].y));
+                    _pathLine.SetPosition(_path.Count, new Vector3(wp.x, 0.3f, wp.y));
+                }
+                if (mouse.rightButton.wasReleasedThisFrame)
+                {
+                    _rightDown = false;
+                    if (_pathLine != null) _pathLine.enabled = false;
+                    if (math.distance(wp, _path[_path.Count - 1]) > 0.5f) _path.Add(wp);
+                    if (_path.Count >= 2) OrderRoute(_path);
+                    else OrderPoint(wp, shift);
+                }
+            }
+            else if (_rightDown && GroundPoint(mp, out var wNow))
             {
                 bool drag = math.distance(wNow, _rightStartWorld) >= 2f;
                 if (_dragLine != null)
@@ -289,7 +318,7 @@ namespace HordeSimulator.War
                     _rightDown = false;
                     if (_dragLine != null) _dragLine.enabled = false;
                     if (drag) OrderLine(_rightStartWorld, wNow);
-                    else OrderPoint(wNow);
+                    else OrderPoint(wNow, shift);
                 }
             }
             else if (mouse.rightButton.wasReleasedThisFrame) _rightDown = false;
@@ -352,10 +381,20 @@ namespace HordeSimulator.War
             }
         }
 
-        private void OrderPoint(float2 p)
+        private void OrderPoint(float2 p, bool append = false)
         {
             var sel = Selected();
             if (sel.Count == 0) return;
+            if (append)
+            {
+                // Shift + right click: one more point on the route
+                foreach (var r in sel)
+                {
+                    var from = r.Waypoints.Count > 0 ? r.Waypoints[r.Waypoints.Count - 1] : r.Order == RegimentOrder.Move ? r.Target : r.Anchor;
+                    _sim.OrderAppend(r, p, math.normalizesafe(p - from, r.Facing));
+                }
+                return;
+            }
             var enemy = RegimentAt(p, 1 - _player);
             if (enemy != null)
             {
@@ -377,6 +416,32 @@ namespace HordeSimulator.War
             {
                 float wdt = r.Files * UnitStats.For(r.Type).Spacing + 2f;
                 _sim.OrderMove(r, p + right * (x0 + wdt * 0.5f), face);
+                x0 += wdt;
+            }
+        }
+
+        /// <summary>
+        /// Ctrl + right drag: everyone follows the drawn route; at its end they stand side by side across the
+        /// last stretch, facing the way the route was going.
+        /// </summary>
+        private void OrderRoute(List<float2> path)
+        {
+            var sel = Selected();
+            if (sel.Count == 0) return;
+            var end = path[path.Count - 1];
+            var face = math.normalizesafe(end - path[math.max(0, path.Count - 2)], sel[0].Facing);
+            var right = new float2(face.y, -face.x);
+            float total = 0f;
+            foreach (var r in sel) total += r.Files * UnitStats.For(r.Type).Spacing + 2f;
+            float x0 = -total * 0.5f;
+            var pts = new List<float2>();
+            foreach (var r in sel)
+            {
+                float wdt = r.Files * UnitStats.For(r.Type).Spacing + 2f;
+                pts.Clear();
+                for (int k = 1; k < path.Count - 1; k++) pts.Add(path[k]);
+                pts.Add(end + right * (x0 + wdt * 0.5f));
+                _sim.OrderPath(r, pts, face);
                 x0 += wdt;
             }
         }
@@ -445,6 +510,8 @@ namespace HordeSimulator.War
             _selMat = Instanced(MaterialFactory.Unlit(new Color(1f, 0.85f, 0.2f)));
             _dragLine = NewLine("FrontLine", new Color(1f, 0.85f, 0.2f), 0.5f);
             _dragLine.enabled = false;
+            _pathLine = NewLine("Route", new Color(1f, 0.85f, 0.2f), 0.3f);
+            _pathLine.enabled = false;
         }
 
         private static Material Instanced(Material shared)
@@ -479,7 +546,7 @@ namespace HordeSimulator.War
                 var rp = new RenderParams(_mats[t, u]) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
                 _batch.Clear();
                 bool cav = u == (int)UnitType.Cavalry;
-                var size = cav ? new Vector3(0.5f, 1f, 1.1f) : new Vector3(0.42f, 0.75f, 0.42f);
+                var size = cav ? new Vector3(0.32f, 0.85f, 0.75f) : new Vector3(0.24f, 0.7f, 0.24f);
                 for (int i = 0; i < _sim.Count; i++)
                 {
                     if (_sim.Alive[i] == 0 || _sim.Team[i] != t || _sim.Type[i] != u) continue;
@@ -503,7 +570,7 @@ namespace HordeSimulator.War
                     var c = _sim.Corpses[k];
                     if (c.team != t) continue;
                     float ang = (k * 137.5f) % 360f;
-                    _batch.Add(Matrix4x4.TRS(new Vector3(c.pos.x, 0.04f, c.pos.y), Quaternion.Euler(0f, ang, 0f), new Vector3(0.4f, 0.08f, 0.75f)));
+                    _batch.Add(Matrix4x4.TRS(new Vector3(c.pos.x, 0.04f, c.pos.y), Quaternion.Euler(0f, ang, 0f), new Vector3(0.22f, 0.06f, 0.45f)));
                     if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _cube, 0, _batch); _batch.Clear(); }
                 }
                 if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _cube, 0, _batch);
@@ -522,7 +589,7 @@ namespace HordeSimulator.War
                     float dh = 4f * arc * (1f - 2f * u) / math.max(0.1f, dist);
                     var d = math.normalizesafe(a.To - a.From);
                     var dir = new Vector3(d.x, dh, d.y);
-                    _batch.Add(Matrix4x4.TRS(new Vector3(p.x, h, p.y), Quaternion.LookRotation(dir), new Vector3(0.06f, 0.06f, 0.7f)));
+                    _batch.Add(Matrix4x4.TRS(new Vector3(p.x, h, p.y), Quaternion.LookRotation(dir), new Vector3(0.04f, 0.04f, 0.5f)));
                     if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _cube, 0, _batch); _batch.Clear(); }
                 }
                 if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _cube, 0, _batch);
@@ -534,11 +601,19 @@ namespace HordeSimulator.War
                 if (!r.Selected || r.Alive == 0 || r.Team != _player) continue;
                 if (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Retreat)
                 {
+                    var end = r.Waypoints.Count > 0 ? r.Waypoints[r.Waypoints.Count - 1] : r.Target;
                     var right = new float2(r.TargetFacing.y, -r.TargetFacing.x);
                     float half = r.Files * UnitStats.For(r.Type).Spacing * 0.5f;
                     var lr = OrderLine(line++);
-                    lr.SetPosition(0, new Vector3(r.Target.x - right.x * half, 0.25f, r.Target.y - right.y * half));
-                    lr.SetPosition(1, new Vector3(r.Target.x + right.x * half, 0.25f, r.Target.y + right.y * half));
+                    lr.positionCount = 2;
+                    lr.SetPosition(0, new Vector3(end.x - right.x * half, 0.25f, end.y - right.y * half));
+                    lr.SetPosition(1, new Vector3(end.x + right.x * half, 0.25f, end.y + right.y * half));
+                    // the route still to walk
+                    var route = OrderLine(line++);
+                    route.positionCount = 2 + r.Waypoints.Count;
+                    route.SetPosition(0, new Vector3(r.Anchor.x, 0.22f, r.Anchor.y));
+                    route.SetPosition(1, new Vector3(r.Target.x, 0.22f, r.Target.y));
+                    for (int k = 0; k < r.Waypoints.Count; k++) route.SetPosition(2 + k, new Vector3(r.Waypoints[k].x, 0.22f, r.Waypoints[k].y));
                 }
             }
             for (int k = line; k < _orderLines.Count; k++) _orderLines[k].enabled = false;
@@ -546,7 +621,7 @@ namespace HordeSimulator.War
 
         private LineRenderer OrderLine(int k)
         {
-            while (_orderLines.Count <= k) _orderLines.Add(NewLine("Order", new Color(0.95f, 0.8f, 0.25f), 0.35f));
+            while (_orderLines.Count <= k) _orderLines.Add(NewLine("Order", new Color(0.95f, 0.8f, 0.25f), 0.25f));
             _orderLines[k].enabled = true;
             return _orderLines[k];
         }
@@ -623,7 +698,7 @@ namespace HordeSimulator.War
             }
 
             // left panel
-            var panel = new Rect(12f, 12f, 360f, 250f);
+            var panel = new Rect(12f, 12f, 380f, 280f);
             Remember(panel);
             GUI.Box(panel, GUIContent.none, _box);
             GUILayout.BeginArea(new Rect(panel.x + 14f, panel.y + 10f, panel.width - 28f, panel.height - 20f));
@@ -632,12 +707,12 @@ namespace HordeSimulator.War
             GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
             GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>   Rakip YZ: {(_aiOn ? "açık" : "kapalı")}", _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Düşmana sağ tık: saldır · C hücum · H dur · R geri çekil · Tab taraf değiştir · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Shift + sağ tık: ara nokta · Düşmana sağ tık: saldır · C hücum · V hat halinde ilerle · H dur · R geri çekil · Tab taraf · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // bottom bar
-            string[] labels = { "Hücum [C]", "Dur [H]", "Geri çekil [R]", _paused ? "Devam" : "Duraklat", $"Hız ×{Speeds[(_speedIndex + 1) % Speeds.Length]:0}", _aiOn ? "YZ: açık" : "YZ: kapalı", "Taraf [Tab]", "Yeniden", "Çık" };
-            float bw = 118f, gap = 8f, total = labels.Length * bw + (labels.Length - 1) * gap;
+            string[] labels = { "Hücum [C]", "İlerle [V]", "Dur [H]", "Geri çekil [R]", _paused ? "Devam" : "Duraklat", $"Hız ×{Speeds[(_speedIndex + 1) % Speeds.Length]:0}", _aiOn ? "YZ: açık" : "YZ: kapalı", "Taraf [Tab]", "Yeniden", "Çık" };
+            float bw = 112f, gap = 6f, total = labels.Length * bw + (labels.Length - 1) * gap;
             float bx = sw * 0.5f - total * 0.5f, by = sh - 54f;
             Remember(new Rect(bx, by, total, 42f));
             for (int k = 0; k < labels.Length; k++)
@@ -646,14 +721,15 @@ namespace HordeSimulator.War
                 switch (k)
                 {
                     case 0: ForSelected(r => _sim.OrderCharge(r)); break;
-                    case 1: ForSelected(r => _sim.OrderHold(r)); break;
-                    case 2: ForSelected(r => _sim.OrderRetreat(r)); break;
-                    case 3: _paused = !_paused; break;
-                    case 4: _speedIndex = (_speedIndex + 1) % Speeds.Length; break;
-                    case 5: _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; break;
-                    case 6: SwitchSide(); break;
-                    case 7: Stop(); Begin(); return;
-                    case 8: Stop(); return;
+                    case 1: ForSelected(r => _sim.OrderAdvance(r)); break;
+                    case 2: ForSelected(r => _sim.OrderHold(r)); break;
+                    case 3: ForSelected(r => _sim.OrderRetreat(r)); break;
+                    case 4: _paused = !_paused; break;
+                    case 5: _speedIndex = (_speedIndex + 1) % Speeds.Length; break;
+                    case 6: _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; break;
+                    case 7: SwitchSide(); break;
+                    case 8: Stop(); Begin(); return;
+                    case 9: Stop(); return;
                 }
             }
 
