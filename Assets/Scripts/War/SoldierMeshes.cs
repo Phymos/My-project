@@ -142,6 +142,104 @@ namespace HordeSimulator.War
             return b.Build("RamLog");
         }
 
+        /// <summary>
+        /// A siege tower, front (+z) to the wall, centred on the origin: a wheeled frame of planks ~1.8 cells square
+        /// and 3.8 tall (above a 2.8 wall), hides hung on the front against fire, a fighting top, the team's banner.
+        /// The bridge is a mesh of its own (it comes down when the tower docks).
+        /// </summary>
+        public static Mesh CreateSiegeTower(Color team)
+        {
+            var b = new Builder();
+            const float half = 0.9f, top = 3.8f;
+            var plank = new Color(0.5f, 0.36f, 0.22f);
+            var dark = Color.Lerp(plank, Color.black, 0.3f);
+            var hide = new Color(0.55f, 0.42f, 0.3f);
+            for (int k = 0; k < 4; k++)
+            {
+                float x = k % 2 == 0 ? -half - 0.05f : half + 0.05f, z = k < 2 ? 0.55f : -0.55f;
+                b.Box(new Vector3(x, 0.22f, z), new Vector3(0.09f, 0.44f, 0.44f), Vector3.zero, dark);
+            }
+            // corner posts and storeys
+            for (int k = 0; k < 4; k++)
+            {
+                float x = k % 2 == 0 ? -half : half, z = k < 2 ? half : -half;
+                b.Box(new Vector3(x, top * 0.5f + 0.2f, z), new Vector3(0.14f, top, 0.14f), Vector3.zero, dark);
+            }
+            for (int f = 0; f < 3; f++)
+            {
+                float y = 0.5f + f * 1.15f;
+                b.Box(new Vector3(0f, y + 0.5f, -half), new Vector3(half * 2f, 1.05f, 0.08f), Vector3.zero, plank);       // back
+                b.Box(new Vector3(-half, y + 0.5f, 0f), new Vector3(0.08f, 1.05f, half * 2f), Vector3.zero, plank);       // sides
+                b.Box(new Vector3(half, y + 0.5f, 0f), new Vector3(0.08f, 1.05f, half * 2f), Vector3.zero, plank);
+                b.Box(new Vector3(0f, y + 0.5f, half), new Vector3(half * 2f, 1.05f, 0.1f), Vector3.zero, hide);          // front, hides
+                b.Box(new Vector3(0f, y + 1.04f, 0f), new Vector3(half * 2f, 0.05f, half * 2f), Vector3.zero, dark);     // floor line
+            }
+            // the fighting top: a parapet with gaps, a pole and the banner
+            for (int k = 0; k < 4; k++)
+            {
+                float a = -half + 0.25f + k * (half * 2f - 0.5f) / 3f;
+                b.Box(new Vector3(a, top + 0.35f, -half), new Vector3(0.28f, 0.4f, 0.08f), Vector3.zero, plank);
+                b.Box(new Vector3(-half, top + 0.35f, a), new Vector3(0.08f, 0.4f, 0.28f), Vector3.zero, plank);
+                b.Box(new Vector3(half, top + 0.35f, a), new Vector3(0.08f, 0.4f, 0.28f), Vector3.zero, plank);
+            }
+            b.Box(new Vector3(-half + 0.1f, top + 1.0f, -half + 0.1f), new Vector3(0.05f, 1.6f, 0.05f), Vector3.zero, dark);
+            b.Box(new Vector3(-half + 0.45f, top + 1.5f, -half + 0.1f), new Vector3(0.65f, 0.45f, 0.03f), Vector3.zero, team);
+            return b.Build("SiegeTower");
+        }
+
+        /// <summary>The tower's bridge: a plank deck 1 cell long (+z), hinged at its back edge (the origin).</summary>
+        public static Mesh CreateBridge()
+        {
+            var b = new Builder();
+            var plank = new Color(0.52f, 0.38f, 0.24f);
+            b.Box(new Vector3(0f, 0f, 0.5f), new Vector3(1.5f, 0.08f, 1f), Vector3.zero, plank);
+            b.Box(new Vector3(-0.72f, 0.06f, 0.5f), new Vector3(0.06f, 0.06f, 1f), Vector3.zero, Color.Lerp(plank, Color.black, 0.3f));
+            b.Box(new Vector3(0.72f, 0.06f, 0.5f), new Vector3(0.06f, 0.06f, 1f), Vector3.zero, Color.Lerp(plank, Color.black, 0.3f));
+            return b.Build("TowerBridge");
+        }
+
+        /// <summary>A counterweight catapult's frame, facing +z (it throws forward), centred on the origin.</summary>
+        public static Mesh CreateCatapultFrame(Color team)
+        {
+            var b = new Builder();
+            var timber = new Color(0.46f, 0.32f, 0.2f);
+            var dark = Color.Lerp(timber, Color.black, 0.3f);
+            b.Box(new Vector3(-0.45f, 0.1f, 0f), new Vector3(0.14f, 0.14f, 2.2f), Vector3.zero, dark);   // skids
+            b.Box(new Vector3(0.45f, 0.1f, 0f), new Vector3(0.14f, 0.14f, 2.2f), Vector3.zero, dark);
+            for (int k = -1; k <= 1; k += 2)
+            {
+                b.Box(new Vector3(-0.45f, 0.1f, k * 0.9f), new Vector3(1.0f, 0.12f, 0.12f), Vector3.zero, dark);
+                // A-frames up to the axle
+                b.Box(new Vector3(k * 0.45f, 0.95f, 0.35f), new Vector3(0.12f, 1.8f, 0.12f), new Vector3(-20f, 0f, 0f), timber);
+                b.Box(new Vector3(k * 0.45f, 0.95f, -0.35f), new Vector3(0.12f, 1.8f, 0.12f), new Vector3(20f, 0f, 0f), timber);
+            }
+            b.Box(new Vector3(0f, 1.8f, 0f), new Vector3(1.05f, 0.1f, 0.1f), Vector3.zero, DarkSteel);   // axle
+            b.Box(new Vector3(0f, 0.3f, -0.8f), new Vector3(0.6f, 0.12f, 0.5f), Vector3.zero, timber);   // winch
+            b.Box(new Vector3(0.5f, 0.6f, -0.95f), new Vector3(0.04f, 0.8f, 0.04f), Vector3.zero, dark);
+            b.Box(new Vector3(0.5f, 1.05f, -0.95f), new Vector3(0.03f, 0.25f, 0.35f), Vector3.zero, team);   // pennant
+            return b.Build("CatapultFrame");
+        }
+
+        /// <summary>The catapult's beam with its counterweight box, pivoting at the origin (the axle), long arm to +z.</summary>
+        public static Mesh CreateCatapultArm()
+        {
+            var b = new Builder();
+            var timber = new Color(0.42f, 0.29f, 0.18f);
+            b.Box(new Vector3(0f, 0f, 0.9f), new Vector3(0.12f, 0.12f, 2.6f), Vector3.zero, timber);
+            b.Box(new Vector3(0f, -0.3f, -0.45f), new Vector3(0.55f, 0.55f, 0.5f), Vector3.zero, new Color(0.38f, 0.37f, 0.36f)); // weight
+            b.Box(new Vector3(0f, -0.05f, 2.2f), new Vector3(0.18f, 0.12f, 0.18f), Vector3.zero, Leather);  // sling
+            return b.Build("CatapultArm");
+        }
+
+        /// <summary>A stone in flight.</summary>
+        public static Mesh CreateStone()
+        {
+            var b = new Builder();
+            var c = new Color(0.45f, 0.43f, 0.4f);
+            b.Box(Vector3.zero, new Vector3(0.45f, 0.42f, 0.48f), new Vector3(20f, 35f, 10f), c);
+            return b.Build("Stone");
+        }
+
         public static Mesh Create(Look look, Color team)
         {
             var b = new Builder();

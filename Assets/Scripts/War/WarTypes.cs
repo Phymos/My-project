@@ -5,7 +5,7 @@ namespace HordeSimulator.War
     // Medieval siege warfare (Docs/specs/2026-11-22-ortacag-kusatma-savasi-tasarim.md), milestone M1:
     // regiments, formations and the physics of a melee. Units are in grid cells (2.5 m) and seconds.
 
-    public enum UnitType : byte { Shield = 0, Spear = 1, Archer = 2, Cavalry = 3, Ram = 4 }
+    public enum UnitType : byte { Shield = 0, Spear = 1, Archer = 2, Cavalry = 3, Ram = 4, SiegeTower = 5, Catapult = 6 }
 
     public enum RegimentOrder : byte
     {
@@ -57,6 +57,18 @@ namespace HordeSimulator.War
                 Health = 110f, Attack = 3f, AttackCooldown = 1.6f, Reach = 0.5f, Speed = 0.75f, Mass = 3f,
                 FrontBlock = 0.3f, Spacing = 0.55f, VsCavalry = 1f, ChargeBonus = 1f
             },
+            // a siege tower: a wheeled wooden tower taller than the wall, pushed by its crew from inside
+            UnitType.SiegeTower => new UnitStats
+            {
+                Health = 110f, Attack = 3f, AttackCooldown = 1.6f, Reach = 0.5f, Speed = 0.5f, Mass = 3f,
+                FrontBlock = 0.3f, Spacing = 0.55f, VsCavalry = 1f, ChargeBonus = 1f
+            },
+            // a catapult (a counterweight trebuchet): throws a stone far over the walls every few seconds
+            UnitType.Catapult => new UnitStats
+            {
+                Health = 90f, Attack = 3f, AttackCooldown = 1.6f, Reach = 0.5f, Speed = 0.65f, Mass = 2f,
+                FrontBlock = 0f, Spacing = 0.6f, Range = 80f, ShootCooldown = 7f, VsCavalry = 1f, ChargeBonus = 1f
+            },
             _ => new UnitStats
             {
                 Health = 160f, Attack = 14f, AttackCooldown = 1.0f, Reach = 0.65f, Speed = 3.6f, Mass = 3.5f,
@@ -65,7 +77,22 @@ namespace HordeSimulator.War
         };
 
         /// <summary>Number of unit types (array sizes).</summary>
-        public const int Types = 5;
+        public const int Types = 7;
+
+        /// <summary>Siege engines (ram, tower, catapult): their crews do not fight in the line or hack at gates.</summary>
+        public static bool IsEngine(UnitType t) => t >= UnitType.Ram;
+
+        /// <summary>Share of an arrow's damage that reaches the crew inside a siege tower.</summary>
+        public const float TowerWallsArrows = 0.15f;
+
+        /// <summary>A stone: damage to men at the point of impact (less further out) and to wall cells.</summary>
+        public const float StoneManDamage = 150f, StoneSplash = 1.4f, StoneWallDamage = 120f;
+
+        /// <summary>Hit points of one cell of wall / tower against stones.</summary>
+        public const float WallCellHp = 220f, TowerCellHp = 360f;
+
+        /// <summary>A stone landing at a gate: damage to the gate.</summary>
+        public const float StoneGateDamage = 160f;
 
         /// <summary>Gate damage per second of a fully crewed ram at the door (an oak gate of ~1600 lasts ~35 s).</summary>
         public const float RamDamagePerSecond = 45f;
@@ -79,6 +106,8 @@ namespace HordeSimulator.War
             UnitType.Spear => "Mızraklı",
             UnitType.Archer => "Okçu",
             UnitType.Ram => "Koçbaşı",
+            UnitType.SiegeTower => "Kuşatma kulesi",
+            UnitType.Catapult => "Mancınık",
             _ => "Süvari"
         };
 
@@ -88,6 +117,8 @@ namespace HordeSimulator.War
             UnitType.Spear => "MZR",
             UnitType.Archer => "OKÇ",
             UnitType.Ram => "KOÇ",
+            UnitType.SiegeTower => "KULE",
+            UnitType.Catapult => "MNC",
             _ => "SÜV"
         };
     }
@@ -118,6 +149,17 @@ namespace HordeSimulator.War
         public int RamGate = -1;         // rams: the gate it is ordered to batter
         public bool Ramming;             // rams: at the door and swinging
         public int ShootTarget = -1;     // archers: the regiment to shoot at when it is in range (else the nearest)
+        // catapults
+        public bool Bombarding;          // ordered to throw stones (at BombardAt, or at BombardRegiment if >= 0)
+        public float2 BombardAt;
+        public int BombardRegiment = -1;
+        public float Reload;             // seconds to the next stone
+        public float SinceShot = 99f;    // seconds since the last stone (the arm's swing)
+        // siege towers
+        public int SiegeOn = -1;         // the wall / tower it is ordered against
+        public float2 SiegeAccess;       // where it docks
+        public bool Docked;              // against the wall, bridge down
+        public readonly System.Collections.Generic.List<int> Bridge = new System.Collections.Generic.List<int>();
         public bool Selected;
         public float2 Centroid;
 

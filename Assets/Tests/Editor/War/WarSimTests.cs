@@ -418,6 +418,87 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Catapult_KnocksABreachInTheWall_AndTheWayIsOpen()
+        {
+            using var sim = WalledField(out _, out var wall);
+            sim.AddRegiment(1, UnitType.Catapult, 10, new float2(30, 5), new float2(0, 1), 5);
+            sim.AddRegiment(1, UnitType.Spear, 60, new float2(70, 20), new float2(0, 1), 12);
+            sim.Build();
+            var cat = sim.Regiments[0];
+            var spears = sim.Regiments[1];
+            Assert.AreEqual(int.MaxValue, sim.PathSteps(spears, new float2(30.5f, 60.5f)), "the wall is closed");
+            Assert.IsTrue(sim.OrderBombard(cat, new float2(30.5f, 50.5f)));
+            float breach = -1f;
+            for (int s = 0; s < 30 * 240 && breach < 0f; s++)
+            {
+                sim.Step(1f / 30f);
+                if (sim.TakeBreaches().Count > 0) breach = sim.Time;
+            }
+            Assert.Greater(breach, 0f, "stones brought a stretch of wall down");
+            for (int s = 0; s < 30; s++) sim.Step(1f / 30f);
+            Assert.Less(sim.PathSteps(spears, new float2(30.5f, 60.5f)), int.MaxValue, "and the breach is a way in");
+            Assert.AreEqual(RegimentOrder.Hold, cat.Order, "the catapult threw from where it stood (in range)");
+        }
+
+        [Test]
+        public void Catapult_Stones_KillTheMenOnTheWall()
+        {
+            using var sim = WalledField(out _, out var wall);
+            sim.AddRegiment(0, UnitType.Archer, 40, new float2(30, 60), new float2(0, -1), 10);
+            sim.AddRegiment(1, UnitType.Catapult, 10, new float2(30, 0.5f), new float2(0, 1), 5);
+            sim.Build();
+            Assert.IsTrue(sim.OrderGarrison(sim.Regiments[0], wall));
+            for (int s = 0; s < 30 * 40 && !sim.Regiments[0].Climbed; s++) sim.Step(1f / 30f);
+            Assert.IsTrue(sim.Regiments[0].Climbed);
+            Assert.IsTrue(sim.OrderBombardRegiment(sim.Regiments[1], 0));
+            for (int s = 0; s < 30 * 90; s++) sim.Step(1f / 30f);
+            Assert.Greater(sim.Losses[0], 3, "merlons stop arrows, not stones");
+        }
+
+        [Test]
+        public void SiegeTower_Docks_AndTheFootCrossTheWall()
+        {
+            using var sim = WalledField(out _, out var wall);
+            sim.AddRegiment(1, UnitType.SiegeTower, 16, new float2(30, 20), new float2(0, 1), 4);
+            sim.AddRegiment(1, UnitType.Spear, 60, new float2(70, 20), new float2(0, 1), 12);
+            sim.Build();
+            var tower = sim.Regiments[0];
+            var spears = sim.Regiments[1];
+            Assert.IsTrue(sim.OrderSiegeTower(tower, wall, new float2(30, 50)));
+            for (int s = 0; s < 30 * 120 && !tower.Docked; s++) sim.Step(1f / 30f);
+            Assert.IsTrue(tower.Docked, "rolled up to the wall and lowered the bridge");
+            for (int s = 0; s < 10; s++) sim.Step(1f / 30f);
+            Assert.Greater(sim.BridgeHeight(new float2(30.5f, 50.5f)), 2f, "the bridge runs over the wall top");
+            // the spears march over it to the other side
+            sim.OrderMove(spears, new float2(30.5f, 65.5f), new float2(0, 1));
+            for (int s = 0; s < 30 * 150 && spears.Order != RegimentOrder.Hold; s++) sim.Step(1f / 30f);
+            Assert.Greater(spears.Centroid.y, 55f, "over the wall");
+        }
+
+        [Test]
+        public void Ai_UsesItsEngines_AndGetsIn()
+        {
+            using var sim = WalledField(out var gate, out var wall);
+            sim.AddRegiment(0, UnitType.Archer, 40, new float2(30, 60), new float2(0, -1), 10);
+            sim.AddRegiment(0, UnitType.Spear, 80, new float2(50, 75), new float2(0, -1), 12);
+            sim.AddRegiment(1, UnitType.Catapult, 10, new float2(50, 2), new float2(0, 1), 5);
+            sim.AddRegiment(1, UnitType.SiegeTower, 16, new float2(30, 20), new float2(0, 1), 4);
+            sim.AddRegiment(1, UnitType.Shield, 120, new float2(65, 12), new float2(0, 1), 16);
+            sim.Build();
+            sim.AiTeam[1] = true;
+            Assert.IsTrue(sim.OrderGarrison(sim.Regiments[0], wall));
+            bool docked = false, breach = false;
+            for (int s = 0; s < 30 * 300 && !(docked && sim.Losses[0] >= 30); s++)
+            {
+                sim.Step(1f / 30f);
+                docked |= sim.Regiments[3].Docked;
+                breach |= sim.TakeBreaches().Count > 0;
+            }
+            Assert.IsTrue(docked || breach || gate.Broken, "a way in: the tower docked, a breach or the gate");
+            Assert.Greater(sim.Losses[0], 0, "the stones and then the foot got to the defenders");
+        }
+
+        [Test]
         public void Ram_Roof_KeepsMostArrowsOff()
         {
             using var sim = new WarSim(Open(100, 100), 100, 100);

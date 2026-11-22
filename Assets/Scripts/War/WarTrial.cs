@@ -60,6 +60,10 @@ namespace HordeSimulator.War
         private readonly Mesh[,] _soldierMesh = new Mesh[2, SoldierMeshes.Looks];
         private readonly Mesh[] _ramShed = new Mesh[2];
         private Mesh _ramLog;
+        private readonly Mesh[] _towerMesh = new Mesh[2];
+        private readonly Mesh[] _catapultMesh = new Mesh[2];
+        private Mesh _bridgeMesh, _armMesh, _stoneMesh;
+        private GameObject _wallsGo;
         private Material _soldierMat;
         private Material _arrowMat, _selMat;
         private readonly List<Matrix4x4> _batch = new List<Matrix4x4>(1023);
@@ -98,6 +102,7 @@ namespace HordeSimulator.War
                 }
                 if (_sim.Over(out _winner)) _over = true;
                 GatesBroken();
+                StonesLanded();
             }
             Draw();
         }
@@ -180,7 +185,13 @@ namespace HordeSimulator.War
             _gateDoors.Clear();
             foreach (var m in _soldierMesh) if (m != null) Destroy(m);
             foreach (var m in _ramShed) if (m != null) Destroy(m);
+            foreach (var m in _towerMesh) if (m != null) Destroy(m);
+            foreach (var m in _catapultMesh) if (m != null) Destroy(m);
             if (_ramLog != null) Destroy(_ramLog);
+            if (_bridgeMesh != null) Destroy(_bridgeMesh);
+            if (_armMesh != null) Destroy(_armMesh);
+            if (_stoneMesh != null) Destroy(_stoneMesh);
+            _wallsGo = null;
             if (_arrowMat != null) Destroy(_arrowMat);
             if (_selMat != null) Destroy(_selMat);
             CityView.Hidden.Clear();
@@ -444,7 +455,7 @@ namespace HordeSimulator.War
         {
             // the attackers bring a battering ram (it goes nearest the gate)
             bool ram = team == 1;
-            int need = ram ? 8 : 7;
+            int need = ram ? 10 : 7;
             var cand = side.FindAll(e => e.steps >= minSteps && e.steps <= maxSteps);
             cand.Sort((p, q) => open[q.cell].CompareTo(open[p.cell]));
             var spots = new List<(float2 at, int steps)>();
@@ -470,9 +481,16 @@ namespace HordeSimulator.War
             var files = new List<int> { 24, 24, 24, 24, 20, 20, 12 };
             if (ram)
             {
+                // the ram nearest the gate, the tower behind the foot, the catapult at the very back
                 types.Insert(0, UnitType.Ram);
                 counts.Insert(0, 12);
                 files.Insert(0, 2);
+                types.Insert(5, UnitType.SiegeTower);
+                counts.Insert(5, 16);
+                files.Insert(5, 4);
+                types.Add(UnitType.Catapult);
+                counts.Add(10);
+                files.Add(5);
             }
             for (int k = 0; k < need; k++)
             {
@@ -794,6 +812,21 @@ namespace HordeSimulator.War
                         _sim.OrderGarrison(r, NearestFreeStructure(structure, r));
                 return;
             }
+            // catapults throw at whatever enemy is clicked (wall, gate, regiment); towers dock on a clicked wall
+            var enemyHere = RegimentAt(p, 1 - _player);
+            var enemyWall = structure != null && structure.Team != _player && structure.Kind != Fortification.Gate ? structure : null;
+            bool enemyThing = enemyHere != null || enemyWall != null || GateNear(p, 1 - _player) != null;
+            if (enemyThing)
+            {
+                sel.RemoveAll(r =>
+                {
+                    if (r.Type == UnitType.Catapult)
+                        return enemyHere != null ? _sim.OrderBombardRegiment(r, enemyHere.Id) : _sim.OrderBombard(r, p);
+                    if (r.Type == UnitType.SiegeTower && enemyWall != null) return _sim.OrderSiegeTower(r, enemyWall, p);
+                    return false;
+                });
+                if (sel.Count == 0) return;
+            }
             var enemyGate = GateNear(p, 1 - _player);
             if (enemyGate != null)
             {
@@ -908,8 +941,16 @@ namespace HordeSimulator.War
             for (int t = 0; t < 2; t++)
                 for (int l = 0; l < SoldierMeshes.Looks; l++)
                     _soldierMesh[t, l] = SoldierMeshes.Create((SoldierMeshes.Look)l, TeamColor[t]);
-            for (int t = 0; t < 2; t++) _ramShed[t] = SoldierMeshes.CreateRamShed(TeamColor[t]);
+            for (int t = 0; t < 2; t++)
+            {
+                _ramShed[t] = SoldierMeshes.CreateRamShed(TeamColor[t]);
+                _towerMesh[t] = SoldierMeshes.CreateSiegeTower(TeamColor[t]);
+                _catapultMesh[t] = SoldierMeshes.CreateCatapultFrame(TeamColor[t]);
+            }
             _ramLog = SoldierMeshes.CreateRamLog();
+            _bridgeMesh = SoldierMeshes.CreateBridge();
+            _armMesh = SoldierMeshes.CreateCatapultArm();
+            _stoneMesh = SoldierMeshes.CreateStone();
             // one ink material for every soldier: colours come from the meshes, thin outlines (they are small)
             _soldierMat = Instanced(MaterialFactory.Lit(Color.white));
             if (_soldierMat.HasProperty("_UseVertexColor")) _soldierMat.SetFloat("_UseVertexColor", 1f);
@@ -938,17 +979,50 @@ namespace HordeSimulator.War
         private void BuildFortMeshes()
         {
             if (_sim.Structures.Count == 0) return;
-            var stone = new SoldierMeshes.Builder();
             foreach (var st in _sim.Structures)
             {
-                SoldierMeshes.Builder door = st.Kind == Fortification.Gate ? new SoldierMeshes.Builder() : null;
+                if (st.Kind != Fortification.Gate) continue;
+                var door = new SoldierMeshes.Builder();
                 foreach (int c in st.Cells)
                 {
                     float x = c % _w + 0.5f, z = c / _w + 0.5f;
+                    door.Box(new Vector3(x, 1.1f, z), new Vector3(1.0f, 2.2f, 1.0f), Vector3.zero, DoorWood);
+                }
+                var go = new GameObject("Gate");
+                go.transform.SetParent(_root.transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = door.Build("GateDoor");
+                go.AddComponent<MeshRenderer>().sharedMaterial = _fortMat;
+                _gateDoors[st.Id] = go;
+            }
+            BuildStoneMesh();
+        }
+
+        private static readonly Color Rubble = new Color(0.66f, 0.6f, 0.52f);
+
+        /// <summary>
+        /// The stone of the walls, towers and gate arches as one mesh; cells knocked down by stones become low
+        /// heaps of rubble. Built again whenever a breach opens.
+        /// </summary>
+        private void BuildStoneMesh()
+        {
+            var stone = new SoldierMeshes.Builder();
+            foreach (var st in _sim.Structures)
+            {
+                foreach (int c in st.Cells)
+                {
+                    float x = c % _w + 0.5f, z = c / _w + 0.5f;
+                    if (_sim.IsBreached(c))
+                    {
+                        // a heap of rubble, its blocks scattered a little by the cell
+                        int h = c * 7919;
+                        stone.Box(new Vector3(x, 0.15f, z), new Vector3(1.05f, 0.3f, 1.05f), Vector3.zero, Rubble);
+                        stone.Box(new Vector3(x + (h % 5 - 2) * 0.08f, 0.38f, z + (h % 3 - 1) * 0.12f), new Vector3(0.45f, 0.3f, 0.4f), new Vector3(0f, h % 40, 12f), Stone);
+                        stone.Box(new Vector3(x - 0.25f, 0.3f, z + 0.2f), new Vector3(0.3f, 0.25f, 0.35f), new Vector3(15f, h % 60, 0f), StoneDark);
+                        continue;
+                    }
                     switch (st.Kind)
                     {
                         case Fortification.Gate:
-                            door.Box(new Vector3(x, 1.1f, z), new Vector3(1.0f, 2.2f, 1.0f), Vector3.zero, DoorWood);
                             stone.Box(new Vector3(x, 2.7f, z), new Vector3(1.02f, 1.0f, 1.02f), Vector3.zero, StoneDark);
                             break;
                         case Fortification.Tower:
@@ -962,21 +1036,41 @@ namespace HordeSimulator.War
                             break;
                     }
                 }
-                if (door != null)
-                {
-                    var go = new GameObject("Gate");
-                    go.transform.SetParent(_root.transform, false);
-                    var mesh = door.Build("GateDoor");
-                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                    go.AddComponent<MeshRenderer>().sharedMaterial = _fortMat;
-                    _gateDoors[st.Id] = go;
-                }
             }
+            var old = _fortMesh;
             _fortMesh = stone.Build("Fortifications");
-            var walls = new GameObject("Fortifications");
-            walls.transform.SetParent(_root.transform, false);
-            walls.AddComponent<MeshFilter>().sharedMesh = _fortMesh;
-            walls.AddComponent<MeshRenderer>().sharedMaterial = _fortMat;
+            if (_wallsGo == null)
+            {
+                _wallsGo = new GameObject("Fortifications");
+                _wallsGo.transform.SetParent(_root.transform, false);
+                _wallsGo.AddComponent<MeshFilter>();
+                _wallsGo.AddComponent<MeshRenderer>().sharedMaterial = _fortMat;
+            }
+            _wallsGo.GetComponent<MeshFilter>().sharedMesh = _fortMesh;
+            if (old != null) Destroy(old);
+        }
+
+        /// <summary>Stones landing: dust and a jolt; a wall cell knocked down: the wall is drawn again.</summary>
+        private void StonesLanded()
+        {
+            var impacts = _sim.TakeImpacts();
+            var breaches = _sim.TakeBreaches();
+            if (impacts.Count == 0 && breaches.Count == 0) return;
+            var fx = FindAnyObjectByType<CollapseEffects>();
+            foreach (var p in impacts)
+            {
+                var at = _worldOff + new Vector3(p.x, 0f, p.y);
+                if (fx != null) fx.Blast(at, 1.2f);
+            }
+            if (impacts.Count > 0) StrategyCameraController.Shake(0.12f);
+            if (breaches.Count == 0) return;
+            foreach (int c in breaches)
+            {
+                var at = _worldOff + new Vector3(c % _w + 0.5f, 0f, c / _w + 0.5f);
+                if (fx != null) fx.Collapse(at, new Vector2(1.5f, 1.5f), Stone, 1f);
+            }
+            StrategyCameraController.Shake(0.35f);
+            BuildStoneMesh();
         }
 
         /// <summary>A gate gave way: the door goes, dust and splinters fly, the camera shakes.</summary>
@@ -1033,7 +1127,7 @@ namespace HordeSimulator.War
                 {
                     if (_sim.Alive[i] == 0 || _sim.Team[i] != t) continue;
                     var type = (UnitType)_sim.Type[i];
-                    if (type == UnitType.Ram) continue; // the crew are under the shed
+                    if (UnitStats.IsEngine(type)) continue; // crews are under the shed / inside the tower / at the winch
                     var reg = _sim.Regiments[_sim.Reg[i]];
                     bool fighting = _sim.Free[i] == 1 || reg.Engaged;
                     var look = type == UnitType.Shield ? SoldierMeshes.Look.Shield
@@ -1049,6 +1143,7 @@ namespace HordeSimulator.War
                     // a step's bob while walking, a short lunge when striking
                     float y = speed > 0.3f ? Mathf.Abs(Mathf.Sin(now * (type == UnitType.Cavalry ? 7f : 10f) + i * 1.7f)) * (type == UnitType.Cavalry ? 0.05f : 0.03f) : 0f;
                     if (_sim.OnWall[i] == 1 && reg.GarrisonOn >= 0) y = _sim.Structures[reg.GarrisonOn].Height;
+                    else { float bh = _sim.BridgeHeight(p); if (bh > 0f) y += bh; }
                     float cd = UnitStats.For(type).AttackCooldown;
                     float lunge = fighting && _sim.AttackCd[i] > cd * 0.75f ? 0.07f : 0f;
                     var pos = new Vector3(p.x, y, p.y) + fwd * lunge;
@@ -1068,6 +1163,42 @@ namespace HordeSimulator.War
                 Graphics.RenderMesh(rp, _ramShed[r.Team], 0, _toWorld * Matrix4x4.TRS(at, rot, Vector3.one));
                 float swing = r.Ramming ? Mathf.Pow(Mathf.Max(0f, Mathf.Sin(now * 2.2f)), 3f) * 0.55f - 0.15f : -0.2f;
                 Graphics.RenderMesh(rp, _ramLog, 0, _toWorld * Matrix4x4.TRS(at + f * swing, rot, Vector3.one));
+            }
+            // siege towers (bridge down onto the wall when docked) and catapults (the arm swings after a throw)
+            foreach (var r in _sim.Regiments)
+            {
+                if (r.Alive == 0 && !(r.Type == UnitType.SiegeTower && r.Docked)) continue;
+                var f = new Vector3(r.Facing.x, 0f, r.Facing.y);
+                var rot = Quaternion.LookRotation(f);
+                if (r.Type == UnitType.SiegeTower)
+                {
+                    var at = new Vector3(r.Anchor.x, 0f, r.Anchor.y) - f * 0.9f;
+                    Graphics.RenderMesh(rp, _towerMesh[r.Team], 0, _toWorld * Matrix4x4.TRS(at, rot, Vector3.one));
+                    // the bridge: from the tower's top storey over the wall, up when rolling
+                    int cells = 0;
+                    foreach (int c in r.Bridge) if (math.dot(new float2(c % _w + 0.5f, c / _w + 0.5f) - r.Anchor, r.Facing) > 0f) cells++;
+                    float len = math.max(1.2f, cells * 0.5f + 1.2f);
+                    var hinge = at + f * 0.9f + Vector3.up * 3.0f;
+                    var tilt = r.Docked ? Quaternion.Euler(4f, 0f, 0f) : Quaternion.Euler(-80f, 0f, 0f);
+                    Graphics.RenderMesh(rp, _bridgeMesh, 0, _toWorld * Matrix4x4.TRS(hinge, rot * tilt, new Vector3(1f, 1f, len)));
+                }
+                else if (r.Type == UnitType.Catapult)
+                {
+                    var at = new Vector3(r.Anchor.x, 0f, r.Anchor.y) - f * 1.2f;
+                    Graphics.RenderMesh(rp, _catapultMesh[r.Team], 0, _toWorld * Matrix4x4.TRS(at, rot, Vector3.one));
+                    // cocked: long arm down at the back; thrown: it whips over to the front and settles back
+                    float u = Mathf.Clamp01(r.SinceShot / 0.6f);
+                    float ang = r.SinceShot < 0.6f ? Mathf.Lerp(-150f, -40f, u * u) : Mathf.Lerp(-40f, -150f, Mathf.Clamp01((r.SinceShot - 0.6f) / 4f));
+                    Graphics.RenderMesh(rp, _armMesh, 0, _toWorld * Matrix4x4.TRS(at + Vector3.up * 1.8f, rot * Quaternion.Euler(ang, 0f, 0f), Vector3.one));
+                }
+            }
+            foreach (var s in _sim.Stones)
+            {
+                float u = Mathf.Clamp01(s.T / s.Duration);
+                float dist = math.distance(s.From, s.To);
+                var p2 = math.lerp(s.From, s.To, u);
+                float h = 2.6f + dist * 0.22f * 4f * u * (1f - u) - 2.4f * u;
+                Graphics.RenderMesh(rp, _stoneMesh, 0, _toWorld * Matrix4x4.TRS(new Vector3(p2.x, h, p2.y), Quaternion.Euler(u * 720f, u * 300f, 0f), Vector3.one));
             }
             // the fallen
             var rpDead = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
@@ -1228,7 +1359,7 @@ namespace HordeSimulator.War
             GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
             GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>{(_aiOn ? "" : "   (rakip YZ kapalı)")}", _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · H dur · Alt + sol sürükle: askerleri ayır · B böl · G birleştir · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · Alt + sol sürükle: askerleri ayır · B böl · G birleştir · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // bottom bar

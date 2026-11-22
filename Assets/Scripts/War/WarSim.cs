@@ -16,7 +16,7 @@ namespace HordeSimulator.War
     /// Pure simulation, no Unity objects: the WarTrial view drives and draws it, tests can run it headless.
     /// Grid = window cells; position (x, z) is in cells, cell (floor x, floor z).
     /// </summary>
-    public class WarSim : IDisposable
+    public partial class WarSim : IDisposable
     {
         public readonly int W, H;
         public readonly List<Regiment> Regiments = new List<Regiment>();
@@ -250,6 +250,7 @@ namespace HordeSimulator.War
             }
             _pending.Clear();
             _built = true;
+            BuildSiegeState();
             BuildGateAdjacency();
             Recount();
         }
@@ -266,6 +267,10 @@ namespace HordeSimulator.War
             if (files > 0) r.Files = math.clamp(files, 2, 80);
             r.Order = RegimentOrder.Move;
             r.RamGate = -1;
+            if (r.Docked) Undock(r);
+            r.SiegeOn = -1;
+            r.Bombarding = false;
+            r.BombardRegiment = -1;
             r.Target = SnapWalkable(target);
             r.TargetFacing = math.normalizesafe(facing, r.Facing);
             if (!exact)
@@ -495,7 +500,7 @@ namespace HordeSimulator.War
         /// <summary>March to the wall / tower and climb it: the men stand on top (three a cell), the rest wait below.</summary>
         public bool OrderGarrison(Regiment r, Structure st)
         {
-            if (st == null || st.Kind == HordeSimulator.Map.Fortification.Gate || st.Team != r.Team || r.Type == UnitType.Ram) return false;
+            if (st == null || st.Kind == HordeSimulator.Map.Fortification.Gate || st.Team != r.Team || UnitStats.IsEngine(r.Type)) return false;
             if (st.Garrison >= 0 && st.Garrison != r.Id && Regiments[st.Garrison].Alive > 0) return false;
             LeaveWall(r);
             if (!TryStairs(r, st, out var access)) return false;
@@ -837,6 +842,7 @@ namespace HordeSimulator.War
                 if (st.Hp <= 0f) BreakGate(st);
             }
             Batter(dt);
+            SiegeEngines(dt);
             double t3 = UnityEngine.Time.realtimeSinceStartupAsDouble;
             Prof[2] += t3 - t2;
 
@@ -1014,7 +1020,7 @@ namespace HordeSimulator.War
             float rate = math.clamp(1.1f * st.Speed / math.max(hw, 0.5f), 0.5f, 2.5f);
             // a broad line turned right round faces about where it stands; a column (or a ram) just wheels
             // round its head, so a zig-zag lane does not make it jump back and forth
-            if (r.FilesNow > 4 && r.Type != UnitType.Ram && math.dot(r.Facing, want) < -0.5f) FaceAbout(r, want, true);
+            if (r.FilesNow > 4 && !UnitStats.IsEngine(r.Type) && math.dot(r.Facing, want) < -0.5f) FaceAbout(r, want, true);
             else Wheel(r, want, dt * rate);
         }
 
@@ -1321,6 +1327,7 @@ namespace HordeSimulator.War
                 if (Free[best] == 0 && math.dot(Regiments[Reg[best]].Facing, dir) > 0.3f) dmg *= 1f - st.FrontBlock;
                 if (OnWall[best] == 1) dmg *= 0.4f; // behind the merlons
                 if (Type[best] == (byte)UnitType.Ram) dmg *= UnitStats.RamRoofArrows; // under the ram's roof
+                if (Type[best] == (byte)UnitType.SiegeTower) dmg *= UnitStats.TowerWallsArrows; // inside the tower
                 Hp[best] -= dmg;
                 if (Hp[best] <= 0f)
                 {
@@ -1362,13 +1369,14 @@ namespace HordeSimulator.War
                 if (r.Team == team && r.Type == UnitType.Ram && r.Alive > 0) { ram = r; break; }
             if (ram != null && gate != null && ram.RamGate != gate.Id && !OrderRam(ram, gate)) ram = null;
             bool rammed = ram != null && ram.RamGate >= 0;
+            SiegeAi(team, gate);
             int archersAlive = 0;
             foreach (var r in Regiments) if (r.Team == team && r.Type == UnitType.Archer) archersAlive += r.Alive;
 
             int waiting = 0;
             foreach (var r in Regiments)
             {
-                if (r.Team != team || r.Alive == 0 || r.Type == UnitType.Ram) continue;
+                if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type)) continue;
                 var st = UnitStats.For(r.Type);
                 if (r.Type == UnitType.Archer)
                 {
@@ -1443,7 +1451,7 @@ namespace HordeSimulator.War
         {
             foreach (var r in Regiments)
             {
-                if (r.Team != team || r.Alive == 0 || r.Type == UnitType.Archer || r.Type == UnitType.Ram) continue;
+                if (r.Team != team || r.Alive == 0 || r.Type == UnitType.Archer || UnitStats.IsEngine(r.Type)) continue;
                 if (NearestReachableEnemy(r) != null) return true;
             }
             return false;
@@ -1897,7 +1905,7 @@ namespace HordeSimulator.War
                     {
                         // nobody to fight: hack at an enemy gate next to us
                         int g = GateAdj[cz * W + cx];
-                        if (g >= 0 && StructTeam[g] != Team[i] && Type[i] != (byte)UnitType.Ram)
+                        if (g >= 0 && StructTeam[g] != Team[i] && Type[i] < (byte)UnitType.Ram)
                         {
                             GateDmg[g] += st.Attack * (Type[i] == (byte)UnitType.Cavalry ? 0.05f : 0.15f); // swords barely dent an oak gate (rams will)
                             AttackCd[i] = st.AttackCooldown * rng.NextFloat(0.8f, 1.25f);
