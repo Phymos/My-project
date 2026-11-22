@@ -127,6 +127,7 @@ namespace HordeSimulator.War
             public float T, Duration;
             public byte Team;
             public float Damage;
+            public int Shooter;
         }
 
         private readonly bool[] _walkManaged;
@@ -253,6 +254,7 @@ namespace HordeSimulator.War
             _built = true;
             BuildWallState();
             BuildSiegeState();
+            BuildPeople();
             BuildGateAdjacency();
             Recount();
         }
@@ -518,7 +520,13 @@ namespace HordeSimulator.War
         /// The given soldiers leave their regiment and form a new one where they stand (same type, same
         /// facing, holding). Returns it, or null when nothing would change or there is no room.
         /// </summary>
-        public Regiment Detach(Regiment from, IList<int> soldiers)
+        public Regiment Detach(Regiment from, IList<int> soldiers) => Detach(from, soldiers, false);
+
+        /// <summary>
+        /// As Detach; `attached`: the detachment still belongs to the regiment it came from (to its own parent if
+        /// that is a detachment too) and goes back into it when the regiment gets its next order (see Rejoin).
+        /// </summary>
+        public Regiment Detach(Regiment from, IList<int> soldiers, bool attached)
         {
             if (from == null || Regiments.Count >= _capacity) return null;
             var take = new HashSet<int>();
@@ -547,7 +555,8 @@ namespace HordeSimulator.War
             {
                 Id = Regiments.Count, Team = from.Team, Type = from.Type, Members = moved.ToArray(), Alive = moved.Count,
                 Initial = moved.Count, Facing = from.Facing, TargetFacing = from.Facing, Files = files, FilesNow = files,
-                Home = from.Home, Order = RegimentOrder.Hold
+                Home = from.Home, Order = RegimentOrder.Hold,
+                Parent = attached ? (from.Parent >= 0 ? from.Parent : from.Id) : -1
             };
             // the new formation's front is in front of the group's centre
             int ranks = (moved.Count + files - 1) / files;
@@ -598,6 +607,47 @@ namespace HordeSimulator.War
             return half;
         }
 
+        /// <summary>The detachments that still belong to this regiment (alive).</summary>
+        public List<Regiment> Attached(Regiment parent)
+        {
+            var l = new List<Regiment>();
+            foreach (var g in Regiments) if (g.Parent == parent.Id && g.Alive > 0) l.Add(g);
+            return l;
+        }
+
+        /// <summary>
+        /// The regiment's detachments come back into it (before it gets a new order): one regiment again, its own
+        /// width kept. Nothing happens if it has none.
+        /// </summary>
+        public void Rejoin(Regiment parent)
+        {
+            var kids = Attached(parent);
+            if (kids.Count == 0) return;
+            foreach (var g in kids) LeaveWall(g);
+            LeaveWall(parent);
+            var members = new List<int>(parent.Members);
+            foreach (var g in kids)
+            {
+                foreach (int i in g.Members)
+                {
+                    members.Add(i);
+                    Reg[i] = parent.Id;
+                    Free[i] = 0;
+                }
+                g.Members = new int[0];
+                g.Alive = 0;
+                g.Selected = false;
+                g.Parent = -1;
+                _slotOrder[g.Id] = g.Members;
+            }
+            parent.Members = members.ToArray();
+            _slotOrder[parent.Id] = (int[])parent.Members.Clone();
+            FitFiles(parent);
+            ReorderSlots(parent);
+            AssignSlots(parent);
+            Recount();
+        }
+
         /// <summary>Merges regiments of one team and type into the largest of them. Returns it.</summary>
         public Regiment Merge(IList<Regiment> group)
         {
@@ -623,6 +673,7 @@ namespace HordeSimulator.War
             }
             into.Members = members.ToArray();
             into.Files = math.clamp(files, 2, 40);
+            into.Parent = -1;
             _slotOrder[into.Id] = (int[])into.Members.Clone();
             FitFiles(into);
             ReorderSlots(into);
@@ -728,7 +779,7 @@ namespace HordeSimulator.War
             {
                 Pos = Pos, Vel = Vel, Slot = Slot, Team = Team, Type = Type, Alive = Alive, Free = Free, Reg = Reg,
                 RegBraced = _regBraced, OnWall = OnWall, Head = _head, Next = _next, Walk = _walk, Fields = _form, Stats = _stats,
-                WallWalk = _wallWalk, BridgeCell = _bridgeCell,
+                WallWalk = _wallWalk, BridgeCell = _bridgeCell, SpdMul = SpdMul,
                 NewPos = _newPos, NewVel = _newVel, AttackCd = AttackCd, W = W, H = H, Dt = dt
             }.Schedule(Count, 64).Complete();
             Pos.CopyFrom(_newPos);
@@ -745,7 +796,7 @@ namespace HordeSimulator.War
             {
                 Pos = Pos, Vel = Vel, Team = Team, Type = Type, Alive = Alive, Reg = Reg, Hp = Hp, AttackCd = AttackCd,
                 RegFacing = _regFacing, Free = Free, OnWall = OnWall, GateAdj = _gateAdj, StructTeam = _structTeam, GateDmg = _gateDmg,
-                BridgeCell = _bridgeCell,
+                BridgeCell = _bridgeCell, AtkMul = AtkMul, Kills = Kills,
                 Head = _head, Next = _next, Stats = _stats, Hits = _hits, W = W, H = H,
                 Seed = (uint)(Time * 1000f) * 2654435761u + 1u, DeadPos = _deadNow, DeadTeam = _deadTeam
             }.Run();
@@ -770,6 +821,7 @@ namespace HordeSimulator.War
 
             Shoot(dt);
             UpdateArrows(dt);
+            PromoteVeterans();
             Recount();
             Prof[3] += UnityEngine.Time.realtimeSinceStartupAsDouble - t3;
         }
@@ -789,6 +841,7 @@ namespace HordeSimulator.War
                 }
                 r.Alive = alive;
                 if (alive > 0) r.Centroid = sum / alive;
+                if (r.Parent >= 0 && Regiments[r.Parent].Alive == 0 && Regiments[r.Parent].Members.Length > 0) r.Parent = -1;
                 Strength[r.Team] += alive;
             }
         }
@@ -1208,9 +1261,9 @@ namespace HordeSimulator.War
                     if (tgt < 0) continue;
                     float d = math.distance(Pos[i], Pos[tgt]);
                     if (d > range) continue;
-                    float spread = 0.5f + d * 0.05f;
+                    float spread = (0.5f + d * 0.05f) * (TraitsOf[i].HasFlag(Trait.Keen) ? 0.8f : 1f);
                     var land = Pos[tgt] + Vel[tgt] * (0.5f + d / 18f) + _rng.NextFloat2Direction() * _rng.NextFloat(0f, spread);
-                    Arrows.Add(new Arrow { From = Pos[i], To = land, T = 0f, Duration = 0.5f + d / 18f, Team = (byte)r.Team, Damage = st.ArrowDamage });
+                    Arrows.Add(new Arrow { From = Pos[i], To = land, T = 0f, Duration = 0.5f + d / 18f, Team = (byte)r.Team, Damage = st.ArrowDamage, Shooter = i });
                 }
             }
         }
@@ -1255,6 +1308,7 @@ namespace HordeSimulator.War
                 if (Hp[best] <= 0f)
                 {
                     Alive[best] = 0;
+                    if (Team[best] != ar.Team) CreditKill(ar.Shooter);
                     Corpses.Add((Pos[best], Team[best]));
                     Losses[Team[best]]++;
                 }
@@ -1542,6 +1596,7 @@ namespace HordeSimulator.War
             _regFacing.Dispose(); _regBraced.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _regContact.Dispose();
             _hits.Dispose(); _fields.Dispose(); _form.Dispose(); _queue.Dispose(); _deadNow.Dispose(); _deadTeam.Dispose(); _stats.Dispose();
             DisposeWallState();
+            DisposePeople();
             _built = false;
         }
 
@@ -1618,6 +1673,7 @@ namespace HordeSimulator.War
             [ReadOnly] public NativeArray<byte> Team, Type, Alive, Free, RegBraced, Walk, OnWall, WallWalk, BridgeCell;
             [ReadOnly] public NativeArray<int> Reg, Head, Next, Fields;
             [ReadOnly] public NativeArray<UnitStats> Stats;
+            [ReadOnly] public NativeArray<float> SpdMul;
             [NativeDisableParallelForRestriction] public NativeArray<float> AttackCd;
             public NativeArray<float2> NewPos, NewVel;
             public int W, H;
@@ -1677,7 +1733,7 @@ namespace HordeSimulator.War
 
                 // ---- wanted direction
                 float2 want = 0f;
-                float speed = st.Speed;
+                float speed = st.Speed * SpdMul[i];
                 bool fighting = false;
                 // nearest enemy close by (fight it) and body collisions, one pass over the 5x5 cells
                 float bestE = float.MaxValue;
@@ -1827,6 +1883,8 @@ namespace HordeSimulator.War
             [ReadOnly] public NativeArray<int> GateAdj;
             public NativeArray<float> GateDmg;
             [ReadOnly] public NativeArray<UnitStats> Stats;
+            [ReadOnly] public NativeArray<float> AtkMul;
+            public NativeArray<int> Kills;
             public NativeArray<int> Hits;
             public NativeList<float2> DeadPos;
             public NativeList<byte> DeadTeam;
@@ -1889,7 +1947,7 @@ namespace HordeSimulator.War
 
                     AttackCd[i] = st.AttackCooldown * rng.NextFloat(0.8f, 1.25f);
                     var ts = Stats[Type[target]];
-                    float dmg = st.Attack * rng.NextFloat(0.7f, 1.3f);
+                    float dmg = st.Attack * AtkMul[i] * rng.NextFloat(0.7f, 1.3f);
                     float speed = math.length(Vel[i]);
                     if (Type[i] == (byte)UnitType.Cavalry && speed > 2.2f)
                     {
@@ -1910,6 +1968,7 @@ namespace HordeSimulator.War
                     if (Hp[target] <= 0f)
                     {
                         Alive[target] = 0;
+                        Kills[i] = Kills[i] + 1;
                         DeadPos.Add(Pos[target]);
                         DeadTeam.Add(Team[target]);
                     }

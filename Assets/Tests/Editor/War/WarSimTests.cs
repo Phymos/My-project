@@ -550,6 +550,51 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Detachment_PickedMen_StayPartOfTheRegiment_AndRejoinIt()
+        {
+            using var sim = new WarSim(Open(120, 120), 120, 120);
+            sim.AddRegiment(0, UnitType.Spear, 80, new float2(60, 60), new float2(0, 1), 16);
+            sim.Build();
+            var r = sim.Regiments[0];
+            var some = new System.Collections.Generic.List<int>();
+            for (int k = 0; k < 10; k++) some.Add(r.Members[k]);
+            var det = sim.Detach(r, some, true);
+            Assert.AreEqual(r.Id, det.Parent, "still belongs to its regiment");
+            sim.OrderMove(det, new float2(30, 90), new float2(0, 1));
+            for (int s = 0; s < 30 * 30; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(1, sim.Attached(r).Count);
+            sim.Rejoin(r);
+            Assert.AreEqual(80, r.Alive, "all back in it");
+            Assert.AreEqual(0, det.Alive);
+            sim.OrderMove(r, new float2(80, 60), new float2(0, 1));
+            for (int s = 0; s < 30 * 90 && r.Order != RegimentOrder.Hold; s++) sim.Step(1f / 30f);
+            Assert.Less(math.distance(r.Centroid, new float2(80, 60)), 6f, "and they all obey the regiment");
+        }
+
+        [Test]
+        public void People_KillsAreCounted_VeteransEmerge_CommanderNamed()
+        {
+            using var sim = new WarSim(Open(160, 160), 160, 160);
+            var f = new float2(1, 0);
+            sim.AddRegiment(0, UnitType.Shield, 160, new float2(60, 80), f, 20);
+            sim.AddRegiment(0, UnitType.Archer, 60, new float2(50, 80), f, 15);
+            sim.AddRegiment(1, UnitType.Spear, 160, new float2(100, 80), -f, 20);
+            sim.Build();
+            sim.AiTeam[1] = true;
+            Assert.GreaterOrEqual(sim.Commander[0], 0);
+            Assert.IsFalse(string.IsNullOrEmpty(Names.Of(sim.Commander[0], 0)));
+            Assert.AreEqual(Names.Of(5, 0), Names.Of(5, 0), "the same man keeps his name");
+            for (int s = 0; s < 30 * 90; s++) sim.Step(1f / 30f);
+            int kills = 0, vets = 0;
+            for (int i = 0; i < sim.Count; i++) { kills += sim.Kills[i]; if (sim.IsVeteran(i)) vets++; }
+            // every death is somebody's kill (blades and arrows), except our own arrows falling on our own men
+            int deaths = sim.Losses[0] + sim.Losses[1];
+            Assert.LessOrEqual(kills, deaths);
+            Assert.Greater(kills, deaths * 0.9f);
+            Assert.Greater(vets, 0, "some men killed enough to be veterans");
+        }
+
+        [Test]
         public void Ram_Roof_KeepsMostArrowsOff()
         {
             using var sim = new WarSim(Open(100, 100), 100, 100);

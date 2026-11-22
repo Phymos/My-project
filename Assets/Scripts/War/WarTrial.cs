@@ -49,7 +49,6 @@ namespace HordeSimulator.War
         private Vector2 _leftStartScreen;
         private float2 _rightStartWorld;
         private Vector2 _rightStartScreen;
-        private bool _leftAlt;
         private bool _pathMode;
         private readonly List<float2> _path = new List<float2>();
         private LineRenderer _pathLine;
@@ -62,10 +61,17 @@ namespace HordeSimulator.War
         private Mesh _ramLog;
         private readonly Mesh[] _towerMesh = new Mesh[2];
         private readonly Mesh[] _catapultMesh = new Mesh[2];
-        private Mesh _bridgeMesh, _armMesh, _stoneMesh;
+        private Mesh _bridgeMesh, _armMesh, _stoneMesh, _starMesh;
+        private bool _followCommander;
+        private string _toast;
+        private float _toastUntil;
+        private int _commanderSeen = -1;
         private GameObject _wallsGo;
         private Material _soldierMat;
         private Material _arrowMat, _selMat;
+        private readonly HashSet<int> _soldierSel = new HashSet<int>(); // men picked one by one (not whole regiments)
+        private float _lastClickTime = -1f;
+        private int _lastClickRegiment = -1;
         private readonly List<Matrix4x4> _batch = new List<Matrix4x4>(1023);
         private LineRenderer _dragLine;
         private readonly List<LineRenderer> _orderLines = new List<LineRenderer>();
@@ -103,8 +109,41 @@ namespace HordeSimulator.War
                 if (_sim.Over(out _winner)) _over = true;
                 GatesBroken();
                 StonesLanded();
+                WatchCommanders();
             }
             Draw();
+        }
+
+        private void LateUpdate()
+        {
+            if (!Active || _sim == null || !_followCommander) return;
+            int c = _sim.Commander[_player];
+            if (c < 0 || _sim.Alive[c] == 0) { _followCommander = false; return; }
+            var cam = FindAnyObjectByType<StrategyCameraController>();
+            var p = _sim.Pos[c];
+            if (cam != null) cam.LookAt(_worldOff + new Vector3(p.x, 0f, p.y));
+        }
+
+        /// <summary>A commander falls: everybody hears of it (once).</summary>
+        private void WatchCommanders()
+        {
+            for (int t = 0; t < 2; t++)
+            {
+                int c = _sim.Commander[t];
+                if (c < 0 || _sim.Alive[c] == 1) continue;
+                if (t == _player && _commanderSeen == c) continue;
+                string who = Names.Of(c, t);
+                int kills = _sim.Kills[c];
+                Toast(t == _player ? $"Komutan {who} düştü ({kills} düşman öldürdü)" : $"Düşman komutanı {who} düştü");
+                if (t == _player) _commanderSeen = c;
+                _sim.Commander[t] = -1;
+            }
+        }
+
+        private void Toast(string text)
+        {
+            _toast = text;
+            _toastUntil = Time.unscaledTime + 6f;
         }
 
         private static bool CanStart() =>
@@ -191,6 +230,10 @@ namespace HordeSimulator.War
             if (_bridgeMesh != null) Destroy(_bridgeMesh);
             if (_armMesh != null) Destroy(_armMesh);
             if (_stoneMesh != null) Destroy(_stoneMesh);
+            if (_starMesh != null) Destroy(_starMesh);
+            _followCommander = false;
+            _toast = null;
+            _commanderSeen = -1;
             _wallsGo = null;
             if (_arrowMat != null) Destroy(_arrowMat);
             if (_selMat != null) Destroy(_selMat);
@@ -583,9 +626,15 @@ namespace HordeSimulator.War
             {
                 if (kb.spaceKey.wasPressedThisFrame) _paused = !_paused;
                 if (kb.escapeKey.wasPressedThisFrame) { Stop(); return; }
-                if (kb.hKey.wasPressedThisFrame) ForSelected(r => _sim.OrderHold(r));
+                if (kb.hKey.wasPressedThisFrame) { PrepareOrder(); ForSelected(r => _sim.OrderHold(r)); }
                 if (kb.bKey.wasPressedThisFrame) SplitSelected();
                 if (kb.gKey.wasPressedThisFrame) MergeSelected();
+                if (kb.kKey.wasPressedThisFrame && _soldierSel.Count == 1)
+                {
+                    foreach (int i in _soldierSel) _sim.SetCommander(_player, i);
+                    Toast($"Yeni komutan: {Names.Of(_sim.Commander[_player], _player)}");
+                }
+                if (kb.cKey.wasPressedThisFrame) _followCommander = !_followCommander && _sim.Commander[_player] >= 0;
                 // developer keys (testing): command the other side / switch the opponent AI
                 if (kb.f9Key.wasPressedThisFrame) SwitchSide();
                 if (kb.f10Key.wasPressedThisFrame) { _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; }
@@ -595,13 +644,11 @@ namespace HordeSimulator.War
             var mp = mouse.position.ReadValue();
             bool shift = kb != null && kb.shiftKey.isPressed;
 
-            bool alt = kb != null && kb.altKey.isPressed;
-            if (mouse.leftButton.wasPressedThisFrame && !OverGui(mp)) { _leftDown = true; _leftStartScreen = mp; _leftAlt = alt; }
+            if (mouse.leftButton.wasPressedThisFrame && !OverGui(mp)) { _leftDown = true; _leftStartScreen = mp; }
             if (mouse.leftButton.wasReleasedThisFrame && _leftDown)
             {
                 _leftDown = false;
                 if ((mp - _leftStartScreen).magnitude < 8f) ClickSelect(mp, shift);
-                else if (_leftAlt || alt) DetachBox(_leftStartScreen, mp);
                 else BoxSelect(_leftStartScreen, mp, shift);
             }
             bool ctrl = kb != null && kb.ctrlKey.isPressed;
@@ -708,56 +755,134 @@ namespace HordeSimulator.War
             return best;
         }
 
-        private void ClickSelect(Vector2 screen, bool add)
+        private void ClearSelection()
         {
-            if (!add) foreach (var r in _sim.Regiments) r.Selected = false;
-            if (!GroundPoint(screen, out var p)) return;
-            var hit = RegimentAt(p, _player);
-            if (hit != null) hit.Selected = !add || !hit.Selected;
+            foreach (var r in _sim.Regiments) r.Selected = false;
+            _soldierSel.Clear();
         }
 
+        /// <summary>The regiment a man belongs to for the player: a detachment's own regiment (its parent).</summary>
+        private Regiment Root(Regiment r) => r.Parent >= 0 && _sim.Regiments[r.Parent].Alive > 0 ? _sim.Regiments[r.Parent] : r;
+
+        /// <summary>Our man nearest p within 1.2 cells (-1 if none).</summary>
+        private int SoldierAt(float2 p)
+        {
+            int best = -1;
+            float bd = 1.2f * 1.2f;
+            for (int i = 0; i < _sim.Count; i++)
+            {
+                if (_sim.Alive[i] == 0 || _sim.Team[i] != _player) continue;
+                float d = math.distancesq(_sim.Pos[i], p);
+                if (d < bd) { bd = d; best = i; }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Left click: the man under the cursor; a second click on him (double click) takes his whole regiment.
+        /// Shift adds to (or takes out of) what is selected.
+        /// </summary>
+        private void ClickSelect(Vector2 screen, bool add)
+        {
+            if (!GroundPoint(screen, out var p)) { if (!add) ClearSelection(); return; }
+            int i = SoldierAt(p);
+            if (i < 0) { if (!add) ClearSelection(); return; }
+            var reg = Root(_sim.Regiments[_sim.Reg[i]]);
+            bool dbl = Time.unscaledTime - _lastClickTime < 0.35f && _lastClickRegiment == reg.Id;
+            _lastClickTime = Time.unscaledTime;
+            _lastClickRegiment = reg.Id;
+            if (dbl)
+            {
+                if (!add) ClearSelection();
+                SelectRegiment(reg);
+                return;
+            }
+            if (!add) ClearSelection();
+            if (!_soldierSel.Remove(i)) _soldierSel.Add(i);
+        }
+
+        /// <summary>A whole regiment, with any detachments of it.</summary>
+        private void SelectRegiment(Regiment r)
+        {
+            r.Selected = true;
+            foreach (var g in _sim.Attached(r)) g.Selected = true;
+            foreach (int i in r.Members) _soldierSel.Remove(i);
+        }
+
+        /// <summary>
+        /// Left drag: the men inside the box. Where the box holds (nearly) a whole regiment, that regiment is
+        /// selected as such.
+        /// </summary>
         private void BoxSelect(Vector2 a, Vector2 b, bool add)
         {
             var cam = Camera.main;
             if (cam == null) return;
-            var rect = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
-            foreach (var r in _sim.Regiments)
-            {
-                if (r.Team != _player || r.Alive == 0) continue;
-                var s = cam.WorldToScreenPoint(_worldOff + new Vector3(r.Centroid.x, 0f, r.Centroid.y));
-                bool inside = s.z > 0f && rect.Contains(new Vector2(s.x, s.y));
-                if (inside) r.Selected = true;
-                else if (!add) r.Selected = false;
-            }
-        }
-
-        /// <summary>
-        /// Alt + left drag: the soldiers inside the box leave their regiments and become detachments (one
-        /// per regiment they came from), which are then selected. A whole regiment in the box is just selected.
-        /// </summary>
-        private void DetachBox(Vector2 a, Vector2 b)
-        {
-            var cam = Camera.main;
-            if (cam == null) return;
+            if (!add) ClearSelection();
             var rect = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
             var byRegiment = new Dictionary<int, List<int>>();
             for (int i = 0; i < _sim.Count; i++)
             {
                 if (_sim.Alive[i] == 0 || _sim.Team[i] != _player) continue;
-                var p = _sim.Pos[i];
-                var sp = cam.WorldToScreenPoint(_worldOff + new Vector3(p.x, 0.3f, p.y));
+                var q = _sim.Pos[i];
+                float y = _sim.OnWall[i] == 1 ? _sim.WallHeight(q) : 0.3f;
+                var sp = cam.WorldToScreenPoint(_worldOff + new Vector3(q.x, y, q.y));
                 if (sp.z <= 0f || !rect.Contains(new Vector2(sp.x, sp.y))) continue;
                 int r = _sim.Reg[i];
                 if (!byRegiment.TryGetValue(r, out var l)) byRegiment[r] = l = new List<int>();
                 l.Add(i);
             }
-            if (byRegiment.Count == 0) return;
-            foreach (var reg in _sim.Regiments) reg.Selected = false;
             foreach (var kv in byRegiment)
             {
-                var from = _sim.Regiments[kv.Key];
-                var det = kv.Value.Count >= from.Alive ? from : _sim.Detach(from, kv.Value);
-                if (det != null) det.Selected = true;
+                var reg = _sim.Regiments[kv.Key];
+                if (kv.Value.Count >= reg.Alive * 0.9f)
+                {
+                    reg.Selected = true;
+                    // a regiment whose detachments are all in the box too is the regiment again
+                    var root = Root(reg);
+                    if (root != reg && root.Selected) continue;
+                }
+                else foreach (int i in kv.Value) _soldierSel.Add(i);
+            }
+            // a parent selected: its detachments go with it
+            foreach (var r in _sim.Regiments)
+                if (r.Selected && r.Parent < 0)
+                    foreach (var g in _sim.Attached(r)) g.Selected = true;
+        }
+
+        /// <summary>
+        /// Before an order: men picked one by one become detachments of their regiments (they keep belonging to
+        /// it); a regiment given an order takes its detachments back first, so all of it obeys.
+        /// </summary>
+        private void PrepareOrder()
+        {
+            if (_soldierSel.Count > 0)
+            {
+                var byRegiment = new Dictionary<int, List<int>>();
+                foreach (int i in _soldierSel)
+                {
+                    if (i < 0 || i >= _sim.Count || _sim.Alive[i] == 0 || _sim.Team[i] != _player) continue;
+                    int r = _sim.Reg[i];
+                    if (!byRegiment.TryGetValue(r, out var l)) byRegiment[r] = l = new List<int>();
+                    l.Add(i);
+                }
+                _soldierSel.Clear();
+                foreach (var kv in byRegiment)
+                {
+                    var from = _sim.Regiments[kv.Key];
+                    if (from.Selected) continue; // the whole of it is ordered anyway
+                    var det = kv.Value.Count >= from.Alive ? from : _sim.Detach(from, kv.Value, true);
+                    if (det != null) det.Selected = true;
+                }
+            }
+            foreach (var r in _sim.Regiments)
+            {
+                if (!r.Selected || r.Alive == 0 || r.Team != _player || r.Parent >= 0) continue;
+                var kids = _sim.Attached(r);
+                if (kids.Count == 0) continue;
+                // only if every detachment is selected with it (a detachment picked on its own is ordered alone)
+                bool all = true;
+                foreach (var g in kids) all &= g.Selected;
+                if (all) _sim.Rejoin(r);
             }
         }
 
@@ -778,8 +903,29 @@ namespace HordeSimulator.War
 
         private void SplitSelected()
         {
+            // men picked one by one: a regiment of their own
+            if (_soldierSel.Count > 0)
+            {
+                var byRegiment = new Dictionary<int, List<int>>();
+                foreach (int i in _soldierSel)
+                {
+                    if (i < 0 || i >= _sim.Count || _sim.Alive[i] == 0 || _sim.Team[i] != _player) continue;
+                    int r = _sim.Reg[i];
+                    if (!byRegiment.TryGetValue(r, out var l)) byRegiment[r] = l = new List<int>();
+                    l.Add(i);
+                }
+                _soldierSel.Clear();
+                foreach (var kv in byRegiment)
+                {
+                    var det = _sim.Detach(_sim.Regiments[kv.Key], kv.Value, false);
+                    if (det != null) det.Selected = true;
+                }
+                return;
+            }
             foreach (var r in Selected())
             {
+                // a detachment: now a regiment of its own; a regiment: split down the middle of its front
+                if (r.Parent >= 0) { r.Parent = -1; continue; }
                 var half = _sim.SplitHalf(r);
                 if (half != null) half.Selected = true;
             }
@@ -800,6 +946,7 @@ namespace HordeSimulator.War
 
         private void OrderPoint(float2 p)
         {
+            PrepareOrder();
             var sel = Selected();
             if (sel.Count == 0) return;
             int cell = (int)math.floor(p.y) * _w + (int)math.floor(p.x);
@@ -870,6 +1017,7 @@ namespace HordeSimulator.War
         /// </summary>
         private void OrderRoute(List<float2> path)
         {
+            PrepareOrder();
             var sel = Selected();
             if (sel.Count == 0) return;
             var end = path[path.Count - 1];
@@ -893,6 +1041,7 @@ namespace HordeSimulator.War
         /// <summary>Right drag: the selected regiments share the drawn line (by size), facing away from it.</summary>
         private void OrderLine(float2 a, float2 b)
         {
+            PrepareOrder();
             var sel = Selected();
             if (sel.Count == 0) return;
             var dir = b - a;
@@ -951,6 +1100,7 @@ namespace HordeSimulator.War
             _bridgeMesh = SoldierMeshes.CreateBridge();
             _armMesh = SoldierMeshes.CreateCatapultArm();
             _stoneMesh = SoldierMeshes.CreateStone();
+            _starMesh = SoldierMeshes.CreateStar();
             // one ink material for every soldier: colours come from the meshes, thin outlines (they are small)
             _soldierMat = Instanced(MaterialFactory.Lit(Color.white));
             if (_soldierMat.HasProperty("_UseVertexColor")) _soldierMat.SetFloat("_UseVertexColor", 1f);
@@ -1200,6 +1350,37 @@ namespace HordeSimulator.War
                 float h = 2.6f + dist * 0.22f * 4f * u * (1f - u) - 2.4f * u;
                 Graphics.RenderMesh(rp, _stoneMesh, 0, _toWorld * Matrix4x4.TRS(new Vector3(p2.x, h, p2.y), Quaternion.Euler(u * 720f, u * 300f, 0f), Vector3.one));
             }
+            // the commander: a small gold star over his head, slowly turning
+            {
+                int c = _sim.Commander[_player];
+                if (c >= 0 && _sim.Alive[c] == 1 && _starMesh != null)
+                {
+                    var q = _sim.Pos[c];
+                    float y = (_sim.OnWall[c] == 1 ? _sim.WallHeight(q) : _sim.BridgeHeight(q)) + 1.15f + Mathf.Sin(now * 2f) * 0.05f;
+                    var rpStar = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.Off };
+                    // always face the camera (readable from above too), a slow sway on its own axis
+                    var view = Camera.main != null ? Camera.main.transform.forward : Vector3.forward;
+                    var rot = Quaternion.LookRotation(view) * Quaternion.Euler(0f, 0f, Mathf.Sin(now * 1.5f) * 12f);
+                    Graphics.RenderMesh(rpStar, _starMesh, 0, _toWorld * Matrix4x4.TRS(new Vector3(q.x, y, q.y), rot, Vector3.one * 2.4f));
+                }
+            }
+            // men picked one by one and the men of selected detachments: a small mark at their feet
+            if (_selMat != null && (_soldierSel.Count > 0 || AnyDetachmentSelected()))
+            {
+                var rpSel = new RenderParams(_selMat) { shadowCastingMode = ShadowCastingMode.Off };
+                _batch.Clear();
+                for (int i = 0; i < _sim.Count; i++)
+                {
+                    if (_sim.Alive[i] == 0 || _sim.Team[i] != _player) continue;
+                    var reg = _sim.Regiments[_sim.Reg[i]];
+                    if (!_soldierSel.Contains(i) && !(reg.Selected && reg.Parent >= 0)) continue;
+                    var q = _sim.Pos[i];
+                    float y = (_sim.OnWall[i] == 1 ? _sim.WallHeight(q) : _sim.BridgeHeight(q)) + 0.03f;
+                    _batch.Add(_toWorld * Matrix4x4.TRS(new Vector3(q.x, y, q.y), Quaternion.identity, new Vector3(0.32f, 0.02f, 0.32f)));
+                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rpSel, _cube, 0, _batch); _batch.Clear(); }
+                }
+                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rpSel, _cube, 0, _batch);
+            }
             // the fallen
             var rpDead = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
             for (int t = 0; t < 2; t++)
@@ -1257,6 +1438,18 @@ namespace HordeSimulator.War
                 }
             }
             for (int k = line; k < _orderLines.Count; k++) _orderLines[k].enabled = false;
+        }
+
+        private static int First(HashSet<int> set)
+        {
+            foreach (int i in set) return i;
+            return -1;
+        }
+
+        private bool AnyDetachmentSelected()
+        {
+            foreach (var r in _sim.Regiments) if (r.Selected && r.Parent >= 0 && r.Alive > 0) return true;
+            return false;
         }
 
         private LineRenderer OrderLine(int k)
@@ -1321,17 +1514,22 @@ namespace HordeSimulator.War
             {
                 foreach (var r in _sim.Regiments)
                 {
-                    if (r.Alive == 0) continue;
+                    if (r.Alive == 0 || Root(r) != r) continue; // a detachment is shown with its regiment
                     var s = cam.WorldToScreenPoint(_worldOff + new Vector3(r.Centroid.x, 3f, r.Centroid.y));
                     if (s.z <= 0f) continue;
-                    var rect = new Rect(s.x / _gui - 34f, (Screen.height - s.y) / _gui - 12f, 68f, 22f);
+                    int outside = 0;
+                    foreach (var g in _sim.Attached(r)) outside += g.Alive;
+                    float wid = outside > 0 ? 96f : 68f;
+                    var rect = new Rect(s.x / _gui - wid * 0.5f, (Screen.height - s.y) / _gui - 12f, wid, 22f);
                     _banner.normal.background = r.Selected ? _selTex : r.Team == 0 ? _blueTex : _redTex;
                     string mark = r.Order == RegimentOrder.Charge ? "»" : r.Order == RegimentOrder.Retreat ? "«" : r.Engaged ? " !" : "";
-                    if (GUI.Button(rect, $"{UnitStats.ShortTr(r.Type)} {r.Alive}{mark}", _banner) && r.Team == _player)
+                    string extra = outside > 0 ? $" (+{outside})" : "";
+                    if (GUI.Button(rect, $"{UnitStats.ShortTr(r.Type)} {r.Alive}{extra}{mark}", _banner) && r.Team == _player)
                     {
                         bool add = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
-                        if (!add) foreach (var o in _sim.Regiments) o.Selected = false;
-                        r.Selected = !add || !r.Selected;
+                        if (!add) ClearSelection();
+                        if (add && r.Selected) { r.Selected = false; foreach (var g in _sim.Attached(r)) g.Selected = false; }
+                        else SelectRegiment(r);
                     }
                     Remember(rect);
                 }
@@ -1359,8 +1557,40 @@ namespace HordeSimulator.War
             GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
             GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>{(_aiOn ? "" : "   (rakip YZ kapalı)")}", _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · Alt + sol sürükle: askerleri ayır · B böl · G birleştir · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
+
+            // news (a commander fell, a new one named)
+            if (_toast != null && Time.unscaledTime < _toastUntil)
+            {
+                var tr = new Rect(sw * 0.5f - 230f, 70f, 460f, 34f);
+                _banner.normal.background = _selTex;
+                GUI.Box(tr, _toast, _banner);
+            }
+
+            // the man picked (or the commander being followed): who he is
+            int man = _soldierSel.Count == 1 ? First(_soldierSel) : _followCommander ? _sim.Commander[_player] : -1;
+            if (man >= 0 && man < _sim.Count)
+            {
+                var card = new Rect(12f, 300f, 300f, 150f);
+                Remember(card);
+                GUI.Box(card, GUIContent.none, _box);
+                GUILayout.BeginArea(new Rect(card.x + 12f, card.y + 8f, card.width - 24f, card.height - 16f));
+                var type = (UnitType)_sim.Type[man];
+                bool cmd = _sim.Commander[_sim.Team[man]] == man;
+                string title = (cmd ? "★ " : "") + Names.Of(man, _sim.Team[man]) + (_sim.IsVeteran(man) ? "  <color=#ffd060>(Gazi)</color>" : "");
+                GUILayout.Label($"<b>{title}</b>", _label);
+                GUILayout.Label($"{UnitStats.NameTr(type)}{(cmd ? " · komutan" : "")}", _label);
+                if (_sim.Alive[man] == 1)
+                    GUILayout.Label($"Can {Mathf.CeilToInt(_sim.Hp[man])} / {Mathf.CeilToInt(UnitStats.For(type).Health * Traits.Health(_sim.TraitsOf[man]))}    Öldürdüğü: {_sim.Kills[man]}", _label);
+                else
+                    GUILayout.Label($"<color=#ff8a7a>Öldü</color>    Öldürdüğü: {_sim.Kills[man]}", _label);
+                var names = new List<string>();
+                foreach (var t in Traits.All) if (_sim.TraitsOf[man].HasFlag(t)) names.Add(Traits.NameTr(t));
+                GUILayout.Label(names.Count > 0 ? string.Join(", ", names) : "<color=#a0a0a0>sıradan biri</color>", _label);
+                if (!cmd && _sim.Team[man] == _player) GUILayout.Label("<size=12>K: komutan yap</size>", _label);
+                GUILayout.EndArea();
+            }
 
             // bottom bar
             string[] labels = { "Dur [H]", "Böl [B]", "Birleştir [G]", _paused ? "Devam" : "Duraklat", $"Hız ×{Speeds[(_speedIndex + 1) % Speeds.Length]:0}", "Yeniden", "Çık" };
@@ -1372,7 +1602,7 @@ namespace HordeSimulator.War
                 if (!GUI.Button(new Rect(bx + k * (bw + gap), by, bw, 42f), labels[k], _button)) continue;
                 switch (k)
                 {
-                    case 0: ForSelected(r => _sim.OrderHold(r)); break;
+                    case 0: PrepareOrder(); ForSelected(r => _sim.OrderHold(r)); break;
                     case 1: SplitSelected(); break;
                     case 2: MergeSelected(); break;
                     case 3: _paused = !_paused; break;

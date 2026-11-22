@@ -150,6 +150,13 @@ namespace HordeSimulator.Presentation
             Apply();
         }
 
+        /// <summary>Keeps the view on a point (world units), the zoom and turn as they are (following someone).</summary>
+        public void LookAt(Vector3 at)
+        {
+            focus = new Vector3(at.x, 0f, at.z);
+            Apply();
+        }
+
         /// <summary>Looks at a point (world units) from the given distance and makes that the F-key home view.</summary>
         public void Frame(Vector3 at, float dist)
         {

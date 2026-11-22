@@ -231,6 +231,47 @@ namespace HordeSimulator.War
             return b.Build("CatapultArm");
         }
 
+        /// <summary>A small gold five-pointed star (in the XY plane, both faces), for the commander.</summary>
+        public static Mesh CreateStar()
+        {
+            var v = new List<Vector3>();
+            var n = new List<Vector3>();
+            var c = new List<Color>();
+            var idx = new List<int>();
+            var gold = new Color(1f, 0.82f, 0.15f);
+            const float outer = 0.16f, inner = 0.065f, depth = 0.025f;
+            for (int side = 0; side < 2; side++)
+            {
+                float z = side == 0 ? -depth : depth;
+                var normal = side == 0 ? Vector3.back : Vector3.forward;
+                int centre = v.Count;
+                v.Add(new Vector3(0f, 0f, z));
+                n.Add(normal);
+                c.Add(gold);
+                for (int k = 0; k < 10; k++)
+                {
+                    float a = Mathf.PI * 0.5f + k * Mathf.PI / 5f;
+                    float rad = k % 2 == 0 ? outer : inner;
+                    v.Add(new Vector3(Mathf.Cos(a) * rad, Mathf.Sin(a) * rad, z));
+                    n.Add(normal);
+                    c.Add(gold);
+                }
+                for (int k = 0; k < 10; k++)
+                {
+                    int a0 = centre + 1 + k, a1 = centre + 1 + (k + 1) % 10;
+                    if (side == 0) { idx.Add(centre); idx.Add(a0); idx.Add(a1); }
+                    else { idx.Add(centre); idx.Add(a1); idx.Add(a0); }
+                }
+            }
+            var m = new Mesh { name = "CommanderStar" };
+            m.SetVertices(v);
+            m.SetNormals(n);
+            m.SetColors(c);
+            m.SetTriangles(idx, 0);
+            m.RecalculateBounds();
+            return m;
+        }
+
         /// <summary>A stone in flight.</summary>
         public static Mesh CreateStone()
         {

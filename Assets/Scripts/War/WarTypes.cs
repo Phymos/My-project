@@ -162,6 +162,7 @@ namespace HordeSimulator.War
         public bool Docked;              // against the wall, bridge down
         public readonly System.Collections.Generic.List<int> Bridge = new System.Collections.Generic.List<int>();
         public bool Selected;
+        public int Parent = -1;          // a detachment still belonging to that regiment (it rejoins on the regiment's next order)
         public float2 Centroid;
 
         public readonly System.Collections.Generic.List<float2> Waypoints = new System.Collections.Generic.List<float2>();
