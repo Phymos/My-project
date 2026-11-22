@@ -352,6 +352,23 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Move_SelectedLineStepsForward_EachGoesWhereItWasSent()
+        {
+            using var sim = new WarSim(Open(160, 160), 160, 160);
+            for (int k = 0; k < 4; k++) sim.AddRegiment(0, UnitType.Spear, 150, new float2(50 + k * 12, 60), new float2(0, 1), 24);
+            sim.Build();
+            for (int s = 0; s < 60; s++) sim.Step(1f / 30f);
+            foreach (var r in sim.Regiments) r.Selected = true;
+            // a short step forward: each new spot overlaps where its neighbours stand now, but they are leaving too
+            foreach (var r in sim.Regiments)
+            {
+                var want = r.Anchor + new float2(0, 3);
+                sim.OrderMove(r, want, new float2(0, 1));
+                Assert.Less(math.distance(want, r.Destination), 0.6f, "the order goes where the player clicked");
+            }
+        }
+
+        [Test]
         public void Move_RoundACorner_FollowsTheStreetNotThroughTheHouses()
         {
             int w = 100;

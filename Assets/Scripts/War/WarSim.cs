@@ -267,9 +267,15 @@ namespace HordeSimulator.War
             if (files > 0) r.Files = math.clamp(files, 2, 80);
             r.Order = RegimentOrder.Move;
             r.RamGate = -1;
+            r.OrderedAt = Time;
             r.Target = SnapWalkable(target);
             r.TargetFacing = math.normalizesafe(facing, r.Facing);
-            if (!exact) r.Target = FreeSpot(r, r.Target, r.TargetFacing);
+            if (!exact)
+            {
+                // a click on a house or into a closed yard: the nearest ground this regiment can actually walk to
+                r.Target = NearestReachable(r, r.Target);
+                r.Target = FreeSpot(r, r.Target, r.TargetFacing);
+            }
             r.ChargeTarget = -1;
             r.Waypoints.Clear();
             SetFieldTo(r, r.Target);
@@ -305,6 +311,31 @@ namespace HordeSimulator.War
             depth = ranks * st.Spacing + 0.5f;
         }
 
+        /// <summary>The open cell nearest to p that this regiment can walk to (p itself if it can).</summary>
+        private float2 NearestReachable(Regiment r, float2 p)
+        {
+            if (Walkable(p) && PathSteps(r, p) != int.MaxValue) return p;
+            int cx = (int)math.floor(p.x), cz = (int)math.floor(p.y);
+            for (int rad = 1; rad <= 40; rad++)
+            {
+                float best = float.MaxValue;
+                float2 at = p;
+                for (int dz = -rad; dz <= rad; dz++)
+                for (int dx = -rad; dx <= rad; dx++)
+                {
+                    if (math.abs(dx) != rad && math.abs(dz) != rad) continue;
+                    int x = cx + dx, z = cz + dz;
+                    if (!Walkable(x, z)) continue;
+                    var q = new float2(x + 0.5f, z + 0.5f);
+                    if (PathSteps(r, q) == int.MaxValue) continue;
+                    float d = math.distancesq(q, p);
+                    if (d < best) { best = d; at = q; }
+                }
+                if (best < float.MaxValue) return at;
+            }
+            return p;
+        }
+
         /// <summary>Does the block (front, face, half width, depth) cover point p?</summary>
         private static bool InBlock(float2 p, float2 front, float2 face, float halfWidth, float depth)
         {
@@ -324,6 +355,8 @@ namespace HordeSimulator.War
             foreach (var o in Regiments)
             {
                 if (o == r || o.Team != r.Team || o.Alive == 0 || o.Climbed || o.Type == UnitType.Ram) continue;
+                // selected with us and not yet given this order: it is about to leave where it stands
+                if (r.Selected && o.Selected && o.OrderedAt != Time) continue;
                 if (o.Order == RegimentOrder.Charge || o.Order == RegimentOrder.Retreat) continue;
                 var front = o.Order == RegimentOrder.Move ? o.Destination : o.Anchor;
                 var of = o.Order == RegimentOrder.Move ? o.TargetFacing : o.Facing;
@@ -333,7 +366,8 @@ namespace HordeSimulator.War
             }
             if (others.Count == 0) return want;
             var right = new float2(face.y, -face.x);
-            for (float d = 0f; d <= 40f; d += 0.5f)
+            // only a short step aside: further than that it is no longer where the player pointed
+            for (float d = 0f; d <= 12f; d += 0.5f)
             {
                 for (int k = 0; k < 4; k++)
                 {
