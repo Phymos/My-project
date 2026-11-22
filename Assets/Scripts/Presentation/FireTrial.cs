@@ -92,7 +92,7 @@ namespace HordeSimulator.Presentation
             {
                 if (_root != null) Stop();
                 var kb = Keyboard.current;
-                if (kb != null && kb.yKey.wasPressedThisFrame && !StrategyCameraController.HotkeysBlocked() && HordeBridge.IsReady &&
+                if (kb != null && kb.yKey.wasPressedThisFrame && !StrategyCameraController.HotkeysBlocked() && HordeBridge.IsReady && !TrialMode.Active &&
                     HordeBridge.MapState.HasCity == 1 && HordeBridge.CurrentCity != null && HordeBridge.Game.Phase == GamePhase.Preparation)
                     Begin();
                 return;
@@ -955,7 +955,7 @@ namespace HordeSimulator.Presentation
             if (!Active)
             {
                 var map = HordeBridge.MapState;
-                if (map.HasCity == 1 && HordeBridge.CurrentCity != null && HordeBridge.Game.Phase == GamePhase.Preparation)
+                if (map.HasCity == 1 && HordeBridge.CurrentCity != null && HordeBridge.Game.Phase == GamePhase.Preparation && !TrialMode.Active)
                 {
                     // under the HUD's "Harita değiştir" button (top left)
                     var r = new Rect(16f, 108f, 190f, 36f);

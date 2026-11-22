@@ -1,0 +1,685 @@
+using System.Collections.Generic;
+using HordeSimulator.ECS;
+using HordeSimulator.Map;
+using HordeSimulator.Presentation;
+using Unity.Mathematics;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+
+namespace HordeSimulator.War
+{
+    /// <summary>
+    /// "Savaş denemesi" (M1 of the medieval siege direction): two armies of regiments on the loaded city,
+    /// the player commands one of them, a simple AI (optional) the other. Opened from the city's
+    /// Preparation screen like the fire trial; the zombie game's views hide meanwhile.
+    ///
+    /// Controls: left click / drag = select regiments, right click = march there, right drag = draw the
+    /// front line (width and facing), right click on an enemy = attack it, C charge, H hold, R retreat,
+    /// Space pause, Tab = command the other side. The middle mouse button pans the camera.
+    /// </summary>
+    public class WarTrial : MonoBehaviour
+    {
+        public static bool Active { get; private set; }
+
+        /// <summary>The running battle (previews and tests); null when the trial is off.</summary>
+        public WarSim Sim => _sim;
+        public bool Paused { get => _paused; set => _paused = value; }
+
+        private WarSim _sim;
+        private CityMap _city;
+        private Vector2Int _wmin;
+        private int _w;
+        private int _player;            // team the player commands
+        private bool _aiOn = true;
+        private bool _paused;
+        private int _speedIndex;
+        private static readonly float[] Speeds = { 1f, 2f, 4f };
+        private bool _over;
+        private int _winner = -1;
+
+        // input
+        private bool _leftDown, _rightDown;
+        private Vector2 _leftStartScreen;
+        private float2 _rightStartWorld;
+        private Vector2 _rightStartScreen;
+
+        // visuals
+        private GameObject _root;
+        private Mesh _cube;
+        private readonly Material[,] _mats = new Material[2, 4];
+        private readonly Material[] _corpseMat = new Material[2];
+        private Material _arrowMat, _selMat;
+        private readonly List<Matrix4x4> _batch = new List<Matrix4x4>(1023);
+        private LineRenderer _dragLine;
+        private readonly List<LineRenderer> _orderLines = new List<LineRenderer>();
+        private float _gui = 1f;
+        private readonly List<Rect> _guiRects = new List<Rect>();
+        private GUIStyle _box, _label, _big, _button, _banner;
+        private Texture2D _bgTex, _blueTex, _redTex, _selTex;
+
+        // ================================================================== lifecycle
+
+        private void Update()
+        {
+            if (!Active)
+            {
+                if (_root != null) Stop();
+                var kb = Keyboard.current;
+                if (kb != null && kb.uKey.wasPressedThisFrame && CanStart()) Begin();
+                return;
+            }
+            if (!HordeBridge.IsReady || HordeBridge.CurrentCity != _city || HordeBridge.Game.Phase != GamePhase.Preparation)
+            {
+                Stop();
+                return;
+            }
+            HandleInput();
+            if (!_paused && !_over)
+            {
+                float dt = Mathf.Min(Time.deltaTime, 0.05f) * Speeds[_speedIndex];
+                while (dt > 1e-4f)
+                {
+                    float step = Mathf.Min(dt, 1f / 30f);
+                    _sim.Step(step);
+                    dt -= step;
+                }
+                if (_sim.Over(out _winner)) _over = true;
+            }
+            Draw();
+        }
+
+        private static bool CanStart() =>
+            HordeBridge.IsReady && !TrialMode.Active && HordeBridge.MapState.HasCity == 1 && HordeBridge.CurrentCity != null &&
+            HordeBridge.Game.Phase == GamePhase.Preparation && !StrategyCameraController.HotkeysBlocked();
+
+        public void Begin()
+        {
+            _city = HordeBridge.CurrentCity;
+            var map = HordeBridge.MapState;
+            if (_city == null || map.HasCity == 0) return;
+            _wmin = new Vector2Int(map.WindowMin.x, map.WindowMin.y);
+            _w = map.WindowSize;
+            Active = true;
+            HordeBridge.ClearHorde();
+            CityView.HiddenVersion++; // redraw the plain city (no safe-zone colours)
+            StrategyCameraController.RightButtonPans = false;
+
+            var walk = new bool[_w * _w];
+            for (int z = 0; z < _w; z++)
+            for (int x = 0; x < _w; x++)
+            {
+                int fx = x + _wmin.x, fz = z + _wmin.y;
+                walk[z * _w + x] = _city.InBounds(fx, fz) && CellTypes.IsWalkable((CellType)_city.Cells[fz * _city.Size + fx]);
+            }
+            _sim = new WarSim(walk, _w, _w);
+            Deploy(walk);
+            _sim.Build();
+            _player = 0;
+            _aiOn = true;
+            _sim.AiTeam[1] = true;
+            _sim.AiTeam[0] = false;
+            _paused = true; // start paused: look, then give orders
+            _over = false;
+            _winner = -1;
+            _speedIndex = 0;
+            CreateVisuals();
+        }
+
+        private void Stop()
+        {
+            Active = false;
+            StrategyCameraController.RightButtonPans = true;
+            _sim?.Dispose();
+            _sim = null;
+            if (_root != null) Destroy(_root);
+            _root = null;
+            _orderLines.Clear();
+            foreach (var m in _mats) if (m != null) Destroy(m);
+            foreach (var m in _corpseMat) if (m != null) Destroy(m);
+            if (_arrowMat != null) Destroy(_arrowMat);
+            if (_selMat != null) Destroy(_selMat);
+            CityView.HiddenVersion++;
+            if (HordeBridge.IsReady && HordeBridge.Game.Phase == GamePhase.Preparation)
+                HordeBridge.Send(GameCommandType.ResetSpawnPoint); // the horde comes back
+        }
+
+        private void OnDestroy()
+        {
+            if (Active) Stop();
+        }
+
+        // ================================================================== deployment
+
+        /// <summary>
+        /// Two armies on the most open ground of the left and right thirds of the window, facing each other:
+        /// spears and shields in the front line, archers behind, cavalry on the right wing.
+        /// </summary>
+        private void Deploy(bool[] walk)
+        {
+            var open = OpenCounts(walk, 6);
+            // close enough to meet within a minute of marching (~150 m apart)
+            var blue = BestOpen(open, 0.3f, 0.45f);
+            var red = BestOpen(open, 0.55f, 0.7f);
+            var face = math.normalizesafe(red - blue, new float2(1f, 0f));
+            PlaceArmy(0, blue, face);
+            PlaceArmy(1, red, -face);
+        }
+
+        private void PlaceArmy(int team, float2 c, float2 face)
+        {
+            var right = new float2(face.y, -face.x);
+            // front line: spear, shield, shield, spear
+            var front = new[] { UnitType.Spear, UnitType.Shield, UnitType.Shield, UnitType.Spear };
+            int[] counts = { 140, 160, 160, 140 };
+            float lineW = 4 * 14f + 3 * 2f;
+            for (int k = 0; k < 4; k++)
+            {
+                float x = -lineW * 0.5f + k * 16f + 7f;
+                _sim.AddRegiment(team, front[k], counts[k], _simSnap(c + right * x), face, 18);
+            }
+            _sim.AddRegiment(team, UnitType.Archer, 100, _simSnap(c - face * 14f - right * 10f), face, 22);
+            _sim.AddRegiment(team, UnitType.Archer, 100, _simSnap(c - face * 14f + right * 10f), face, 22);
+            _sim.AddRegiment(team, UnitType.Cavalry, 60, _simSnap(c + right * (lineW * 0.5f + 10f) - face * 6f), face, 12);
+        }
+
+        private float2 _simSnap(float2 p)
+        {
+            p = math.clamp(p, 2f, _w - 3f);
+            return _sim.SnapWalkable(p);
+        }
+
+        private int[] OpenCounts(bool[] walk, int r)
+        {
+            // summed-area table: walkable cells in a (2r+1)^2 square around each cell
+            int n = _w + 1;
+            var sat = new int[n * n];
+            for (int z = 0; z < _w; z++)
+            for (int x = 0; x < _w; x++)
+                sat[(z + 1) * n + x + 1] = (walk[z * _w + x] ? 1 : 0) + sat[z * n + x + 1] + sat[(z + 1) * n + x] - sat[z * n + x];
+            var res = new int[_w * _w];
+            for (int z = 0; z < _w; z++)
+            for (int x = 0; x < _w; x++)
+            {
+                int x0 = Mathf.Max(0, x - r), z0 = Mathf.Max(0, z - r), x1 = Mathf.Min(_w, x + r + 1), z1 = Mathf.Min(_w, z + r + 1);
+                res[z * _w + x] = sat[z1 * n + x1] - sat[z0 * n + x1] - sat[z1 * n + x0] + sat[z0 * n + x0];
+            }
+            return res;
+        }
+
+        private float2 BestOpen(int[] open, float x0, float x1)
+        {
+            int best = -1, bi = 0;
+            for (int z = (int)(_w * 0.3f); z < (int)(_w * 0.7f); z++)
+            for (int x = (int)(_w * x0); x < (int)(_w * x1); x++)
+            {
+                int v = open[z * _w + x];
+                if (v > best) { best = v; bi = z * _w + x; }
+            }
+            return new float2(bi % _w + 0.5f, bi / _w + 0.5f);
+        }
+
+        // ================================================================== input
+
+        private bool OverGui(Vector2 screen)
+        {
+            var g = new Vector2(screen.x, Screen.height - screen.y);
+            foreach (var r in _guiRects) if (r.Contains(g)) return true;
+            return false;
+        }
+
+        private bool GroundPoint(Vector2 screen, out float2 p)
+        {
+            p = 0f;
+            var cam = Camera.main;
+            if (cam == null) return false;
+            var ray = cam.ScreenPointToRay(screen);
+            if (ray.direction.y > -1e-4f) return false;
+            float t = -ray.origin.y / ray.direction.y;
+            var hit = ray.GetPoint(t);
+            p = new float2(hit.x, hit.z);
+            return true;
+        }
+
+        private void HandleInput()
+        {
+            var kb = Keyboard.current;
+            bool blocked = StrategyCameraController.HotkeysBlocked();
+            if (kb != null && !blocked)
+            {
+                if (kb.spaceKey.wasPressedThisFrame) _paused = !_paused;
+                if (kb.escapeKey.wasPressedThisFrame) { Stop(); return; }
+                if (kb.cKey.wasPressedThisFrame) ForSelected(r => _sim.OrderCharge(r));
+                if (kb.hKey.wasPressedThisFrame) ForSelected(r => _sim.OrderHold(r));
+                if (kb.rKey.wasPressedThisFrame) ForSelected(r => _sim.OrderRetreat(r));
+                if (kb.tabKey.wasPressedThisFrame) SwitchSide();
+            }
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+            var mp = mouse.position.ReadValue();
+            bool shift = kb != null && kb.shiftKey.isPressed;
+
+            if (mouse.leftButton.wasPressedThisFrame && !OverGui(mp)) { _leftDown = true; _leftStartScreen = mp; }
+            if (mouse.leftButton.wasReleasedThisFrame && _leftDown)
+            {
+                _leftDown = false;
+                if ((mp - _leftStartScreen).magnitude < 8f) ClickSelect(mp, shift);
+                else BoxSelect(_leftStartScreen, mp, shift);
+            }
+            if (mouse.rightButton.wasPressedThisFrame && !OverGui(mp) && GroundPoint(mp, out var w0))
+            {
+                _rightDown = true;
+                _rightStartWorld = w0;
+                _rightStartScreen = mp;
+            }
+            if (_rightDown && GroundPoint(mp, out var wNow))
+            {
+                bool drag = math.distance(wNow, _rightStartWorld) >= 2f;
+                if (_dragLine != null)
+                {
+                    _dragLine.enabled = drag;
+                    if (drag)
+                    {
+                        _dragLine.SetPosition(0, new Vector3(_rightStartWorld.x, 0.3f, _rightStartWorld.y));
+                        _dragLine.SetPosition(1, new Vector3(wNow.x, 0.3f, wNow.y));
+                    }
+                }
+                if (mouse.rightButton.wasReleasedThisFrame)
+                {
+                    _rightDown = false;
+                    if (_dragLine != null) _dragLine.enabled = false;
+                    if (drag) OrderLine(_rightStartWorld, wNow);
+                    else OrderPoint(wNow);
+                }
+            }
+            else if (mouse.rightButton.wasReleasedThisFrame) _rightDown = false;
+        }
+
+        private void ForSelected(System.Action<Regiment> a)
+        {
+            foreach (var r in _sim.Regiments) if (r.Selected && r.Alive > 0 && r.Team == _player) a(r);
+        }
+
+        private List<Regiment> Selected()
+        {
+            var l = new List<Regiment>();
+            foreach (var r in _sim.Regiments) if (r.Selected && r.Alive > 0 && r.Team == _player) l.Add(r);
+            return l;
+        }
+
+        private Regiment RegimentAt(float2 p, int team)
+        {
+            // nearest soldier of that team within 2 cells, else nearest centroid within 4
+            Regiment best = null;
+            float bd = 2f * 2f;
+            for (int i = 0; i < _sim.Count; i++)
+            {
+                if (_sim.Alive[i] == 0 || _sim.Team[i] != team) continue;
+                float d = math.distancesq(_sim.Pos[i], p);
+                if (d < bd) { bd = d; best = _sim.Regiments[_sim.Reg[i]]; }
+            }
+            if (best != null) return best;
+            bd = 4f * 4f;
+            foreach (var r in _sim.Regiments)
+            {
+                if (r.Team != team || r.Alive == 0) continue;
+                float d = math.distancesq(r.Centroid, p);
+                if (d < bd) { bd = d; best = r; }
+            }
+            return best;
+        }
+
+        private void ClickSelect(Vector2 screen, bool add)
+        {
+            if (!add) foreach (var r in _sim.Regiments) r.Selected = false;
+            if (!GroundPoint(screen, out var p)) return;
+            var hit = RegimentAt(p, _player);
+            if (hit != null) hit.Selected = !add || !hit.Selected;
+        }
+
+        private void BoxSelect(Vector2 a, Vector2 b, bool add)
+        {
+            var cam = Camera.main;
+            if (cam == null) return;
+            var rect = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+            foreach (var r in _sim.Regiments)
+            {
+                if (r.Team != _player || r.Alive == 0) continue;
+                var s = cam.WorldToScreenPoint(new Vector3(r.Centroid.x, 0f, r.Centroid.y));
+                bool inside = s.z > 0f && rect.Contains(new Vector2(s.x, s.y));
+                if (inside) r.Selected = true;
+                else if (!add) r.Selected = false;
+            }
+        }
+
+        private void OrderPoint(float2 p)
+        {
+            var sel = Selected();
+            if (sel.Count == 0) return;
+            var enemy = RegimentAt(p, 1 - _player);
+            if (enemy != null)
+            {
+                foreach (var r in sel) _sim.OrderCharge(r, enemy.Id);
+                return;
+            }
+            // keep the group's shape: side by side across the march direction
+            float2 c = 0f;
+            foreach (var r in sel) c += r.Centroid;
+            c /= sel.Count;
+            var face = math.normalizesafe(p - c, sel[0].Facing);
+            var right = new float2(face.y, -face.x);
+            float total = 0f;
+            foreach (var r in sel) total += r.Files * UnitStats.For(r.Type).Spacing + 2f;
+            // order the regiments left-to-right as they stand now
+            sel.Sort((x, y) => math.dot(x.Centroid - c, right).CompareTo(math.dot(y.Centroid - c, right)));
+            float x0 = -total * 0.5f;
+            foreach (var r in sel)
+            {
+                float wdt = r.Files * UnitStats.For(r.Type).Spacing + 2f;
+                _sim.OrderMove(r, p + right * (x0 + wdt * 0.5f), face);
+                x0 += wdt;
+            }
+        }
+
+        /// <summary>Right drag: the selected regiments share the drawn line (by size), facing away from it.</summary>
+        private void OrderLine(float2 a, float2 b)
+        {
+            var sel = Selected();
+            if (sel.Count == 0) return;
+            var dir = b - a;
+            float len = math.length(dir);
+            dir /= len;
+            var face = new float2(-dir.y, dir.x);
+            // face the enemy side of the line
+            float2 enemyC = 0f;
+            int ec = 0;
+            foreach (var r in _sim.Regiments) if (r.Team != _player && r.Alive > 0) { enemyC += r.Centroid; ec++; }
+            if (ec > 0 && math.dot(enemyC / ec - (a + b) * 0.5f, face) < 0f) face = -face;
+            var right = new float2(face.y, -face.x);
+            if (math.dot(right, dir) < 0f) { var t = a; a = b; b = t; dir = -dir; }
+            sel.Sort((x, y) => math.dot(x.Centroid - a, dir).CompareTo(math.dot(y.Centroid - a, dir)));
+            int sum = 0;
+            foreach (var r in sel) sum += r.Alive;
+            float at = 0f;
+            foreach (var r in sel)
+            {
+                float share = len * r.Alive / math.max(1, sum);
+                int files = Mathf.Max(2, Mathf.RoundToInt(share / UnitStats.For(r.Type).Spacing));
+                _sim.OrderMove(r, a + dir * (at + share * 0.5f), face, files);
+                at += share;
+            }
+        }
+
+        private void SwitchSide()
+        {
+            foreach (var r in _sim.Regiments) r.Selected = false;
+            _player = 1 - _player;
+            _sim.AiTeam[_player] = false;
+            _sim.AiTeam[1 - _player] = _aiOn;
+        }
+
+        // ================================================================== drawing
+
+        private static readonly Color[] TeamColor = { new Color(0.2f, 0.33f, 0.68f), new Color(0.7f, 0.16f, 0.12f) };
+
+        private void CreateVisuals()
+        {
+            _root = new GameObject("WarTrial");
+            var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            _cube = tmp.GetComponent<MeshFilter>().sharedMesh;
+            Destroy(tmp);
+            for (int t = 0; t < 2; t++)
+            {
+                for (int u = 0; u < 4; u++)
+                {
+                    float k = u == 0 ? 0.8f : u == 1 ? 1f : u == 2 ? 1.25f : 0.65f;
+                    var c = TeamColor[t] * k;
+                    c.a = 1f;
+                    _mats[t, u] = Instanced(MaterialFactory.Lit(c));
+                }
+                var dc = TeamColor[t] * 0.35f;
+                dc.a = 1f;
+                _corpseMat[t] = Instanced(MaterialFactory.Lit(dc));
+            }
+            _arrowMat = Instanced(MaterialFactory.Unlit(new Color(0.15f, 0.12f, 0.1f)));
+            _selMat = Instanced(MaterialFactory.Unlit(new Color(1f, 0.85f, 0.2f)));
+            _dragLine = NewLine("FrontLine", new Color(1f, 0.85f, 0.2f), 0.5f);
+            _dragLine.enabled = false;
+        }
+
+        private static Material Instanced(Material shared)
+        {
+            var m = MaterialFactory.Instance(shared);
+            m.enableInstancing = true;
+            return m;
+        }
+
+        private LineRenderer NewLine(string name, Color c, float width)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(_root.transform, false);
+            var lr = go.AddComponent<LineRenderer>();
+            lr.positionCount = 2;
+            lr.useWorldSpace = true;
+            lr.widthMultiplier = width;
+            lr.sharedMaterial = MaterialFactory.Unlit(c);
+            lr.shadowCastingMode = ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            return lr;
+        }
+
+        /// <summary>Submits this frame's soldier / arrow meshes (also for previews rendered by hand).</summary>
+        public void Draw()
+        {
+            if (_sim == null || _cube == null) return;
+            // soldiers by team and type
+            for (int t = 0; t < 2; t++)
+            for (int u = 0; u < 4; u++)
+            {
+                var rp = new RenderParams(_mats[t, u]) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
+                _batch.Clear();
+                bool cav = u == (int)UnitType.Cavalry;
+                var size = cav ? new Vector3(0.5f, 1f, 1.1f) : new Vector3(0.42f, 0.75f, 0.42f);
+                for (int i = 0; i < _sim.Count; i++)
+                {
+                    if (_sim.Alive[i] == 0 || _sim.Team[i] != t || _sim.Type[i] != u) continue;
+                    var p = _sim.Pos[i];
+                    var v = _sim.Vel[i];
+                    var reg = _sim.Regiments[_sim.Reg[i]];
+                    var f = math.lengthsq(v) > 0.3f ? math.normalize(v) : reg.Facing;
+                    var rot = Quaternion.LookRotation(new Vector3(f.x, 0f, f.y));
+                    _batch.Add(Matrix4x4.TRS(new Vector3(p.x, size.y * 0.5f, p.y), rot, size));
+                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _cube, 0, _batch); _batch.Clear(); }
+                }
+                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _cube, 0, _batch);
+            }
+            // the fallen
+            for (int t = 0; t < 2; t++)
+            {
+                var rp = new RenderParams(_corpseMat[t]) { shadowCastingMode = ShadowCastingMode.Off };
+                _batch.Clear();
+                for (int k = 0; k < _sim.Corpses.Count; k++)
+                {
+                    var c = _sim.Corpses[k];
+                    if (c.team != t) continue;
+                    float ang = (k * 137.5f) % 360f;
+                    _batch.Add(Matrix4x4.TRS(new Vector3(c.pos.x, 0.04f, c.pos.y), Quaternion.Euler(0f, ang, 0f), new Vector3(0.4f, 0.08f, 0.75f)));
+                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _cube, 0, _batch); _batch.Clear(); }
+                }
+                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _cube, 0, _batch);
+            }
+            // arrows in flight
+            {
+                var rp = new RenderParams(_arrowMat) { shadowCastingMode = ShadowCastingMode.Off };
+                _batch.Clear();
+                foreach (var a in _sim.Arrows)
+                {
+                    float u = Mathf.Clamp01(a.T / a.Duration);
+                    float dist = math.distance(a.From, a.To);
+                    float arc = dist * 0.18f;
+                    var p = math.lerp(a.From, a.To, u);
+                    float h = 1.2f + 4f * arc * u * (1f - u);
+                    float dh = 4f * arc * (1f - 2f * u) / math.max(0.1f, dist);
+                    var d = math.normalizesafe(a.To - a.From);
+                    var dir = new Vector3(d.x, dh, d.y);
+                    _batch.Add(Matrix4x4.TRS(new Vector3(p.x, h, p.y), Quaternion.LookRotation(dir), new Vector3(0.06f, 0.06f, 0.7f)));
+                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _cube, 0, _batch); _batch.Clear(); }
+                }
+                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _cube, 0, _batch);
+            }
+            // selected regiments: a marker at the target front and a line to it
+            int line = 0;
+            foreach (var r in _sim.Regiments)
+            {
+                if (!r.Selected || r.Alive == 0 || r.Team != _player) continue;
+                if (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Retreat)
+                {
+                    var right = new float2(r.TargetFacing.y, -r.TargetFacing.x);
+                    float half = r.Files * UnitStats.For(r.Type).Spacing * 0.5f;
+                    var lr = OrderLine(line++);
+                    lr.SetPosition(0, new Vector3(r.Target.x - right.x * half, 0.25f, r.Target.y - right.y * half));
+                    lr.SetPosition(1, new Vector3(r.Target.x + right.x * half, 0.25f, r.Target.y + right.y * half));
+                }
+            }
+            for (int k = line; k < _orderLines.Count; k++) _orderLines[k].enabled = false;
+        }
+
+        private LineRenderer OrderLine(int k)
+        {
+            while (_orderLines.Count <= k) _orderLines.Add(NewLine("Order", new Color(0.95f, 0.8f, 0.25f), 0.35f));
+            _orderLines[k].enabled = true;
+            return _orderLines[k];
+        }
+
+        // ================================================================== GUI
+
+        private static Texture2D Solid(Color c)
+        {
+            var t = new Texture2D(1, 1);
+            t.SetPixel(0, 0, c);
+            t.Apply();
+            return t;
+        }
+
+        private void EnsureStyles()
+        {
+            if (_box != null) return;
+            _bgTex = Solid(new Color(0.12f, 0.09f, 0.06f, 0.85f));
+            _blueTex = Solid(new Color(0.16f, 0.27f, 0.55f, 0.92f));
+            _redTex = Solid(new Color(0.58f, 0.14f, 0.1f, 0.92f));
+            _selTex = Solid(new Color(0.85f, 0.68f, 0.12f, 0.95f));
+            _box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, padding = new RectOffset(14, 14, 10, 10) };
+            _box.normal.background = _bgTex;
+            _label = new GUIStyle(GUI.skin.label) { fontSize = 16, richText = true, wordWrap = true };
+            _label.normal.textColor = new Color(0.95f, 0.9f, 0.8f);
+            _big = new GUIStyle(_label) { fontSize = 24, fontStyle = FontStyle.Bold };
+            _button = new GUIStyle(GUI.skin.button) { fontSize = 15, fontStyle = FontStyle.Bold };
+            _banner = new GUIStyle(GUI.skin.box) { fontSize = 12, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, padding = new RectOffset(4, 4, 2, 2) };
+            _banner.normal.textColor = Color.white;
+        }
+
+        private void Remember(Rect r) => _guiRects.Add(new Rect(r.x * _gui, r.y * _gui, r.width * _gui, r.height * _gui));
+
+        private void OnGUI()
+        {
+            if (!HordeBridge.IsReady) return;
+            GUI.depth = -10;
+            EnsureStyles();
+            _gui = Mathf.Max(0.75f, Screen.height / 1080f);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(_gui, _gui, 1f));
+            float sw = Screen.width / _gui, sh = Screen.height / _gui;
+
+            if (!Active)
+            {
+                if (CanStart() || (HordeBridge.IsReady && !TrialMode.Active && HordeBridge.MapState.HasCity == 1 &&
+                                   HordeBridge.CurrentCity != null && HordeBridge.Game.Phase == GamePhase.Preparation))
+                {
+                    if (GUI.Button(new Rect(16f, 150f, 190f, 36f), "Savaş denemesi [U]", _button)) Begin();
+                }
+                return;
+            }
+            _guiRects.Clear();
+
+            // banners over the regiments (click = select)
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                foreach (var r in _sim.Regiments)
+                {
+                    if (r.Alive == 0) continue;
+                    var s = cam.WorldToScreenPoint(new Vector3(r.Centroid.x, 3f, r.Centroid.y));
+                    if (s.z <= 0f) continue;
+                    var rect = new Rect(s.x / _gui - 34f, (Screen.height - s.y) / _gui - 12f, 68f, 22f);
+                    _banner.normal.background = r.Selected ? _selTex : r.Team == 0 ? _blueTex : _redTex;
+                    string mark = r.Order == RegimentOrder.Charge ? "»" : r.Order == RegimentOrder.Retreat ? "«" : r.Engaged ? " !" : "";
+                    if (GUI.Button(rect, $"{UnitStats.ShortTr(r.Type)} {r.Alive}{mark}", _banner) && r.Team == _player)
+                    {
+                        bool add = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
+                        if (!add) foreach (var o in _sim.Regiments) o.Selected = false;
+                        r.Selected = !add || !r.Selected;
+                    }
+                    Remember(rect);
+                }
+            }
+
+            // left panel
+            var panel = new Rect(12f, 12f, 360f, 250f);
+            Remember(panel);
+            GUI.Box(panel, GUIContent.none, _box);
+            GUILayout.BeginArea(new Rect(panel.x + 14f, panel.y + 10f, panel.width - 28f, panel.height - 20f));
+            GUILayout.Label("SAVAŞ DENEMESİ", _big);
+            GUILayout.Label($"{(_paused ? "<b>DURAKLADI</b> (Boşluk)" : $"Hız ×{Speeds[_speedIndex]:0}")}   Süre {Mathf.FloorToInt(_sim.Time / 60f)}:{Mathf.FloorToInt(_sim.Time % 60f):00}", _label);
+            GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
+            GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>   Rakip YZ: {(_aiOn ? "açık" : "kapalı")}", _label);
+            GUILayout.Space(4f);
+            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Düşmana sağ tık: saldır · C hücum · H dur · R geri çekil · Tab taraf değiştir · Orta tuş: kamera</size>", _label);
+            GUILayout.EndArea();
+
+            // bottom bar
+            string[] labels = { "Hücum [C]", "Dur [H]", "Geri çekil [R]", _paused ? "Devam" : "Duraklat", $"Hız ×{Speeds[(_speedIndex + 1) % Speeds.Length]:0}", _aiOn ? "YZ: açık" : "YZ: kapalı", "Taraf [Tab]", "Yeniden", "Çık" };
+            float bw = 118f, gap = 8f, total = labels.Length * bw + (labels.Length - 1) * gap;
+            float bx = sw * 0.5f - total * 0.5f, by = sh - 54f;
+            Remember(new Rect(bx, by, total, 42f));
+            for (int k = 0; k < labels.Length; k++)
+            {
+                if (!GUI.Button(new Rect(bx + k * (bw + gap), by, bw, 42f), labels[k], _button)) continue;
+                switch (k)
+                {
+                    case 0: ForSelected(r => _sim.OrderCharge(r)); break;
+                    case 1: ForSelected(r => _sim.OrderHold(r)); break;
+                    case 2: ForSelected(r => _sim.OrderRetreat(r)); break;
+                    case 3: _paused = !_paused; break;
+                    case 4: _speedIndex = (_speedIndex + 1) % Speeds.Length; break;
+                    case 5: _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; break;
+                    case 6: SwitchSide(); break;
+                    case 7: Stop(); Begin(); return;
+                    case 8: Stop(); return;
+                }
+            }
+
+            // drag box
+            if (_leftDown && Mouse.current != null)
+            {
+                var a = _leftStartScreen;
+                var b = Mouse.current.position.ReadValue();
+                if ((a - b).magnitude >= 8f)
+                {
+                    var r = Rect.MinMaxRect(Mathf.Min(a.x, b.x) / _gui, (Screen.height - Mathf.Max(a.y, b.y)) / _gui,
+                        Mathf.Max(a.x, b.x) / _gui, (Screen.height - Mathf.Min(a.y, b.y)) / _gui);
+                    GUI.Box(r, GUIContent.none);
+                }
+            }
+
+            if (_over)
+            {
+                var rr = new Rect(sw * 0.5f - 200f, sh * 0.5f - 70f, 400f, 120f);
+                Remember(rr);
+                GUI.Box(rr, GUIContent.none, _box);
+                GUILayout.BeginArea(new Rect(rr.x + 16f, rr.y + 12f, rr.width - 32f, rr.height - 24f));
+                GUILayout.Label(_winner == _player ? "Zafer!" : _winner < 0 ? "Berabere" : "Yenilgi", _big);
+                GUILayout.Label($"Kayıplar: Mavi {_sim.Losses[0]}, Kırmızı {_sim.Losses[1]}", _label);
+                GUILayout.EndArea();
+            }
+        }
+    }
+}

@@ -37,6 +37,9 @@ namespace HordeSimulator.Presentation
         private float _shakeTime;
 
         /// <summary>Shakes the camera: 0.2 a thud, 0.5 a building coming down, 1 the biggest moment.</summary>
+        /// <summary>False while right click gives orders (war trial): the middle button pans instead.</summary>
+        public static bool RightButtonPans = true;
+
         public static void Shake(float amount) => _trauma = Mathf.Clamp01(_trauma + amount);
 
         private void Start()
@@ -75,7 +78,7 @@ namespace HordeSimulator.Presentation
                 if (Mathf.Abs(scroll) > 0.01f)
                     distance *= 1f - Mathf.Sign(scroll) * zoomSpeed;
 
-                if (mouse.rightButton.isPressed)
+                if (RightButtonPans ? mouse.rightButton.isPressed : mouse.middleButton.isPressed)
                 {
                     Vector2 delta = mouse.delta.ReadValue();
                     focus -= rot * new Vector3(delta.x, 0f, delta.y) * (distance / 900f);

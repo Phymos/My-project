@@ -74,9 +74,9 @@ namespace HordeSimulator.Presentation
         private void LateUpdate()
         {
             // fire trial: plain map (no safe-zone tint, no horde carpet, no spawn overlay)
-            if (FireTrial.Active != _fireHidden)
+            if (TrialMode.Active != _fireHidden)
             {
-                _fireHidden = FireTrial.Active;
+                _fireHidden = TrialMode.Active;
                 if (_terrainMaterial != null && _terrainMaterial.HasProperty("_SafeAmount"))
                 {
                     _terrainMaterial.SetFloat("_SafeAmount", _fireHidden ? 0f : 0.3f);

@@ -1,0 +1,104 @@
+using Unity.Mathematics;
+
+namespace HordeSimulator.War
+{
+    // Medieval siege warfare (Docs/specs/2026-11-22-ortacag-kusatma-savasi-tasarim.md), milestone M1:
+    // regiments, formations and the physics of a melee. Units are in grid cells (2.5 m) and seconds.
+
+    public enum UnitType : byte { Shield = 0, Spear = 1, Archer = 2, Cavalry = 3 }
+
+    public enum RegimentOrder : byte
+    {
+        Hold = 0,     // stand in formation where the anchor is
+        Move = 1,     // march the anchor to Target, then face TargetFacing
+        Charge = 2,   // march at the nearest enemy regiment, break ranks on contact and fight
+        Retreat = 3   // march back to the home point (formation kept loose, faster)
+    }
+
+    /// <summary>Per-type numbers. Speeds in cells / s, damage in hit points, times in seconds.</summary>
+    public struct UnitStats
+    {
+        public float Health;
+        public float Attack;
+        public float AttackCooldown;
+        public float Reach;          // melee reach (cells, centre to centre)
+        public float Speed;
+        public float Mass;           // how hard it is to push (and how hard it pushes)
+        public float FrontBlock;     // share of melee / arrow damage stopped from the front (shield)
+        public float Spacing;        // distance between files / ranks in formation
+        public float Range;          // archers: shooting range (0 = none)
+        public float ShootCooldown;
+        public float ArrowDamage;
+        public float ChargeBonus;    // multiplier on a hit delivered at speed (cavalry)
+        public float VsCavalry;      // multiplier against cavalry (spears)
+
+        public static UnitStats For(UnitType t) => t switch
+        {
+            UnitType.Shield => new UnitStats
+            {
+                Health = 100f, Attack = 9f, AttackCooldown = 1.1f, Reach = 0.95f, Speed = 1.3f, Mass = 1.4f,
+                FrontBlock = 0.65f, Spacing = 0.8f, VsCavalry = 1f, ChargeBonus = 1f
+            },
+            UnitType.Spear => new UnitStats
+            {
+                Health = 90f, Attack = 11f, AttackCooldown = 1.2f, Reach = 1.4f, Speed = 1.35f, Mass = 1.1f,
+                FrontBlock = 0.2f, Spacing = 0.8f, VsCavalry = 2.5f, ChargeBonus = 1f
+            },
+            UnitType.Archer => new UnitStats
+            {
+                Health = 70f, Attack = 5f, AttackCooldown = 1.4f, Reach = 0.85f, Speed = 1.4f, Mass = 0.9f,
+                FrontBlock = 0f, Spacing = 0.95f, Range = 24f, ShootCooldown = 3.5f, ArrowDamage = 14f,
+                VsCavalry = 1f, ChargeBonus = 1f
+            },
+            _ => new UnitStats
+            {
+                Health = 160f, Attack = 14f, AttackCooldown = 1.0f, Reach = 1.05f, Speed = 3.6f, Mass = 3.5f,
+                FrontBlock = 0.1f, Spacing = 1.25f, ChargeBonus = 3f, VsCavalry = 1f
+            }
+        };
+
+        public static string NameTr(UnitType t) => t switch
+        {
+            UnitType.Shield => "Kalkanlı piyade",
+            UnitType.Spear => "Mızraklı",
+            UnitType.Archer => "Okçu",
+            _ => "Süvari"
+        };
+
+        public static string ShortTr(UnitType t) => t switch
+        {
+            UnitType.Shield => "KAL",
+            UnitType.Spear => "MZR",
+            UnitType.Archer => "OKÇ",
+            _ => "SÜV"
+        };
+    }
+
+    /// <summary>A regiment: a few hundred soldiers that obey one order and keep one formation.</summary>
+    public class Regiment
+    {
+        public int Id;
+        public int Team;                 // 0 = blue (player by default), 1 = red
+        public UnitType Type;
+        public int[] Members;            // soldier indices, fixed at creation (dead ones are skipped)
+        public int Alive;
+        public int Initial;
+
+        public float2 Anchor;            // front-centre of the formation
+        public float2 Facing = new float2(0f, 1f);
+        public int Files = 20;           // soldiers per rank the player asked for
+        public int FilesNow = 20;        // what fits the street right here
+        public RegimentOrder Order;
+        public float2 Target;
+        public float2 TargetFacing = new float2(0f, 1f);
+        public int ChargeTarget = -1;    // regiment id being charged
+        public float2 Home;
+        public bool Engaged;             // soldiers are in melee contact
+        public bool Selected;
+        public float2 Centroid;
+
+        public int[] Field;              // distance (steps) to Target over walkable cells; null = none
+        public float FieldAge;
+        public float RepathTimer;
+    }
+}

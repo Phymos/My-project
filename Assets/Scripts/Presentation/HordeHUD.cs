@@ -107,7 +107,7 @@ namespace HordeSimulator.Presentation
 
         private void Update()
         {
-            if (!HordeBridge.IsReady || FireTrial.Active) return;
+            if (!HordeBridge.IsReady || TrialMode.Active) return;
             HordeBridge.Sync();
             var game = HordeBridge.Game;
             var kb = Keyboard.current;
@@ -189,7 +189,7 @@ namespace HordeSimulator.Presentation
 
         private void OnGUI()
         {
-            if (FireTrial.Active) return;
+            if (TrialMode.Active) return;
             EnsureStyles();
             _scale = Mathf.Max(0.75f, Screen.height / 1080f);
             GUI.matrix = Matrix4x4.Scale(new Vector3(_scale, _scale, 1f));
