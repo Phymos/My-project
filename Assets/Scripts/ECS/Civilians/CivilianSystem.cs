@@ -12,8 +12,8 @@ namespace HordeSimulator.ECS
     ///    (the defense lets its people in), buildings are not. Rebuilt when the castle is rebuilt or a shelter falls;
     ///  * after a short reaction delay each civilian runs down the field; reaching a door = hiding inside
     ///    (<see cref="WallSegment.Occupants"/>);
-    ///  * horde units in the same cell catch them: p = 1 − e^(−rate·units·dt) → biomass (the single
-    ///    "caught" point where infection can be added later);
+    ///  * horde units in the same cell catch them: p = 1 − e^(−rate·units·dt) → biomass, and (share
+    ///    <see cref="GameConfig.CivilianRecruitShare"/>) the caught civilian rises as a new horde unit on the spot;
     ///  * a shelter that falls releases its occupants around it; they run to another shelter;
     ///  * when no shelter stands any more the field leads to the window edge instead: civilians who reach it
     ///    escape (<see cref="GameState.CiviliansEscaped"/>, no biomass), so the horde has to cut them off.
@@ -88,6 +88,11 @@ namespace HordeSimulator.ECS
 
             float dt = SystemAPI.Time.DeltaTime;
             var ecb = new EntityCommandBuffer(Allocator.Temp);
+            // caught civilians join the horde: the horde starts small and grows by eating the city
+            var prefab = SystemAPI.HasSingleton<SpawnSettingsComponent>() ? SystemAPI.GetSingleton<SpawnSettingsComponent>().UnitPrefab : Entity.Null;
+            bool recruit = config.CivilianRecruitShare > 0f && prefab != Entity.Null && state.EntityManager.Exists(prefab)
+                           && state.EntityManager.HasComponent<UnitState>(prefab);
+            var upgrades = SystemAPI.HasSingleton<HordeUpgrades>() ? SystemAPI.GetSingleton<HordeUpgrades>() : HordeUpgrades.Default;
             var random = Random.CreateFromIndex((uint)(game.BattleTime * 1000f) + 7u);
             int sheltered = game.CiviliansSheltered, alive = game.CiviliansAlive, caught = game.CiviliansCaught;
             int escaped = game.CiviliansEscaped;
@@ -144,6 +149,19 @@ namespace HordeSimulator.ECS
                     if (roll < 1f - math.exp(-config.CivilianCatchRate * units * dt))
                     {
                         ecb.DestroyEntity(entity);
+                        if (recruit && random.NextFloat() < config.CivilianRecruitShare)
+                        {
+                            var u = ecb.Instantiate(prefab);
+                            ecb.SetComponent(u, LocalTransform.FromPositionRotationScale(new float3(p.x, 0.25f, p.z), quaternion.identity, config.UnitScale));
+                            ecb.SetComponent(u, new UnitComponent
+                            {
+                                Speed = random.NextFloat(config.UnitMinSpeed, config.UnitMaxSpeed) * upgrades.SpeedMul,
+                                IsAlive = 1
+                            });
+                            ecb.SetComponent(u, new UnitHealth { Value = config.UnitBaseHealth * upgrades.HealthMul });
+                            ecb.SetComponent(u, new UnitModifiers { Seed = random.NextUInt() | 1u });
+                            ecb.SetComponent(u, new UnitState { Cell = idx, AttackCell = -1 });
+                        }
                         caught++;
                         alive--;
                         continue;

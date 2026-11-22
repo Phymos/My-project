@@ -93,6 +93,7 @@ namespace HordeSimulator.ECS
         public float RoundCarryFraction;
         public float HordeGrowthPerRound;    // city siege: +x base units per round (0.25 = +25%)     // share of the surviving horde that joins the next round (İş 4e balance)
         public float BiomassPerCivilian;
+        public float CivilianRecruitShare;   // share of caught civilians who rise as new horde units on the spot
 
         public static GameConfig Default => new GameConfig
         {
@@ -168,7 +169,8 @@ namespace HordeSimulator.ECS
             CityArcherMul = 2f,
             ShelterArchers = 4,
             CityShelterHealthMul = 1.5f,
-            BiomassPerCivilian = 0.3f
+            BiomassPerCivilian = 0.3f,
+            CivilianRecruitShare = 1f
         };
     }
 
