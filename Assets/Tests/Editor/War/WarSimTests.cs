@@ -82,24 +82,6 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
-        public void Advance_KeepsTheLineAndStopsAtAWall()
-        {
-            int w = 80;
-            var walk = Open(w, w);
-            for (int x = 0; x < w; x++) walk[60 * w + x] = false; // a wall across the field at z = 60
-            using var sim = new WarSim(walk, w, w);
-            sim.AddRegiment(0, UnitType.Shield, 100, new float2(40, 30), new float2(0, 1), 20);
-            sim.Build();
-            var r = sim.Regiments[0];
-            sim.OrderAdvance(r);
-            for (int s = 0; s < 30 * 60 && r.Order == RegimentOrder.Advance; s++) sim.Step(1f / 30f);
-            Assert.AreEqual(RegimentOrder.Hold, r.Order, "stopped");
-            Assert.Greater(r.Anchor.y, 55f, "walked up to the wall");
-            Assert.Greater(math.dot(r.Facing, new float2(0, 1)), 0.99f, "still facing forward");
-            Assert.AreEqual(20, r.FilesNow, "still a line, not a column");
-        }
-
-        [Test]
         public void Move_AroundABuilding_NobodyIsLeftBehind()
         {
             int w = 100;
@@ -118,6 +100,38 @@ namespace HordeSimulator.Tests
             int behind = 0;
             for (int i = 0; i < sim.Count; i++) if (math.distance(sim.Pos[i], sim.Slot[i]) > 3f) behind++;
             Assert.AreEqual(0, behind, "everyone reached a place in the formation");
+        }
+
+        [Test]
+        public void Detach_SplitAndMerge_KeepEverySoldier()
+        {
+            using var sim = new WarSim(Open(120, 120), 120, 120);
+            sim.AddRegiment(0, UnitType.Spear, 80, new float2(60, 60), new float2(0, 1), 16);
+            sim.Build();
+            var r = sim.Regiments[0];
+            var some = new System.Collections.Generic.List<int>();
+            for (int k = 0; k < 30; k++) some.Add(r.Members[k]);
+            var det = sim.Detach(r, some);
+            Assert.IsNotNull(det);
+            Assert.AreEqual(50, r.Alive);
+            Assert.AreEqual(30, det.Alive);
+            foreach (int i in det.Members) Assert.AreEqual(det.Id, sim.Reg[i]);
+
+            // the detachment marches off on its own
+            sim.OrderMove(det, new float2(30, 90), new float2(0, 1));
+            for (int s = 0; s < 30 * 60 && det.Order != RegimentOrder.Hold; s++) sim.Step(1f / 30f);
+            Assert.Less(math.distance(det.Centroid, new float2(30, 90)), 6f);
+            Assert.Less(math.distance(r.Centroid, new float2(60, 60)), 6f, "the rest stayed");
+
+            var half = sim.SplitHalf(r);
+            Assert.IsNotNull(half);
+            Assert.AreEqual(50, r.Alive + half.Alive);
+
+            var merged = sim.Merge(new[] { r, half, det });
+            Assert.AreEqual(80, merged.Alive, "all back together");
+            int inMerged = 0;
+            for (int i = 0; i < sim.Count; i++) if (sim.Reg[i] == merged.Id) inMerged++;
+            Assert.AreEqual(80, inMerged);
         }
 
         [Test]

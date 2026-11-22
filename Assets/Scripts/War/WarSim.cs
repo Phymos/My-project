@@ -94,10 +94,16 @@ namespace HordeSimulator.War
             _pending.Add((team, type, count, anchor, math.normalizesafe(facing, new float2(0f, 1f)), files));
         }
 
+        /// <summary>Regiments the battle can hold, detachments included (each one owns two W*H fields).</summary>
+        private int _capacity;
+        public const int ExtraRegiments = 24;
+        public int Capacity => _capacity;
+
         public void Build()
         {
             int n = 0;
             foreach (var p in _pending) n += p.count;
+            _capacity = math.max(1, _pending.Count + ExtraRegiments);
             Count = n;
             Pos = new NativeArray<float2>(n, Allocator.Persistent);
             Vel = new NativeArray<float2>(n, Allocator.Persistent);
@@ -112,22 +118,22 @@ namespace HordeSimulator.War
             ShootCd = new NativeArray<float>(n, Allocator.Persistent);
             _newPos = new NativeArray<float2>(n, Allocator.Persistent);
             _newVel = new NativeArray<float2>(n, Allocator.Persistent);
-            _regFacing = new NativeArray<float2>(math.max(1, _pending.Count), Allocator.Persistent);
-            _regBraced = new NativeArray<byte>(math.max(1, _pending.Count), Allocator.Persistent);
+            _regFacing = new NativeArray<float2>(_capacity, Allocator.Persistent);
+            _regBraced = new NativeArray<byte>(_capacity, Allocator.Persistent);
             _next = new NativeArray<int>(n, Allocator.Persistent);
             _head = new NativeArray<int>(W * H, Allocator.Persistent);
             _walk = new NativeArray<byte>(W * H, Allocator.Persistent);
             for (int i = 0; i < W * H; i++) _walk[i] = (byte)(_walkManaged[i] ? 1 : 0);
-            _regContact = new NativeArray<int>(math.max(1, _pending.Count), Allocator.Persistent);
-            _hits = new NativeArray<int>(math.max(1, _pending.Count), Allocator.Persistent);
-            _fields = new NativeArray<int>(math.max(1, _pending.Count) * W * H, Allocator.Persistent);
-            _form = new NativeArray<int>(math.max(1, _pending.Count) * W * H, Allocator.Persistent);
+            _regContact = new NativeArray<int>(_capacity, Allocator.Persistent);
+            _hits = new NativeArray<int>(_capacity, Allocator.Persistent);
+            _fields = new NativeArray<int>(_capacity * W * H, Allocator.Persistent);
+            _form = new NativeArray<int>(_capacity * W * H, Allocator.Persistent);
             _queue = new NativeArray<int>(W * H, Allocator.Persistent);
-            _slotTimer = new float[math.max(1, _pending.Count)];
-            _formCell = new int[math.max(1, _pending.Count)];
-            _formTimer = new float[math.max(1, _pending.Count)];
-            _slotOrder = new int[math.max(1, _pending.Count)][];
-            _reorderTimer = new float[math.max(1, _pending.Count)];
+            _slotTimer = new float[_capacity];
+            _formCell = new int[_capacity];
+            _formTimer = new float[_capacity];
+            _slotOrder = new int[_capacity][];
+            _reorderTimer = new float[_capacity];
             _deadNow = new NativeList<float2>(64, Allocator.Persistent);
             _deadTeam = new NativeList<byte>(64, Allocator.Persistent);
             _stats = new NativeArray<UnitStats>(4, Allocator.Persistent);
@@ -198,23 +204,123 @@ namespace HordeSimulator.War
             for (int k = 1; k < points.Count; k++) r.Waypoints.Add(SnapWalkable(points[k]));
         }
 
-        /// <summary>One more point at the end of the current march (or a march to it).</summary>
-        public void OrderAppend(Regiment r, float2 point, float2 facing)
+        // ============================================================ detachments
+
+        /// <summary>
+        /// The given soldiers leave their regiment and form a new one where they stand (same type, same
+        /// facing, holding). Returns it, or null when nothing would change or there is no room.
+        /// </summary>
+        public Regiment Detach(Regiment from, IList<int> soldiers)
         {
-            if (r.Order != RegimentOrder.Move) { OrderMove(r, point, facing); return; }
-            r.Waypoints.Add(SnapWalkable(point));
-            r.TargetFacing = math.normalizesafe(facing, r.TargetFacing);
+            if (from == null || Regiments.Count >= _capacity) return null;
+            var take = new HashSet<int>();
+            foreach (int i in soldiers)
+                if (i >= 0 && i < Count && Alive[i] == 1 && Reg[i] == from.Id) take.Add(i);
+            int aliveFrom = 0;
+            foreach (int i in from.Members) if (Alive[i] == 1) aliveFrom++;
+            if (take.Count == 0 || take.Count >= aliveFrom) return null;
+
+            var keep = new List<int>();
+            var moved = new List<int>();
+            foreach (int i in from.Members)
+            {
+                if (take.Contains(i)) moved.Add(i);
+                else keep.Add(i);
+            }
+            from.Members = keep.ToArray();
+            _slotOrder[from.Id] = (int[])from.Members.Clone();
+
+            float2 c = 0f;
+            foreach (int i in moved) c += Pos[i];
+            c /= moved.Count;
+            var st = UnitStats.For(from.Type);
+            int files = math.clamp((int)math.round(math.sqrt(moved.Count * 2f)), 2, from.Files);
+            var r = new Regiment
+            {
+                Id = Regiments.Count, Team = from.Team, Type = from.Type, Members = moved.ToArray(), Alive = moved.Count,
+                Initial = moved.Count, Facing = from.Facing, TargetFacing = from.Facing, Files = files, FilesNow = files,
+                Home = from.Home, Order = RegimentOrder.Hold
+            };
+            // the new formation's front is in front of the group's centre
+            int ranks = (moved.Count + files - 1) / files;
+            r.Anchor = SnapWalkable(c + from.Facing * (ranks * st.Spacing * 0.5f));
+            r.Target = r.Anchor;
+            Regiments.Add(r);
+            foreach (int i in moved)
+            {
+                Reg[i] = r.Id;
+                Free[i] = 0;
+            }
+            _slotOrder[r.Id] = (int[])r.Members.Clone();
+            _regContact[r.Id] = 0;
+            _formCell[r.Id] = -1;
+            SetFieldTo(r, r.Anchor);
+            BuildFormField(r);
+            FitFiles(r);
+            ReorderSlots(r);
+            AssignSlots(r);
+            ReorderSlots(from);
+            AssignSlots(from);
+            Recount();
+            return r;
         }
 
-        /// <summary>Step forward in line, the way the front faces, until a building or the enemy stops it.</summary>
-        public void OrderAdvance(Regiment r)
+        /// <summary>Splits a regiment down the middle of its front: the left half becomes a new regiment.</summary>
+        public Regiment SplitHalf(Regiment r)
         {
-            r.Order = RegimentOrder.Advance;
-            r.ChargeTarget = -1;
-            r.Waypoints.Clear();
-            r.TargetFacing = r.Facing;
-            foreach (int i in r.Members) Free[i] = 0;
-            r.Broken = false;
+            if (r == null || r.Alive < 4) return null;
+            var right = new float2(r.Facing.y, -r.Facing.x);
+            var alive = new List<int>();
+            foreach (int i in r.Members) if (Alive[i] == 1) alive.Add(i);
+            alive.Sort((a, b) => math.dot(Pos[a] - r.Anchor, right).CompareTo(math.dot(Pos[b] - r.Anchor, right)));
+            var left = alive.GetRange(0, alive.Count / 2);
+            var half = Detach(r, left);
+            if (half != null)
+            {
+                // the two halves keep standing where they are
+                r.Files = r.FilesNow = math.max(2, r.Files / 2);
+                half.Files = half.FilesNow = r.Files;
+                var st = UnitStats.For(r.Type);
+                float w = r.Files * st.Spacing * 0.5f;
+                r.Anchor = r.Target = SnapWalkable(r.Anchor + right * w);
+                half.Anchor = half.Target = SnapWalkable(half.Anchor - right * 0f);
+                SetFieldTo(r, r.Anchor);
+                BuildFormField(r);
+            }
+            return half;
+        }
+
+        /// <summary>Merges regiments of one team and type into the largest of them. Returns it.</summary>
+        public Regiment Merge(IList<Regiment> group)
+        {
+            Regiment into = null;
+            foreach (var g in group) if (g != null && g.Alive > 0 && (into == null || g.Alive > into.Alive)) into = g;
+            if (into == null) return null;
+            var members = new List<int>(into.Members);
+            int files = into.Files;
+            foreach (var g in group)
+            {
+                if (g == null || g == into || g.Alive == 0 || g.Team != into.Team || g.Type != into.Type) continue;
+                foreach (int i in g.Members)
+                {
+                    members.Add(i);
+                    Reg[i] = into.Id;
+                    Free[i] = 0;
+                }
+                files += g.Files;
+                g.Members = new int[0];
+                g.Alive = 0;
+                g.Selected = false;
+                _slotOrder[g.Id] = g.Members;
+            }
+            into.Members = members.ToArray();
+            into.Files = math.clamp(files, 2, 40);
+            _slotOrder[into.Id] = (int[])into.Members.Clone();
+            FitFiles(into);
+            ReorderSlots(into);
+            AssignSlots(into);
+            Recount();
+            return into;
         }
 
         public void OrderHold(Regiment r)
@@ -399,9 +505,7 @@ namespace HordeSimulator.War
                     }
                 }
 
-                if (r.Order == RegimentOrder.Advance)
-                    AdvanceAnchor(r, st, dt);
-                else if (r.Order != RegimentOrder.Hold && r.Order != RegimentOrder.Charge || (r.Order == RegimentOrder.Charge && !r.Engaged))
+                if (r.Order != RegimentOrder.Hold && r.Order != RegimentOrder.Charge || (r.Order == RegimentOrder.Charge && !r.Engaged))
                     MarchAnchor(r, st, dt);
                 else if (r.Order == RegimentOrder.Hold)
                     r.Facing = Turn(r.Facing, r.TargetFacing, dt * 1.5f);
@@ -480,25 +584,6 @@ namespace HordeSimulator.War
             var next = r.Anchor + dir * step;
             if (Walkable(next)) r.Anchor = next;
             r.Facing = Turn(r.Facing, inLine ? r.TargetFacing : dir, dt * 2f);
-        }
-
-        private void AdvanceAnchor(Regiment r, UnitStats st, float dt)
-        {
-            if (r.Engaged) return; // the line has met the enemy: it fights where it stands
-            float lag = 0f;
-            int n = 0;
-            foreach (int i in r.Members)
-            {
-                if (Alive[i] == 0) continue;
-                lag += math.distance(Pos[i], Slot[i]);
-                if (++n >= 40) break;
-            }
-            lag = n > 0 ? lag / n : 0f;
-            float speed = st.Speed * 0.55f * math.saturate(1.4f - lag / 2f);
-            var next = r.Anchor + r.Facing * speed * dt;
-            // a building ahead of the front stops the advance
-            if (!Walkable(r.Anchor + r.Facing * 1.5f)) { var f = r.Facing; OrderHold(r); r.TargetFacing = f; return; }
-            r.Anchor = next;
         }
 
         private bool ClearLine(float2 a, float2 b)

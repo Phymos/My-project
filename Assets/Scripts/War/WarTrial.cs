@@ -15,8 +15,9 @@ namespace HordeSimulator.War
     /// Preparation screen like the fire trial; the zombie game's views hide meanwhile.
     ///
     /// Controls: left click / drag = select regiments, right click = march there, right drag = draw the
-    /// front line (width and facing), right click on an enemy = attack it, C charge, H hold, R retreat,
-    /// Space pause, Tab = command the other side. The middle mouse button pans the camera.
+    /// front line (width and facing), Ctrl + right drag = march along the drawn route, right click on an
+    /// enemy = attack it, H hold, Space pause. The middle mouse button pans the camera.
+    /// Developer keys: F9 commands the other side, F10 switches the opponent AI.
     /// </summary>
     public class WarTrial : MonoBehaviour
     {
@@ -43,6 +44,7 @@ namespace HordeSimulator.War
         private Vector2 _leftStartScreen;
         private float2 _rightStartWorld;
         private Vector2 _rightStartScreen;
+        private bool _leftAlt;
         private bool _pathMode;
         private readonly List<float2> _path = new List<float2>();
         private LineRenderer _pathLine;
@@ -253,22 +255,25 @@ namespace HordeSimulator.War
             {
                 if (kb.spaceKey.wasPressedThisFrame) _paused = !_paused;
                 if (kb.escapeKey.wasPressedThisFrame) { Stop(); return; }
-                if (kb.cKey.wasPressedThisFrame) ForSelected(r => _sim.OrderCharge(r));
                 if (kb.hKey.wasPressedThisFrame) ForSelected(r => _sim.OrderHold(r));
-                if (kb.rKey.wasPressedThisFrame) ForSelected(r => _sim.OrderRetreat(r));
-                if (kb.vKey.wasPressedThisFrame) ForSelected(r => _sim.OrderAdvance(r));
-                if (kb.tabKey.wasPressedThisFrame) SwitchSide();
+                if (kb.bKey.wasPressedThisFrame) SplitSelected();
+                if (kb.gKey.wasPressedThisFrame) MergeSelected();
+                // developer keys (testing): command the other side / switch the opponent AI
+                if (kb.f9Key.wasPressedThisFrame) SwitchSide();
+                if (kb.f10Key.wasPressedThisFrame) { _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; }
             }
             var mouse = Mouse.current;
             if (mouse == null) return;
             var mp = mouse.position.ReadValue();
             bool shift = kb != null && kb.shiftKey.isPressed;
 
-            if (mouse.leftButton.wasPressedThisFrame && !OverGui(mp)) { _leftDown = true; _leftStartScreen = mp; }
+            bool alt = kb != null && kb.altKey.isPressed;
+            if (mouse.leftButton.wasPressedThisFrame && !OverGui(mp)) { _leftDown = true; _leftStartScreen = mp; _leftAlt = alt; }
             if (mouse.leftButton.wasReleasedThisFrame && _leftDown)
             {
                 _leftDown = false;
                 if ((mp - _leftStartScreen).magnitude < 8f) ClickSelect(mp, shift);
+                else if (_leftAlt || alt) DetachBox(_leftStartScreen, mp);
                 else BoxSelect(_leftStartScreen, mp, shift);
             }
             bool ctrl = kb != null && kb.ctrlKey.isPressed;
@@ -298,7 +303,7 @@ namespace HordeSimulator.War
                     if (_pathLine != null) _pathLine.enabled = false;
                     if (math.distance(wp, _path[_path.Count - 1]) > 0.5f) _path.Add(wp);
                     if (_path.Count >= 2) OrderRoute(_path);
-                    else OrderPoint(wp, shift);
+                    else OrderPoint(wp);
                 }
             }
             else if (_rightDown && GroundPoint(mp, out var wNow))
@@ -318,7 +323,7 @@ namespace HordeSimulator.War
                     _rightDown = false;
                     if (_dragLine != null) _dragLine.enabled = false;
                     if (drag) OrderLine(_rightStartWorld, wNow);
-                    else OrderPoint(wNow, shift);
+                    else OrderPoint(wNow);
                 }
             }
             else if (mouse.rightButton.wasReleasedThisFrame) _rightDown = false;
@@ -381,20 +386,63 @@ namespace HordeSimulator.War
             }
         }
 
-        private void OrderPoint(float2 p, bool append = false)
+        /// <summary>
+        /// Alt + left drag: the soldiers inside the box leave their regiments and become detachments (one
+        /// per regiment they came from), which are then selected. A whole regiment in the box is just selected.
+        /// </summary>
+        private void DetachBox(Vector2 a, Vector2 b)
+        {
+            var cam = Camera.main;
+            if (cam == null) return;
+            var rect = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+            var byRegiment = new Dictionary<int, List<int>>();
+            for (int i = 0; i < _sim.Count; i++)
+            {
+                if (_sim.Alive[i] == 0 || _sim.Team[i] != _player) continue;
+                var p = _sim.Pos[i];
+                var sp = cam.WorldToScreenPoint(new Vector3(p.x, 0.3f, p.y));
+                if (sp.z <= 0f || !rect.Contains(new Vector2(sp.x, sp.y))) continue;
+                int r = _sim.Reg[i];
+                if (!byRegiment.TryGetValue(r, out var l)) byRegiment[r] = l = new List<int>();
+                l.Add(i);
+            }
+            if (byRegiment.Count == 0) return;
+            foreach (var reg in _sim.Regiments) reg.Selected = false;
+            foreach (var kv in byRegiment)
+            {
+                var from = _sim.Regiments[kv.Key];
+                var det = kv.Value.Count >= from.Alive ? from : _sim.Detach(from, kv.Value);
+                if (det != null) det.Selected = true;
+            }
+        }
+
+        /// <summary>B: every selected regiment splits down the middle of its front; both halves stay selected.</summary>
+        private void SplitSelected()
+        {
+            foreach (var r in Selected())
+            {
+                var half = _sim.SplitHalf(r);
+                if (half != null) half.Selected = true;
+            }
+        }
+
+        /// <summary>G: selected regiments of the same type become one (into the largest of each type).</summary>
+        private void MergeSelected()
+        {
+            var sel = Selected();
+            for (int t = 0; t < 4; t++)
+            {
+                var group = sel.FindAll(r => (int)r.Type == t);
+                if (group.Count < 2) continue;
+                var into = _sim.Merge(group);
+                if (into != null) into.Selected = true;
+            }
+        }
+
+        private void OrderPoint(float2 p)
         {
             var sel = Selected();
             if (sel.Count == 0) return;
-            if (append)
-            {
-                // Shift + right click: one more point on the route
-                foreach (var r in sel)
-                {
-                    var from = r.Waypoints.Count > 0 ? r.Waypoints[r.Waypoints.Count - 1] : r.Order == RegimentOrder.Move ? r.Target : r.Anchor;
-                    _sim.OrderAppend(r, p, math.normalizesafe(p - from, r.Facing));
-                }
-                return;
-            }
             var enemy = RegimentAt(p, 1 - _player);
             if (enemy != null)
             {
@@ -705,14 +753,14 @@ namespace HordeSimulator.War
             GUILayout.Label("SAVAŞ DENEMESİ", _big);
             GUILayout.Label($"{(_paused ? "<b>DURAKLADI</b> (Boşluk)" : $"Hız ×{Speeds[_speedIndex]:0}")}   Süre {Mathf.FloorToInt(_sim.Time / 60f)}:{Mathf.FloorToInt(_sim.Time % 60f):00}", _label);
             GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
-            GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>   Rakip YZ: {(_aiOn ? "açık" : "kapalı")}", _label);
+            GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>{(_aiOn ? "" : "   (rakip YZ kapalı)")}", _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Shift + sağ tık: ara nokta · Düşmana sağ tık: saldır · C hücum · V hat halinde ilerle · H dur · R geri çekil · Tab taraf · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık / sürükle: bölük seç · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · H dur · Alt + sol sürükle: askerleri ayır · B böl · G birleştir · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // bottom bar
-            string[] labels = { "Hücum [C]", "İlerle [V]", "Dur [H]", "Geri çekil [R]", _paused ? "Devam" : "Duraklat", $"Hız ×{Speeds[(_speedIndex + 1) % Speeds.Length]:0}", _aiOn ? "YZ: açık" : "YZ: kapalı", "Taraf [Tab]", "Yeniden", "Çık" };
-            float bw = 112f, gap = 6f, total = labels.Length * bw + (labels.Length - 1) * gap;
+            string[] labels = { "Dur [H]", "Böl [B]", "Birleştir [G]", _paused ? "Devam" : "Duraklat", $"Hız ×{Speeds[(_speedIndex + 1) % Speeds.Length]:0}", "Yeniden", "Çık" };
+            float bw = 130f, gap = 8f, total = labels.Length * bw + (labels.Length - 1) * gap;
             float bx = sw * 0.5f - total * 0.5f, by = sh - 54f;
             Remember(new Rect(bx, by, total, 42f));
             for (int k = 0; k < labels.Length; k++)
@@ -720,16 +768,13 @@ namespace HordeSimulator.War
                 if (!GUI.Button(new Rect(bx + k * (bw + gap), by, bw, 42f), labels[k], _button)) continue;
                 switch (k)
                 {
-                    case 0: ForSelected(r => _sim.OrderCharge(r)); break;
-                    case 1: ForSelected(r => _sim.OrderAdvance(r)); break;
-                    case 2: ForSelected(r => _sim.OrderHold(r)); break;
-                    case 3: ForSelected(r => _sim.OrderRetreat(r)); break;
-                    case 4: _paused = !_paused; break;
-                    case 5: _speedIndex = (_speedIndex + 1) % Speeds.Length; break;
-                    case 6: _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; break;
-                    case 7: SwitchSide(); break;
-                    case 8: Stop(); Begin(); return;
-                    case 9: Stop(); return;
+                    case 0: ForSelected(r => _sim.OrderHold(r)); break;
+                    case 1: SplitSelected(); break;
+                    case 2: MergeSelected(); break;
+                    case 3: _paused = !_paused; break;
+                    case 4: _speedIndex = (_speedIndex + 1) % Speeds.Length; break;
+                    case 5: Stop(); Begin(); return;
+                    case 6: Stop(); return;
                 }
             }
 

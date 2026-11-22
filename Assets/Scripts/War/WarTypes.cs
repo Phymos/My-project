@@ -12,8 +12,7 @@ namespace HordeSimulator.War
         Hold = 0,     // stand in formation where the anchor is
         Move = 1,     // march the anchor to Target, then face TargetFacing
         Charge = 2,   // march at the nearest enemy regiment, break ranks on contact and fight
-        Retreat = 3,  // march back to the home point
-        Advance = 4   // step forward in line, the way the front faces, until something blocks it
+        Retreat = 3   // march back to the home point (used by the AI; the player's retreat comes with morale)
     }
 
     /// <summary>Per-type numbers. Speeds in cells / s, damage in hit points, times in seconds.</summary>
@@ -81,7 +80,7 @@ namespace HordeSimulator.War
         public int Id;
         public int Team;                 // 0 = blue (player by default), 1 = red
         public UnitType Type;
-        public int[] Members;            // soldier indices, fixed at creation (dead ones are skipped)
+        public int[] Members;            // soldier indices (dead ones are skipped); changes when split or merged
         public int Alive;
         public int Initial;
 
