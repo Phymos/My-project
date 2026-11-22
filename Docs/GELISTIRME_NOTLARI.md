@@ -1,3 +1,5 @@
+> **22 Kasım 2026: yön değişti.** Bu belge rafa kalkan zombi sürüsü moduna ait. Güncel iş (ortaçağ kuşatma savaşı) için **`Docs/SAVAS_DURUM.md`** dosyasını oku.
+
 # Horde Simulator: Geliştirme Notları (Claude, 19 Kasım 2026)
 
 Bu belge, Yavuz yokken yapılan geliştirmeyi özetliyor: ne eklendi, nasıl çalışıyor, neler doğrulandı ve neler hâlâ açık.

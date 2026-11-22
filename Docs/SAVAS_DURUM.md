@@ -1,0 +1,200 @@
+# Ortaçağ Kuşatma Savaşı — Durum Belgesi
+
+Son güncelleme: 2026-11-22 · Dal: `claude/kusatma-dongusu` · Son commit: `d0a9858`
+
+Yeni bir sohbete başlarken **önce bu dosyayı oku**. Tasarımın tamamı: `Docs/specs/2026-11-22-ortacag-kusatma-savasi-tasarim.md`.
+Zombi sürüsü oyunu rafa kalktı (ZAR'a çok benziyordu, oyuncunun kontrolü azdı). Dosyaları ayrı bir mod olarak duruyor; yeni iş `Assets/Scripts/War/` altında.
+
+---
+
+## 1. Oyun ne
+
+Gerçek şehir haritalarında (OpenStreetMap) ortaçağ kuşatmaları:
+- Bölükler saf düzeninde, fiziksel olarak dövüşüyor.
+- Kontrol War of Dots'a benziyor ama daha ayrıntılı.
+
+Modlar:
+- **Tarihi sabit seviyeler:** ilki Rothenburg ob der Tauber.
+- **Şehir seçmeli serbest mod:** simetrik üsler ve mahalleler, tutulan mahallelerden takviye; ekonomi yok.
+
+Oyun kuralları:
+- Önce yapay zekâya karşı tek kişilik oynanıyor; duraklatma serbest. Çevrim içi belki ileride.
+- Kuleler kendiliğinden ateş etmiyor; garnizon gerekiyor.
+
+Siviller:
+- Savunan için işgücü.
+- Saldıran onları katlederse direniş sertleşir.
+- Kazanma koşulu değiller.
+
+Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına bir toplanma noktası olarak dönecek.
+
+---
+
+## 2. Yol haritası
+
+### M1 — Bölükler ve diziliş ✅
+- [x] Bölük, saf, sıra; dar sokakta daralan diziliş; arkada yer yoksa sokak boyunca uzayan saf.
+- [x] Yürüme, rota, cephe çizme, tutma, hücum, bölme, birleştirme.
+- [x] Yakın dövüş (kalkan önden korur, mızrak süvariye karşı, süvari hücum bonusu), okçular.
+- [x] Asker modelleri: kalkan/kılıç, mızrak, yay, at, düşen. Mürekkep shader'ı.
+
+### Kontrol ve hareket düzeltmeleri ✅
+- [x] Önce geri sonra ileri yürüme ve varınca girdap düzeltildi:
+  - Bölük ön ortası yerine ortası etrafında döner, yürüyüş hızında.
+  - Hedef aşağı yukarı öndeyse çapraz yürür.
+  - Ters yöne dönüşte yerinde döner.
+- [x] Sağ tık rotası sokakları izliyor: yol haritası + düzleştirme + köşelerden uzak durma. Ctrl + sağ sürükle senin çizdiğin rotayı izler.
+- [x] İki bölük aynı yerde dönmüyor: yerine 2,5 hücreden yakın ve önü başka bölükten biriyle tıkalı asker itmeyi bırakır. **Yer ayırma yok**; her bölük tıklanan yere gider (oyuncu öyle istedi).
+- [x] Kapalı avluya ya da binaya tıklayınca bölük ulaşabileceği en yakın noktaya gider.
+
+### M2 — Kuşatma
+- [x] **1. Sur, kule, kapı, garnizon**
+  - OSM'den ayrı bir surlar katmanı. Sorgu artık `barrier=city_wall`, `historic=citywalls/city_gate`, `tower:type=defensive` etiketlerini de indiriyor. Rothenburg'un batı surları bu yüzden eksikti; halka artık kapalı.
+  - Rothenburg 640 hücre (1,6 km) haritada, surların ortasına alınmış (`StreamingAssets/Maps/index.json`, `"size"`).
+  - Kapılar kırılabiliyor; kapının içinden geçen yol, arkasındaki sur hücrelerini de kapıya katıyor.
+  - İçerisi/dışarısı, harita kenarından su basma (flood fill) ile belirleniyor. Savunan içeride, saldıran dışarıdaki açık arazide başlıyor.
+- [x] **2. Koçbaşı ve saldıran YZ**
+  - Koçbaşı: 12 kişilik mürettebat, kapıya 45 can/sn; çatı okların %80'ini durduruyor.
+  - YZ tek kapıya odaklanıyor:
+    - Koç kapıyı dövüyor.
+    - Piyade sur ok menzili (34 hücre) dışında bekliyor, kapı kırılınca hücum ediyor.
+    - Çift kapıda bir sonrakine geçiyor.
+  - YZ okçuları sur okçularına ancak 2,5 kat üstünken yükleniyor; yoksa menzil dışında bekliyorlar.
+- [x] **3. Kuşatma kulesi ve mancınık**
+  - Mancınık: 10 kişilik mürettebat, menzil 80 hücre, ~7 sn'de bir taş.
+    - Taş askerleri öldürüyor, surdakileri de.
+    - Sur hücrelerini aşındırıp gedik açıyor.
+    - Kapıya ağır hasar veriyor.
+    - Bölüğe atarken bölüğün bir askerine nişan alıyor.
+  - Kuşatma kulesi: 16 kişilik mürettebat içeride, okların %85'i duruyor. Sura yanaşıp köprü indiriyor.
+  - YZ:
+    - Mancınık önce kapıyı tutan sur okçularını, yoksa kapıyı dövüyor.
+    - Kule kapıdan 12–50 hücre uzaktaki bir sur noktasına yanaşıyor.
+- [x] **Sur katı**
+  - Surdakiler ve köprüdekiler ayrı bir katta; yalnızca birbirleriyle dövüşüyorlar.
+  - Sura sağ tıklayınca en yakın merdivenden çıkılıp tıklanan noktanın etrafına otomatik diziliniyor. Birden fazla bölük çıkabiliyor; boşalan yerler ortaya doğru kapanıyor.
+  - Köprünün ağzını tutan bölük kuleden gelenleri durduruyor:
+    - Surdaki asker zor itiliyor.
+    - Menzili +0,35.
+    - Köprüden inen saldırana karşı hasar ×0,6, karşı yönde ×1,3.
+- [x] **Seçim, komutan, asker kartı**
+  - Seçim:
+    - Sol tık: tek asker. Çift tık ya da etikete tık: bölüğün tamamı.
+    - Sol kutu: askerler; bölüğün %90'ı kutudaysa bölüğün tamamı.
+  - Tek tek seçilip emir alan askerler bölüğüne bağlı bir müfreze oluyor (etikette "(+12)"). Bölük emir alınca geri katılıyorlar. B ile gerçekten ayrı bölük oluyorlar.
+  - Her askerin:
+    - Bir adı var (şimdilik Almanca).
+    - 0–2 özelliği var (±%10).
+    - Öldürmeleri sayılıyor; 5 öldürmede gazi oluyor (+%10 vuruş).
+  - Komutan:
+    - Ordu başına bir tane.
+    - Başında sarı bir yıldız. K ile atanıyor, C ile kamera takip ediyor. Ölünce duyuru çıkıyor.
+  - Kart: tek bir asker seçilince ad, gazilik, can, öldürme sayısı ve özellikler görünüyor.
+- [ ] **4. Siviller ve işgücü** — SIRADAKİ İŞ
+  - Savunan için işgücü: barikat, onarım, cephane taşıma.
+  - Saldıran katlederse direniş sertleşir.
+  - Kazanma koşulu değil.
+  - Not: zombi modunda bir sivil sistemi var (`Docs/specs/2026-11-20-vatandaslar-tasarim.md`); bir kısmı yeniden kullanılabilir.
+
+### M3 — Rothenburg senaryosu
+- [ ] Yarı senaryolu saldıran (tarihi kuşatma), sabit seviye.
+- [ ] Savunan YZ (şu an yok; savunan oyuncuysa birlikleri emir bekliyor).
+
+### Sonra
+- [ ] Moral (kaçma, toplanma noktası; R geri gelir; Cesur/Ürkek özellikleri burada anlam kazanır).
+- [ ] İkmal.
+- [ ] Serbest mod (şehir seçimi, mahalleler, takviye).
+- [ ] Çevrim içi (belki).
+
+---
+
+## 3. Kontroller (oyunda)
+
+Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmesiyle açılıyor (harita yüklü, Hazırlık aşamasındayken). Oyun duraklatılmış başlıyor.
+
+| Girdi | İş |
+|---|---|
+| Sol tık | Tek asker seç |
+| Çift tık / etikete tık | Bölüğün tamamını seç |
+| Sol sürükle | Kutudaki askerler (bölüğün %90'ı kutudaysa bölük) |
+| Sağ tık | Yürü (sokaklardan) |
+| Sağ sürükle | Cephe çiz |
+| Ctrl + sağ sürükle | Kendi rotanı çiz |
+| Düşmana sağ tık | Hücum |
+| Kendi suruna sağ tık | Sura çık, oraya dizil |
+| Düşman kapısına sağ tık | Kapıya yüklen (koçbaşı döver) |
+| Kule seçili + düşman suruna sağ tık | Yanaş, köprü indir |
+| Mancınık seçili + düşmana / sura / kapıya sağ tık | Taş at |
+| H / B / G | Dur / ayır-böl / birleştir |
+| K / C | Seçili askeri komutan yap / komutanı takip et |
+| Boşluk | Duraklat |
+| F9 / F10 | (geliştirici) Taraf değiştir / rakip YZ aç-kapat |
+| WASD, Q/E, tekerlek, orta tuş, F | Kamera |
+
+---
+
+## 4. Kod haritası (`Assets/Scripts/War/`)
+
+| Dosya | İçerik |
+|---|---|
+| `WarTypes.cs` | `UnitType` (Kalkan, Mızrak, Okçu, Süvari, Koç, Kule, Mancınık), `UnitStats` (sayılar burada), `Regiment` |
+| `WarSim.cs` | Çekirdek simülasyon. Emirler, yürüyüş, saf, alanlar (BFS), Burst işleri (`MoveJob`, `CombatJob`, `FieldJob`), oklar, kapılar, koç, saldıran YZ (`RunAiTeam`) |
+| `WarSim.Walls.cs` | Sur katı: merdiven, dizilme, yer sahipliği, boşluk kapama, dışarı bakış |
+| `WarSim.Siege.cs` | Mancınık (taşlar, gedik), kule (köprü), kuşatma makinesi YZ'si |
+| `WarSim.People.cs` | Özellikler, öldürme, gazilik, komutan, `Names` (ad üretici) |
+| `WarTrial.cs` | Oyun içi görünüm: yerleşim (kapı seçimi, içeri/dışarı), girdi/seçim, çizim (instanced), arayüz (etiketler, kart, duyuru) |
+| `SoldierMeshes.cs` | Kutulardan modeller: askerler, koç, kule, köprü, mancınık, taş, yıldız |
+
+Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
+
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` — **27 test, hepsi geçiyor**.
+
+Temel ölçüler:
+- 1 hücre = 2,5 m; asker aralığı 0,42 hücre.
+- Simülasyon tam harita hücrelerinde çalışıyor; çizim `-WindowMin` kadar kaydırılıyor.
+- Rothenburg'da bir adım 1,5–3 ms sürüyor.
+
+---
+
+## 5. Çalışma yöntemi (Claude için)
+
+- **Editörde komut çalıştırmak** (unity-mcp `Unity_RunCommand`):
+  - Önce `AssetDatabase.Refresh(ForceSynchronousImport)`.
+  - Play açıkken betik değiştirme; önce `EditorApplication.isPlaying = false`.
+  - Yasak olanlar: `File.Delete`, Stopwatch, reflection.
+  - Yeni dosya eklenince Refresh zaman aşımına uğrayabilir; derlemeyi ayrıca kontrol et.
+- **Testler:**
+  - `TestRunnerApi` ile, filtre `groupNames = { "WarSimTests" }`.
+  - Sonuç scratchpad'deki bir dosyaya yazılıyor ve bash döngüsüyle bekleniyor. Savaş testleri ~5 dakika sürüyor.
+  - Tüm paket ~15 dk sürüyor ve editörü donduruyor; Yavuz'u uyar.
+- **Rothenburg'u Play'de yüklemek:**
+  - `BundledMaps` + `OsmParser` + `MapRasterizer.Rasterize(..., e.Size, 2.5f, detailScale: 4)` → `MapSuitability` → `HordeBridge.LoadCity`.
+  - Sonra **ayrı bir komutta** `WarTrial.Begin()` çağır; aynı karede çizilen görüntüde pencere kararması çıkar.
+- **Görüntü almak:** `wt.Draw()` + `cam.Render()` ile bir RenderTexture'a.
+  - Uzun simülasyonu aynı karede koşunca eski konumdan "hayalet" çizimler görülebilir.
+  - Arayüz (OnGUI) görüntüye çıkmaz.
+- **Hata ayıklama:** Ölçerek çalış. Önce sorunu bir test sahnesinde yeniden üret (ör. `WalledField`: z=50'de sur, x 48–51'de kapı), sonra düzelt. Bu sohbette her sorun böyle bulundu.
+- **Lisans:** `Assets/Resources/Audio/` (Sonniss) git dışında kalacak. CC0 dokular serbest; künyeler `TEXTURE_CREDITS.txt` içinde.
+
+---
+
+## 6. Bilinen sınırlar ve açık konular
+
+- **Savunan YZ yok.** Oyuncu savunurken birlikleri emir vermezse bekliyor. Saldıran YZ var.
+- **Elle doğrulanmayanlar:** Asker kartı, komutan duyurusu, yıldız ve seçim işaretleri elle denenmedi (arayüz görüntüye çıkmıyor).
+- **Sur yolu:** Surda yürüme sur hücreleri boyunca düz ilerliyor; çok kıvrımlı surlarda takılma olabilir.
+- **Denge** kaba ayarda:
+  - 60 surlu kalkanlı, 80 mızraklının 35'ini düşürüp ölüyor.
+  - Mancınık düz sahada 7 taşta gedik açıyor.
+  - Gedik açmayı Rothenburg'da görmedik; YZ mancınığı sur okçularına yönlendiriyor.
+  - Bunlar M3'te elle ayarlanacak.
+- **Varsayılan komutan** Rothenburg'da duvar dibindeki bir bölükte çıkıyor ve erken ölebiliyor.
+- **Dar ara sokaklar:** 2–3 hücrelik sokaklarda karşıya bakan saf çok uzuyor; askerler yerlerine geç varıyor.
+- **Ad havuzu** şimdilik yalnızca Almanca.
+- **Hazır şehirler:** Diğer hazır şehirler (Kadıköy, Paris, Manhattan) 320 hücre ve sur verisi yok.
+
+---
+
+## 7. Yeni sohbette başlarken
+
+> "Docs/SAVAS_DURUM.md dosyasını oku. Sıradaki iş M2-4: siviller ve işgücü. Önce tasarımı benimle tartış, sonra yap."
