@@ -150,7 +150,62 @@ namespace HordeSimulator.Map
             }
             FinalizeBuildings(map, buildingIdByCell, buildingOsmIds, buildingTags, drawn);
             ComputeNearestRoads(map);
+            RasterizeForts(data, proj, map);
             return map;
+        }
+
+        /// <summary>
+        /// Walls, towers and gates at their real thickness into <see cref="CityMap.Fort"/>: areas are filled and
+        /// their outline drawn ~1.2 cells wide, lines (a wall mapped as a way) drawn 1.4 cells wide, so a wall
+        /// never has the pinholes the 2.5 m grid would leave. Gates are painted last: they win where they meet.
+        /// </summary>
+        static void RasterizeForts(OsmData data, GeoProjection proj, CityMap map)
+        {
+            int size = map.Size;
+            map.Fort = new byte[size * size];
+            map.FortId = new int[size * size];
+            for (int i = 0; i < map.FortId.Length; i++) map.FortId[i] = -1;
+            var items = new List<(Fortification kind, List<List<Vector2>> rings, bool closed, Dictionary<string, string> tags, long id)>();
+            foreach (var w in data.Ways)
+            {
+                var kind = BuildingKinds.FortificationFromTags(w.Tags);
+                if (kind == Fortification.None || w.Geometry.Count < 2) continue;
+                items.Add((kind, new List<List<Vector2>> { Project(w.Geometry, proj) }, w.IsClosed, w.Tags, w.Id));
+            }
+            foreach (var r in data.Relations)
+            {
+                var kind = BuildingKinds.FortificationFromTags(r.Tags);
+                if (kind == Fortification.None || Tag(r.Tags, "type") != "multipolygon") continue;
+                var outer = new List<List<GeoPoint>>();
+                foreach (var m in r.Members) if (m.Role != "inner") outer.Add(m.Geometry);
+                var rings = new List<List<Vector2>>();
+                foreach (var ring in RingAssembler.Join(outer)) rings.Add(Project(ring, proj));
+                if (rings.Count > 0) items.Add((kind, rings, true, r.Tags, r.Id));
+            }
+            // walls first, then towers, then gates on top
+            foreach (var order in new[] { Fortification.Wall, Fortification.Tower, Fortification.Gate })
+                foreach (var it in items)
+                {
+                    if (it.kind != order) continue;
+                    var info = new FortInfo
+                    {
+                        Id = map.Forts.Count, OsmId = it.id, Kind = it.kind, Name = Tag(it.tags, "name"),
+                        HeightMeters = BuildingKinds.HeightFromTags(it.tags)
+                    };
+                    map.Forts.Add(info);
+                    System.Action<int> paint = i =>
+                    {
+                        if (map.Fort[i] > (byte)it.kind) return;
+                        if (map.Fort[i] == 0 || map.FortId[i] != info.Id) info.CellCount++;
+                        map.Fort[i] = (byte)it.kind;
+                        map.FortId[i] = info.Id;
+                    };
+                    if (it.closed) CellPainter.FillPolygon(it.rings, size, paint);
+                    float width = it.closed ? 1.2f : 1.4f;
+                    foreach (var ring in it.rings)
+                        for (int k = 0; k + 1 < ring.Count; k++)
+                            CellPainter.DrawLine(ring[k], ring[k + 1], width, size, paint);
+                }
         }
 
         /// <summary>
@@ -530,7 +585,8 @@ namespace HordeSimulator.Map
                     Name = Tag(tags[b], "name"),
                     Address = BuildingKinds.AddressFromTags(tags[b]),
                     Levels = BuildingKinds.LevelsFromTags(tags[b]),
-                    TypeTag = Tag(tags[b], "building")
+                    TypeTag = Tag(tags[b], "building"),
+                    Fortification = BuildingKinds.FortificationFromTags(tags[b])
                 });
             }
             for (int i = 0; i < idByCell.Length; i++)

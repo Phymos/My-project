@@ -23,6 +23,7 @@ Shader "HordeSimulator/CityGround"
         _CellCount ("Map size in cells", Float) = 320
         _InkColor ("Ink", Color) = (0.24, 0.16, 0.10, 1)
         _InkAmount ("Ink strength", Range(0, 1)) = 0.85
+        _WindowDim ("Darken outside the window", Range(0, 1)) = 1
         _PaperTex ("Paper grain (tiles)", 2D) = "white" {}
         _PaperScale ("Paper tiles per cell", Float) = 0.06
         _PaperAmount ("Paper grain strength", Range(0, 3)) = 1.6
@@ -56,6 +57,7 @@ Shader "HordeSimulator/CityGround"
             float _CellCount;
             half4 _InkColor;
             half _InkAmount;
+            half _WindowDim;
             float4 _PaperTex_ST;
             float _PaperScale;
             half _PaperAmount;
@@ -207,7 +209,7 @@ Shader "HordeSimulator/CityGround"
                 half rim = Ink(massV, 0.16, 1.6) * step(0.02, hd.x);
                 c = lerp(c, _HordeColor.rgb * (0.9 + grain * 0.15), mass * _MassAmount);
                 c = lerp(c, _HordeColor.rgb * 0.55, rim * 0.6);
-                c *= t.g;
+                c *= lerp(1, t.g, _WindowDim); // outside the play window darker (not in the trials, which use the whole map)
                 c *= paper * stainMul; // everything is printed on the same sheet, ink and horde included
                 c *= 1 - worn * 0.35 * (0.6 + stain);
 

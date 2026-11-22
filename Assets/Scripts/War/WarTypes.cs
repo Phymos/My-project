@@ -95,6 +95,8 @@ namespace HordeSimulator.War
         public float2 Home;
         public bool Engaged;             // soldiers are in melee contact
         public bool Broken;              // ranks broken for a charge (soldiers fight free)
+        public int GarrisonOn = -1;      // structure it holds (or is marching to hold)
+        public bool Climbed;             // its men are up on the wall
         public bool Selected;
         public float2 Centroid;
 

@@ -82,6 +82,7 @@ namespace HordeSimulator.Presentation
                     _terrainMaterial.SetFloat("_SafeAmount", _fireHidden ? 0f : 0.3f);
                     _terrainMaterial.SetFloat("_MassAmount", _fireHidden ? 0f : 0.85f);
                     _terrainMaterial.SetFloat("_TrailAmount", _fireHidden ? 0f : 0.6f);
+                    _terrainMaterial.SetFloat("_WindowDim", _fireHidden ? 0f : 1f);
                 }
                 if (_quad != null) _quad.SetActive(!_fireHidden);
                 if (_beacon != null) _beacon.gameObject.SetActive(!_fireHidden);

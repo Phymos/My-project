@@ -6,6 +6,20 @@ namespace HordeSimulator.Map
 {
     public enum BuildingKind : byte { Residential, Commercial, Religious, School, Hospital, Industrial, Other }
 
+    /// <summary>Medieval defences mapped in OSM (city walls, their towers and gates); None for ordinary buildings.</summary>
+    public enum Fortification : byte { None, Wall, Tower, Gate }
+
+    /// <summary>One city wall stretch, tower or gate (see <see cref="CityMap.Fort"/>).</summary>
+    public class FortInfo
+    {
+        public int Id;
+        public long OsmId;
+        public Fortification Kind;
+        public string Name;
+        public float HeightMeters;
+        public int CellCount;
+    }
+
     public class BuildingInfo
     {
         public int Id;
@@ -30,12 +44,27 @@ namespace HordeSimulator.Map
         public int Levels;
         /// <summary>Raw OSM building=* value (house, apartments, church, yes …).</summary>
         public string TypeTag;
+        /// <summary>City wall / defensive tower / city gate (siege warfare), from barrier / historic / man_made tags.</summary>
+        public Fortification Fortification;
     }
 
     public static class BuildingKinds
     {
         public const float DefaultHeight = 6f;
         public const float MetersPerLevel = 3f;
+
+        public static Fortification FortificationFromTags(Dictionary<string, string> tags)
+        {
+            tags.TryGetValue("historic", out var historic);
+            tags.TryGetValue("barrier", out var barrier);
+            tags.TryGetValue("man_made", out var manMade);
+            tags.TryGetValue("tower:type", out var towerType);
+            tags.TryGetValue("building", out var building);
+            if (historic == "city_gate" || barrier == "city_gate" || building == "gatehouse") return Fortification.Gate;
+            if (towerType == "defensive" || (historic == "tower" && manMade == "tower")) return Fortification.Tower;
+            if (barrier == "city_wall" || historic == "citywalls" || building == "wall") return Fortification.Wall;
+            return Fortification.None;
+        }
 
         public static BuildingKind FromTags(Dictionary<string, string> tags)
         {

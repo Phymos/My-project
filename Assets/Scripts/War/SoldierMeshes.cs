@@ -32,7 +32,7 @@ namespace HordeSimulator.War
         private static readonly Color HorseDark = new Color(0.22f, 0.15f, 0.1f);
         private static readonly Color Legs = new Color(0.3f, 0.26f, 0.22f);
 
-        private class Builder
+        internal class Builder
         {
             public readonly List<Vector3> V = new List<Vector3>();
             public readonly List<Vector3> N = new List<Vector3>();
@@ -72,7 +72,7 @@ namespace HordeSimulator.War
 
             public Mesh Build(string name)
             {
-                var m = new Mesh { name = name };
+                var m = new Mesh { name = name, indexFormat = V.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
                 m.SetVertices(V);
                 m.SetNormals(N);
                 m.SetColors(C);

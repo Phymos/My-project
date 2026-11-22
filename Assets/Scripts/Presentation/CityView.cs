@@ -163,7 +163,7 @@ namespace HordeSimulator.Presentation
                 {
                     int b = BuildingAt(city, x, z, plaza, skip, out bool isBuilding);
                     if (!isBuilding) { x++; continue; }
-                    bool inside = window.Contains(new Vector2Int(x, z));
+                    bool inside = TrialMode.Active || window.Contains(new Vector2Int(x, z)); // a trial uses the whole map
                     int x0 = x;
                     x++;
                     while (x < s)
@@ -221,7 +221,7 @@ namespace HordeSimulator.Presentation
                 var c = info.Bounds.center;
                 var cell = new Vector2Int((int)c.x, (int)c.y);
                 if (plaza.width > 0 && plaza.Contains(cell)) continue;
-                bool inside = window.Contains(cell);
+                bool inside = TrialMode.Active || window.Contains(cell);
                 bool district = inside && districtIds != null && districtIds.Contains(b);
                 int kind = Mathf.Clamp((int)info.Kind, 0, kinds - 1);
                 // four shades per colour (from the OSM id): neighbours with shared walls stay two buildings

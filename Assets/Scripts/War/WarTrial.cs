@@ -31,6 +31,11 @@ namespace HordeSimulator.War
         private CityMap _city;
         private Vector2Int _wmin;
         private int _w;
+        private Matrix4x4 _toWorld = Matrix4x4.identity;  // sim (map cells) -> world (window shifted)
+        private Vector3 _worldOff;
+        private readonly Dictionary<int, GameObject> _gateDoors = new Dictionary<int, GameObject>();
+        private Mesh _fortMesh;
+        private Material _fortMat;
         private int _player;            // team the player commands
         private bool _aiOn = true;
         private bool _paused;
@@ -90,6 +95,7 @@ namespace HordeSimulator.War
                     dt -= step;
                 }
                 if (_sim.Over(out _winner)) _over = true;
+                GatesBroken();
             }
             Draw();
         }
@@ -103,21 +109,27 @@ namespace HordeSimulator.War
             _city = HordeBridge.CurrentCity;
             var map = HordeBridge.MapState;
             if (_city == null || map.HasCity == 0) return;
+            // the battle uses the whole city map (a town's walls are larger than the game's window); the
+            // sim is in map cells, drawing shifts by the window corner like the city view does
             _wmin = new Vector2Int(map.WindowMin.x, map.WindowMin.y);
-            _w = map.WindowSize;
+            _w = _city.Size;
+            _toWorld = Matrix4x4.Translate(new Vector3(-_wmin.x, 0f, -_wmin.y));
+            _worldOff = new Vector3(-_wmin.x, 0f, -_wmin.y);
             Active = true;
             HordeBridge.ClearHorde();
+            // the walls, towers and gates are drawn by the battle (they change), not by the city view
+            CityView.Hidden.Clear();
+            for (int b = 0; b < _city.Buildings.Count; b++)
+                if (_city.Buildings[b].Fortification != Fortification.None) CityView.Hidden.Add(b);
             CityView.HiddenVersion++; // redraw the plain city (no safe-zone colours)
             StrategyCameraController.RightButtonPans = false;
 
             var walk = new bool[_w * _w];
-            for (int z = 0; z < _w; z++)
-            for (int x = 0; x < _w; x++)
-            {
-                int fx = x + _wmin.x, fz = z + _wmin.y;
-                walk[z * _w + x] = _city.InBounds(fx, fz) && CellTypes.IsWalkable((CellType)_city.Cells[fz * _city.Size + fx]);
-            }
+            bool forts = _city.Fort != null;
+            for (int i = 0; i < walk.Length; i++)
+                walk[i] = CellTypes.IsWalkable((CellType)_city.Cells[i]) && (!forts || _city.Fort[i] == 0);
             _sim = new WarSim(walk, _w, _w);
+            if (forts) AddFortifications();
             Deploy(walk);
             _sim.Build();
             _player = 0;
@@ -141,9 +153,13 @@ namespace HordeSimulator.War
             _root = null;
             _orderLines.Clear();
             if (_soldierMat != null) Destroy(_soldierMat);
+            if (_fortMat != null) Destroy(_fortMat);
+            if (_fortMesh != null) Destroy(_fortMesh);
+            _gateDoors.Clear();
             foreach (var m in _soldierMesh) if (m != null) Destroy(m);
             if (_arrowMat != null) Destroy(_arrowMat);
             if (_selMat != null) Destroy(_selMat);
+            CityView.Hidden.Clear();
             CityView.HiddenVersion++;
             if (HordeBridge.IsReady && HordeBridge.Game.Phase == GamePhase.Preparation)
                 HordeBridge.Send(GameCommandType.ResetSpawnPoint); // the horde comes back
@@ -163,12 +179,177 @@ namespace HordeSimulator.War
         private void Deploy(bool[] walk)
         {
             var open = OpenCounts(walk, 10);
+            if (DeploySiege(open)) return;
             // close enough to meet within a minute of marching (~150 m apart)
             var blue = BestOpen(open, 0.3f, 0.45f);
             var red = BestOpen(open, 0.55f, 0.7f);
             var face = math.normalizesafe(red - blue, new float2(1f, 0f));
             PlaceArmy(0, blue, face);
             PlaceArmy(1, red, -face);
+        }
+
+        /// <summary>One structure per wall stretch / tower / gate of the city's fortification layer; the defenders (team 0) hold them.</summary>
+        private void AddFortifications()
+        {
+            var cells = new Dictionary<int, List<int>>();
+            for (int i = 0; i < _city.FortId.Length; i++)
+            {
+                int f = _city.FortId[i];
+                if (f < 0) continue;
+                if (!cells.TryGetValue(f, out var l)) cells[f] = l = new List<int>();
+                l.Add(i);
+            }
+            foreach (var kv in cells)
+            {
+                var info = _city.Forts[kv.Key];
+                float h = info.Kind == Fortification.Tower ? 4f : info.Kind == Fortification.Gate ? 3.2f : 2.8f;
+                _sim.AddStructure(info.Kind, kv.Value.ToArray(), 0, h);
+            }
+        }
+
+        /// <summary>
+        /// A siege: the gate with the most open ground on both sides is attacked. The attackers (team 1) form up
+        /// outside it, the defenders (team 0) inside; "outside" = away from the middle of the fortifications.
+        /// </summary>
+        private bool DeploySiege(int[] open)
+        {
+            float2 mid = 0f;
+            int n = 0;
+            foreach (var st in _sim.Structures) { mid += st.Center; n++; }
+            if (n == 0) return false;
+            mid /= n;
+            var walk = new bool[_w * _w];
+            for (int c = 0; c < walk.Length; c++) walk[c] = _sim.Walkable(c % _w, c / _w);
+
+            // each gate: the open ground it leads to on either side, walked from its door (40 steps). A real gate
+            // joins two large areas; the outer gate of a double gate only leads into the small yard between them.
+            WarSim.Structure best = null;
+            int bestScore = 0;
+            float2 bestOut = 0f, bestIn = 0f;
+            foreach (var st in _sim.Structures)
+            {
+                if (st.Kind != Fortification.Gate) continue;
+                if (!GateSides(st, walk, out var sideA, out var sideB)) continue;
+                var a = Region(sideA, walk, 40);
+                var b = Region(sideB, walk, 40);
+                // the two sides must not meet round the gate's ends within that walk: then it is no real gate
+                var reachedA = new HashSet<int>();
+                foreach (var (c, _) in a) reachedA.Add(c);
+                bool joined = false;
+                foreach (int c in sideB) if (reachedA.Contains(c)) { joined = true; break; }
+                if (joined) continue;
+                int score = math.min(a.Count, b.Count);
+                if (score <= bestScore) continue;
+                // outside = the side whose ground lies farther from the middle of the fortifications
+                float2 ca = Mean(a), cb = Mean(b);
+                bool aOut = math.distancesq(ca, mid) > math.distancesq(cb, mid);
+                bestScore = score;
+                best = st;
+                bestOut = PickOpen(aOut ? a : b, open, 18, 40);
+                bestIn = PickOpen(aOut ? b : a, open, 12, 30);
+            }
+            if (best == null || bestScore < 200) return false;
+            PlaceArmy(1, bestOut, math.normalizesafe(best.Center - bestOut));
+            PlaceArmy(0, bestIn, math.normalizesafe(best.Center - bestIn));
+            return true;
+        }
+
+        /// <summary>The open cells touching the gate, split into its two sides (connected among themselves around it).</summary>
+        private bool GateSides(WarSim.Structure gate, bool[] walk, out List<int> a, out List<int> b)
+        {
+            a = new List<int>();
+            b = new List<int>();
+            var touch = new HashSet<int>();
+            foreach (int c in gate.Cells)
+            {
+                int x = c % _w, z = c / _w;
+                foreach (var d in new[] { new int2(1, 0), new int2(-1, 0), new int2(0, 1), new int2(0, -1) })
+                {
+                    int nx = x + d.x, nz = z + d.y;
+                    if (nx < 0 || nz < 0 || nx >= _w || nz >= _w) continue;
+                    int nc = nz * _w + nx;
+                    if (walk[nc]) touch.Add(nc);
+                }
+            }
+            if (touch.Count < 2) return false;
+            // grow one side from the first touching cell within a few cells of the gate; the rest is the other side
+            int first = -1;
+            foreach (int t in touch) { first = t; break; }
+            var near = Region(new List<int> { first }, walk, 6);
+            var nearSet = new HashSet<int>();
+            foreach (var (cell, _) in near) nearSet.Add(cell);
+            foreach (int t in touch) (nearSet.Contains(t) ? a : b).Add(t);
+            return a.Count > 0 && b.Count > 0;
+        }
+
+        /// <summary>Breadth-first walk over open ground from the seeds, up to maxSteps: (cell, steps).</summary>
+        private List<(int cell, int steps)> Region(List<int> seeds, bool[] walk, int maxSteps)
+        {
+            var dist = new Dictionary<int, int>();
+            var q = new Queue<int>();
+            foreach (int sd in seeds) { dist[sd] = 0; q.Enqueue(sd); }
+            var res = new List<(int, int)>();
+            while (q.Count > 0)
+            {
+                int c = q.Dequeue();
+                int d = dist[c];
+                res.Add((c, d));
+                if (d >= maxSteps) continue;
+                int x = c % _w, z = c / _w;
+                if (x + 1 < _w) Try(c + 1);
+                if (x > 0) Try(c - 1);
+                if (z + 1 < _w) Try(c + _w);
+                if (z > 0) Try(c - _w);
+                void Try(int nc)
+                {
+                    if (!walk[nc] || dist.ContainsKey(nc)) return;
+                    dist[nc] = d + 1;
+                    q.Enqueue(nc);
+                }
+            }
+            return res;
+        }
+
+        private float2 Mean(List<(int cell, int steps)> cells)
+        {
+            float2 m = 0f;
+            foreach (var (c, _) in cells) m += new float2(c % _w + 0.5f, c / _w + 0.5f);
+            return cells.Count > 0 ? m / cells.Count : m;
+        }
+
+        /// <summary>The most open cell between minSteps and maxSteps from the gate on that side.</summary>
+        private float2 PickOpen(List<(int cell, int steps)> side, int[] open, int minSteps, int maxSteps)
+        {
+            int best = -1;
+            float2 at = 0f;
+            foreach (var (c, d) in side)
+            {
+                if (d < minSteps || d > maxSteps) continue;
+                if (open[c] > best) { best = open[c]; at = new float2(c % _w + 0.5f, c / _w + 0.5f); }
+            }
+            if (best < 0 && side.Count > 0) { var last = side[side.Count - 1].cell; at = new float2(last % _w + 0.5f, last / _w + 0.5f); }
+            return at;
+        }
+
+        private int OpenAt(int[] open, float2 p)
+        {
+            int x = math.clamp((int)p.x, 0, _w - 1), z = math.clamp((int)p.y, 0, _w - 1);
+            return open[z * _w + x];
+        }
+
+        private float2 BestOpenNear(int[] open, float2 c, int radius)
+        {
+            int best = -1;
+            float2 at = c;
+            for (int dz = -radius; dz <= radius; dz++)
+            for (int dx = -radius; dx <= radius; dx++)
+            {
+                int x = (int)c.x + dx, z = (int)c.y + dz;
+                if (x < 0 || z < 0 || x >= _w || z >= _w || dx * dx + dz * dz > radius * radius) continue;
+                int v = open[z * _w + x];
+                if (v > best) { best = v; at = new float2(x + 0.5f, z + 0.5f); }
+            }
+            return at;
         }
 
         private void PlaceArmy(int team, float2 c, float2 face)
@@ -243,7 +424,7 @@ namespace HordeSimulator.War
             if (ray.direction.y > -1e-4f) return false;
             float t = -ray.origin.y / ray.direction.y;
             var hit = ray.GetPoint(t);
-            p = new float2(hit.x, hit.z);
+            p = new float2(hit.x + _wmin.x, hit.z + _wmin.y); // world -> map cells
             return true;
         }
 
@@ -379,7 +560,7 @@ namespace HordeSimulator.War
             foreach (var r in _sim.Regiments)
             {
                 if (r.Team != _player || r.Alive == 0) continue;
-                var s = cam.WorldToScreenPoint(new Vector3(r.Centroid.x, 0f, r.Centroid.y));
+                var s = cam.WorldToScreenPoint(_worldOff + new Vector3(r.Centroid.x, 0f, r.Centroid.y));
                 bool inside = s.z > 0f && rect.Contains(new Vector2(s.x, s.y));
                 if (inside) r.Selected = true;
                 else if (!add) r.Selected = false;
@@ -400,7 +581,7 @@ namespace HordeSimulator.War
             {
                 if (_sim.Alive[i] == 0 || _sim.Team[i] != _player) continue;
                 var p = _sim.Pos[i];
-                var sp = cam.WorldToScreenPoint(new Vector3(p.x, 0.3f, p.y));
+                var sp = cam.WorldToScreenPoint(_worldOff + new Vector3(p.x, 0.3f, p.y));
                 if (sp.z <= 0f || !rect.Contains(new Vector2(sp.x, sp.y))) continue;
                 int r = _sim.Reg[i];
                 if (!byRegiment.TryGetValue(r, out var l)) byRegiment[r] = l = new List<int>();
@@ -417,6 +598,20 @@ namespace HordeSimulator.War
         }
 
         /// <summary>B: every selected regiment splits down the middle of its front; both halves stay selected.</summary>
+        private WarSim.Structure NearestFreeStructure(WarSim.Structure near, Regiment r)
+        {
+            WarSim.Structure best = null;
+            float bd = 30f * 30f;
+            foreach (var st in _sim.Structures)
+            {
+                if (st.Kind == Fortification.Gate || st.Team != r.Team) continue;
+                if (st.Garrison >= 0 && _sim.Regiments[st.Garrison].Alive > 0) continue;
+                float d = math.distancesq(st.Center, near.Center);
+                if (d < bd) { bd = d; best = st; }
+            }
+            return best;
+        }
+
         private void SplitSelected()
         {
             foreach (var r in Selected())
@@ -443,6 +638,16 @@ namespace HordeSimulator.War
         {
             var sel = Selected();
             if (sel.Count == 0) return;
+            int cell = (int)math.floor(p.y) * _w + (int)math.floor(p.x);
+            var structure = p.x >= 0 && p.y >= 0 && p.x < _w && p.y < _w ? _sim.StructureAt(cell) : null;
+            if (structure != null && structure.Team == _player && structure.Kind != Fortification.Gate)
+            {
+                // up on the wall / tower: one regiment per stretch, the others take the neighbouring ones
+                foreach (var r in sel)
+                    if (!_sim.OrderGarrison(r, structure))
+                        _sim.OrderGarrison(r, NearestFreeStructure(structure, r));
+                return;
+            }
             var enemy = RegimentAt(p, 1 - _player);
             if (enemy != null)
             {
@@ -538,6 +743,7 @@ namespace HordeSimulator.War
         private void CreateVisuals()
         {
             _root = new GameObject("WarTrial");
+            _root.transform.position = _worldOff;
             var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
             _cube = tmp.GetComponent<MeshFilter>().sharedMesh;
             Destroy(tmp);
@@ -548,12 +754,87 @@ namespace HordeSimulator.War
             _soldierMat = Instanced(MaterialFactory.Lit(Color.white));
             if (_soldierMat.HasProperty("_UseVertexColor")) _soldierMat.SetFloat("_UseVertexColor", 1f);
             if (_soldierMat.HasProperty("_EdgeAmount")) _soldierMat.SetFloat("_EdgeAmount", 0.35f);
+            _fortMat = MaterialFactory.Instance(MaterialFactory.Lit(Color.white));
+            if (_fortMat.HasProperty("_UseVertexColor")) _fortMat.SetFloat("_UseVertexColor", 1f);
             _arrowMat = Instanced(MaterialFactory.Unlit(new Color(0.15f, 0.12f, 0.1f)));
             _selMat = Instanced(MaterialFactory.Unlit(new Color(1f, 0.85f, 0.2f)));
+            BuildFortMeshes();
             _dragLine = NewLine("FrontLine", new Color(1f, 0.85f, 0.2f), 0.5f);
             _dragLine.enabled = false;
             _pathLine = NewLine("Route", new Color(1f, 0.85f, 0.2f), 0.3f);
             _pathLine.enabled = false;
+        }
+
+        private static readonly Color Stone = new Color(0.74f, 0.68f, 0.58f);
+        private static readonly Color StoneDark = new Color(0.58f, 0.52f, 0.45f);
+        private static readonly Color Roof = new Color(0.55f, 0.27f, 0.2f);
+        private static readonly Color DoorWood = new Color(0.4f, 0.27f, 0.16f);
+
+        /// <summary>
+        /// Walls and towers as one stone mesh (a block per cell, merlons on every other one, towers taller with a
+        /// tiled roof); each gate a wooden door of its own (hidden when it breaks) under a stone lintel.
+        /// Drawn with the soldiers' vertex-colour ink material, in map cells under the shifted root.
+        /// </summary>
+        private void BuildFortMeshes()
+        {
+            if (_sim.Structures.Count == 0) return;
+            var stone = new SoldierMeshes.Builder();
+            foreach (var st in _sim.Structures)
+            {
+                SoldierMeshes.Builder door = st.Kind == Fortification.Gate ? new SoldierMeshes.Builder() : null;
+                foreach (int c in st.Cells)
+                {
+                    float x = c % _w + 0.5f, z = c / _w + 0.5f;
+                    switch (st.Kind)
+                    {
+                        case Fortification.Gate:
+                            door.Box(new Vector3(x, 1.1f, z), new Vector3(1.0f, 2.2f, 1.0f), Vector3.zero, DoorWood);
+                            stone.Box(new Vector3(x, 2.7f, z), new Vector3(1.02f, 1.0f, 1.02f), Vector3.zero, StoneDark);
+                            break;
+                        case Fortification.Tower:
+                            stone.Box(new Vector3(x, st.Height * 0.5f, z), new Vector3(1.02f, st.Height, 1.02f), Vector3.zero, StoneDark);
+                            stone.Box(new Vector3(x, st.Height + 0.3f, z), new Vector3(1.12f, 0.6f, 1.12f), Vector3.zero, Roof);
+                            break;
+                        default:
+                            stone.Box(new Vector3(x, st.Height * 0.5f, z), new Vector3(1.02f, st.Height, 1.02f), Vector3.zero, Stone);
+                            if (((c % _w) + (c / _w)) % 2 == 0)
+                                stone.Box(new Vector3(x, st.Height + 0.18f, z), new Vector3(0.45f, 0.36f, 0.45f), Vector3.zero, Stone);
+                            break;
+                    }
+                }
+                if (door != null)
+                {
+                    var go = new GameObject("Gate");
+                    go.transform.SetParent(_root.transform, false);
+                    var mesh = door.Build("GateDoor");
+                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    go.AddComponent<MeshRenderer>().sharedMaterial = _fortMat;
+                    _gateDoors[st.Id] = go;
+                }
+            }
+            _fortMesh = stone.Build("Fortifications");
+            var walls = new GameObject("Fortifications");
+            walls.transform.SetParent(_root.transform, false);
+            walls.AddComponent<MeshFilter>().sharedMesh = _fortMesh;
+            walls.AddComponent<MeshRenderer>().sharedMaterial = _fortMat;
+        }
+
+        /// <summary>A gate gave way: the door goes, dust and splinters fly, the camera shakes.</summary>
+        private void GatesBroken()
+        {
+            foreach (int id in _sim.TakeBrokenGates())
+            {
+                if (_gateDoors.TryGetValue(id, out var go) && go != null) go.SetActive(false);
+                var st = _sim.Structures[id];
+                var at = _worldOff + new Vector3(st.Center.x, 0f, st.Center.y);
+                var fx = FindAnyObjectByType<CollapseEffects>();
+                if (fx != null)
+                {
+                    fx.Collapse(at, new Vector2(3f, 3f), DoorWood, 1f);
+                    fx.Blast(at, 3f);
+                }
+                StrategyCameraController.Shake(0.5f);
+            }
         }
 
         private static Material Instanced(Material shared)
@@ -569,7 +850,7 @@ namespace HordeSimulator.War
             go.transform.SetParent(_root.transform, false);
             var lr = go.AddComponent<LineRenderer>();
             lr.positionCount = 2;
-            lr.useWorldSpace = true;
+            lr.useWorldSpace = false; // under the root, which sits at the window shift
             lr.widthMultiplier = width;
             lr.sharedMaterial = MaterialFactory.Unlit(c);
             lr.shadowCastingMode = ShadowCastingMode.Off;
@@ -606,10 +887,11 @@ namespace HordeSimulator.War
                     var fwd = new Vector3(f.x, 0f, f.y);
                     // a step's bob while walking, a short lunge when striking
                     float y = speed > 0.3f ? Mathf.Abs(Mathf.Sin(now * (type == UnitType.Cavalry ? 7f : 10f) + i * 1.7f)) * (type == UnitType.Cavalry ? 0.05f : 0.03f) : 0f;
+                    if (_sim.OnWall[i] == 1 && reg.GarrisonOn >= 0) y = _sim.Structures[reg.GarrisonOn].Height;
                     float cd = UnitStats.For(type).AttackCooldown;
                     float lunge = fighting && _sim.AttackCd[i] > cd * 0.75f ? 0.07f : 0f;
                     var pos = new Vector3(p.x, y, p.y) + fwd * lunge;
-                    _batch.Add(Matrix4x4.TRS(pos, Quaternion.LookRotation(fwd), Vector3.one));
+                    _batch.Add(_toWorld * Matrix4x4.TRS(pos, Quaternion.LookRotation(fwd), Vector3.one));
                     if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch); _batch.Clear(); }
                 }
                 if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch);
@@ -624,7 +906,7 @@ namespace HordeSimulator.War
                     var c = _sim.Corpses[k];
                     if (c.team != t) continue;
                     float ang = (k * 137.5f) % 360f;
-                    _batch.Add(Matrix4x4.TRS(new Vector3(c.pos.x, 0f, c.pos.y), Quaternion.Euler(0f, ang, 0f), Vector3.one));
+                    _batch.Add(_toWorld * Matrix4x4.TRS(new Vector3(c.pos.x, 0f, c.pos.y), Quaternion.Euler(0f, ang, 0f), Vector3.one));
                     if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rpDead, _soldierMesh[t, (int)SoldierMeshes.Look.Fallen], 0, _batch); _batch.Clear(); }
                 }
                 if (_batch.Count > 0) Graphics.RenderMeshInstanced(rpDead, _soldierMesh[t, (int)SoldierMeshes.Look.Fallen], 0, _batch);
@@ -643,7 +925,7 @@ namespace HordeSimulator.War
                     float dh = 4f * arc * (1f - 2f * u) / math.max(0.1f, dist);
                     var d = math.normalizesafe(a.To - a.From);
                     var dir = new Vector3(d.x, dh, d.y);
-                    _batch.Add(Matrix4x4.TRS(new Vector3(p.x, h, p.y), Quaternion.LookRotation(dir), new Vector3(0.04f, 0.04f, 0.5f)));
+                    _batch.Add(_toWorld * Matrix4x4.TRS(new Vector3(p.x, h, p.y), Quaternion.LookRotation(dir), new Vector3(0.04f, 0.04f, 0.5f)));
                     if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rpArrow, _cube, 0, _batch); _batch.Clear(); }
                 }
                 if (_batch.Count > 0) Graphics.RenderMeshInstanced(rpArrow, _cube, 0, _batch);
@@ -736,7 +1018,7 @@ namespace HordeSimulator.War
                 foreach (var r in _sim.Regiments)
                 {
                     if (r.Alive == 0) continue;
-                    var s = cam.WorldToScreenPoint(new Vector3(r.Centroid.x, 3f, r.Centroid.y));
+                    var s = cam.WorldToScreenPoint(_worldOff + new Vector3(r.Centroid.x, 3f, r.Centroid.y));
                     if (s.z <= 0f) continue;
                     var rect = new Rect(s.x / _gui - 34f, (Screen.height - s.y) / _gui - 12f, 68f, 22f);
                     _banner.normal.background = r.Selected ? _selTex : r.Team == 0 ? _blueTex : _redTex;
@@ -750,6 +1032,18 @@ namespace HordeSimulator.War
                     Remember(rect);
                 }
             }
+
+            // gates under attack
+            if (cam != null)
+                foreach (var st in _sim.Structures)
+                {
+                    if (st.Kind != Fortification.Gate || st.Broken || st.Hp >= st.MaxHp) continue;
+                    var s = cam.WorldToScreenPoint(_worldOff + new Vector3(st.Center.x, st.Height + 1f, st.Center.y));
+                    if (s.z <= 0f) continue;
+                    var rect = new Rect(s.x / _gui - 45f, (Screen.height - s.y) / _gui - 12f, 90f, 22f);
+                    _banner.normal.background = _redTex;
+                    GUI.Box(rect, $"Kapı %{Mathf.CeilToInt(st.Hp / st.MaxHp * 100f)}", _banner);
+                }
 
             // left panel
             var panel = new Rect(12f, 12f, 380f, 280f);

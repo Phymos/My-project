@@ -30,6 +30,16 @@ namespace HordeSimulator.Map
         public byte[] Detail;
         public int DetailScale;
 
+        /// <summary>
+        /// Siege layer (medieval warfare): per cell the <see cref="Fortification"/> standing there (0 = none),
+        /// drawn from the OSM wall / tower / gate outlines at full thickness (no alley inset, so a city wall
+        /// is one unbroken line), and which <see cref="Forts"/> entry it belongs to (-1 = none). The ordinary
+        /// <see cref="Cells"/> are not changed by it. Null for cell-only rasters.
+        /// </summary>
+        public byte[] Fort;
+        public int[] FortId;
+        public List<FortInfo> Forts = new List<FortInfo>();
+
         public CityMap(int size, float metersPerCell, double centerLat, double centerLon)
         {
             Size = size;
