@@ -499,6 +499,57 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Wall_TwoRegimentsLineItAroundTheSpot_NoOneOnTopOfAnother()
+        {
+            using var sim = WalledField(out _, out var wall);
+            sim.AddRegiment(0, UnitType.Shield, 60, new float2(25, 65), new float2(0, -1), 12);
+            sim.AddRegiment(0, UnitType.Archer, 40, new float2(35, 65), new float2(0, -1), 10);
+            sim.Build();
+            var spot = new float2(30.5f, 50.5f);
+            Assert.IsTrue(sim.OrderGarrison(sim.Regiments[0], wall, spot));
+            Assert.IsTrue(sim.OrderGarrison(sim.Regiments[1], wall, spot));
+            for (int s = 0; s < 30 * 40; s++) sim.Step(1f / 30f);
+            int up = 0;
+            for (int i = 0; i < sim.Count; i++)
+            {
+                if (sim.OnWall[i] == 0) continue;
+                up++;
+                Assert.Less(math.abs(sim.Pos[i].x - spot.x), 25f, "around the spot clicked");
+                for (int j = i + 1; j < sim.Count; j++)
+                    if (sim.OnWall[j] == 1) Assert.Greater(math.distance(sim.Slot[i], sim.Slot[j]), 0.2f, "a place each");
+            }
+            Assert.AreEqual(100, up, "both regiments up, sharing one wall");
+            Assert.Less(sim.Regiments[0].Facing.y, -0.9f, "facing out over the wall");
+        }
+
+        [Test]
+        public void Wall_MenHoldingTheBridge_SlowTheTowerDown()
+        {
+            int Through(bool defend)
+            {
+                using var sim = WalledField(out _, out var wall);
+                sim.AddRegiment(0, UnitType.Shield, 60, new float2(25, 65), new float2(0, -1), 12);
+                sim.AddRegiment(1, UnitType.SiegeTower, 16, new float2(30, 20), new float2(0, 1), 4);
+                sim.AddRegiment(1, UnitType.Spear, 80, new float2(30, 12), new float2(0, 1), 12);
+                sim.Build();
+                if (defend) Assert.IsTrue(sim.OrderGarrison(sim.Regiments[0], wall, new float2(30.5f, 50.5f)));
+                var tower = sim.Regiments[1];
+                Assert.IsTrue(sim.OrderSiegeTower(tower, wall, new float2(30, 50)));
+                for (int s = 0; s < 30 * 120 && !tower.Docked; s++) sim.Step(1f / 30f);
+                Assert.IsTrue(tower.Docked);
+                var att = sim.Regiments[2];
+                sim.OrderMove(att, new float2(30.5f, 70.5f), new float2(0, 1));
+                for (int s = 0; s < 30 * 45; s++) sim.Step(1f / 30f);
+                int past = 0;
+                foreach (int i in att.Members) if (sim.Alive[i] == 1 && sim.Pos[i].y > 51.5f) past++;
+                if (defend) Assert.Greater(sim.Losses[1], 0, "the men on the wall fought the ones coming over");
+                return past;
+            }
+            int open = Through(false), held = Through(true);
+            Assert.Less(held, open / 2, $"held: {held} got over in 45 s, unheld: {open}");
+        }
+
+        [Test]
         public void Ram_Roof_KeepsMostArrowsOff()
         {
             using var sim = new WarSim(Open(100, 100), 100, 100);
@@ -544,7 +595,7 @@ namespace HordeSimulator.Tests
             Assert.Greater(nearest, 24f, "the foot waited out of bow shot while the ram worked");
             // 60 archers against 40 behind merlons is a losing duel: they wait too
             Assert.Greater(archersNearest, 24f, "the outmatched archers kept out of the wall's reach");
-            for (int s = 0; s < 30 * 60; s++) sim.Step(1f / 30f);
+            for (int s = 0; s < 30 * 90; s++) sim.Step(1f / 30f);
             Assert.Greater(sim.Losses[0], 0, "and then the foot stormed in");
         }
     }

@@ -200,24 +200,14 @@ namespace HordeSimulator.War
         {
             r.Docked = true;
             var st = Structures[r.SiegeOn];
+            // the men crossing are up on the wall walk there: defenders standing on it bar the way and fight
             foreach (int c in r.Bridge)
             {
                 if (_walk[c] == 1) continue;
                 _walk[c] = 1;
                 _walkManaged[c] = true;
                 _bridgeHeight[c] = st.Height;
-            }
-            // the defenders on the wall right there have to fight on their feet
-            for (int i = 0; i < Count; i++)
-            {
-                if (OnWall[i] == 0 || Alive[i] == 0) continue;
-                foreach (int c in r.Bridge)
-                {
-                    if (math.distancesq(Pos[i], new float2(c % W + 0.5f, c / W + 0.5f)) > 2.5f * 2.5f) continue;
-                    OnWall[i] = 0;
-                    Pos[i] = new float2(c % W + 0.5f, c / W + 0.5f);
-                    break;
-                }
+                SetBridgeCell(c, true);
             }
             _walkDirty = true;
         }
@@ -231,6 +221,7 @@ namespace HordeSimulator.War
             {
                 if (_bridgeHeight[c] <= 0f || _breached[c]) continue;
                 _bridgeHeight[c] = 0f;
+                SetBridgeCell(c, false);
                 _walk[c] = 0;
                 _walkManaged[c] = false;
             }
@@ -254,7 +245,15 @@ namespace HordeSimulator.War
                 {
                     var e = Regiments[r.BombardRegiment];
                     if (e.Alive == 0) { r.Bombarding = false; continue; }
-                    r.BombardAt = e.Centroid;
+                    // aim at one of its men (a line along a wall has nobody at its middle)
+                    if (r.Reload <= 0.05f)
+                    {
+                        for (int tries = 0; tries < 8; tries++)
+                        {
+                            int m = e.Members[_rng.NextInt(e.Members.Length)];
+                            if (Alive[m] == 1) { r.BombardAt = Pos[m]; break; }
+                        }
+                    }
                 }
                 var st = UnitStats.For(r.Type);
                 float d = math.distance(r.Centroid, r.BombardAt);
@@ -347,6 +346,7 @@ namespace HordeSimulator.War
         {
             _cellHp[c] = 0f;
             _breached[c] = true;
+            WallCellGone(c);
             _bridgeHeight[c] = 0f;
             _walk[c] = 1;
             _walkManaged[c] = true;

@@ -146,6 +146,7 @@ namespace HordeSimulator.War
         public bool Broken;              // ranks broken for a charge (soldiers fight free)
         public int GarrisonOn = -1;      // structure it holds (or is marching to hold)
         public bool Climbed;             // its men are up on the wall
+        public float2 WallAt;            // the spot on the wall it lines up around
         public int RamGate = -1;         // rams: the gate it is ordered to batter
         public bool Ramming;             // rams: at the door and swinging
         public int ShootTarget = -1;     // archers: the regiment to shoot at when it is in range (else the nearest)

@@ -70,6 +70,7 @@ namespace HordeSimulator.War
             public bool Broken;
             public int Garrison = -1;     // regiment standing on it
             public float2[] Slots;        // places on top (three a cell)
+            public int[] SlotOwner;       // regiment standing in each place (-1 = free)
         }
 
         /// <summary>Adds a structure (before Build). Its cells must already be unwalkable in the grid.</summary>
@@ -250,6 +251,7 @@ namespace HordeSimulator.War
             }
             _pending.Clear();
             _built = true;
+            BuildWallState();
             BuildSiegeState();
             BuildGateAdjacency();
             Recount();
@@ -468,48 +470,6 @@ namespace HordeSimulator.War
             return best;
         }
 
-        /// <summary>
-        /// Where this regiment climbs the wall / tower: the open cell within 4 cells of it (stairs) that it reaches by
-        /// the shortest walk, as long as that walk is not a detour round the town. False if there is none.
-        /// </summary>
-        public bool TryStairs(Regiment r, Structure st, out float2 at)
-        {
-            at = 0f;
-            int bestD = int.MaxValue;
-            const int R = 4;
-            foreach (int c in st.Cells)
-            {
-                int x = c % W, z = c / W;
-                for (int dz = -R; dz <= R; dz++)
-                for (int dx = -R; dx <= R; dx++)
-                {
-                    int nx = x + dx, nz = z + dz;
-                    if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
-                    int n = nz * W + nx;
-                    if (_walk[n] == 0) continue;
-                    int f = _form[r.Id * W * H + n];
-                    if (f == int.MaxValue) continue; // no way there (adding to it would overflow)
-                    int d = f + math.abs(dx) + math.abs(dz);
-                    if (d < bestD) { bestD = d; at = new float2(nx + 0.5f, nz + 0.5f); }
-                }
-            }
-            if (bestD == int.MaxValue) return false;
-            return bestD < math.distance(r.Centroid, at) * 1.6f + 30f;
-        }
-
-        /// <summary>March to the wall / tower and climb it: the men stand on top (three a cell), the rest wait below.</summary>
-        public bool OrderGarrison(Regiment r, Structure st)
-        {
-            if (st == null || st.Kind == HordeSimulator.Map.Fortification.Gate || st.Team != r.Team || UnitStats.IsEngine(r.Type)) return false;
-            if (st.Garrison >= 0 && st.Garrison != r.Id && Regiments[st.Garrison].Alive > 0) return false;
-            LeaveWall(r);
-            if (!TryStairs(r, st, out var access)) return false;
-            OrderMove(r, access, math.normalizesafe(st.Center - access, r.Facing), -1, true);
-            r.GarrisonOn = st.Id;
-            st.Garrison = r.Id;
-            return true;
-        }
-
         /// <summary>A ram rolls to the door of an enemy gate and batters it until it breaks. False if it cannot.</summary>
         public bool OrderRam(Regiment r, Structure gate)
         {
@@ -550,47 +510,6 @@ namespace HordeSimulator.War
                 gate.Hp -= UnitStats.RamDamagePerSecond * math.min(1f, r.Alive / 8f) * dt;
                 if (gate.Hp <= 0f) BreakGate(gate);
             }
-        }
-
-        private void Climb(Regiment r, Structure st)
-        {
-            // the stretch of wall walk nearest the stairs they came up, not the far end of a long wall
-            var order = new int[st.Slots.Length];
-            for (int q = 0; q < order.Length; q++) order[q] = q;
-            var from = r.Anchor;
-            System.Array.Sort(order, (a, b) => math.distancesq(st.Slots[a], from).CompareTo(math.distancesq(st.Slots[b], from)));
-            int k = 0;
-            foreach (int i in _slotOrder[r.Id])
-            {
-                if (Alive[i] == 0) continue;
-                if (k >= st.Slots.Length) break;
-                Pos[i] = Slot[i] = st.Slots[order[k++]];
-                Vel[i] = 0f;
-                OnWall[i] = 1;
-                Free[i] = 0;
-            }
-            r.Climbed = true;
-        }
-
-        /// <summary>Down from the wall to the access point (any new order does this first).</summary>
-        private void LeaveWall(Regiment r)
-        {
-            if (r.GarrisonOn < 0) return;
-            var st = Structures[r.GarrisonOn];
-            if (r.Climbed)
-            {
-                var access = r.Anchor; // they climbed from where the regiment stands
-                foreach (int i in r.Members)
-                {
-                    if (OnWall[i] == 0) continue;
-                    OnWall[i] = 0;
-                    Pos[i] = access + _rng.NextFloat2(-0.4f, 0.4f);
-                    if (!Walkable(Pos[i])) Pos[i] = access;
-                }
-            }
-            if (st.Garrison == r.Id) st.Garrison = -1;
-            r.GarrisonOn = -1;
-            r.Climbed = false;
         }
 
         // ============================================================ detachments
@@ -792,6 +711,7 @@ namespace HordeSimulator.War
             }
             double t0 = UnityEngine.Time.realtimeSinceStartupAsDouble;
             UpdateRegiments(dt);
+            ReflowWalls(dt);
             double t1 = UnityEngine.Time.realtimeSinceStartupAsDouble;
             Prof[0] += t1 - t0;
 
@@ -808,6 +728,7 @@ namespace HordeSimulator.War
             {
                 Pos = Pos, Vel = Vel, Slot = Slot, Team = Team, Type = Type, Alive = Alive, Free = Free, Reg = Reg,
                 RegBraced = _regBraced, OnWall = OnWall, Head = _head, Next = _next, Walk = _walk, Fields = _form, Stats = _stats,
+                WallWalk = _wallWalk, BridgeCell = _bridgeCell,
                 NewPos = _newPos, NewVel = _newVel, AttackCd = AttackCd, W = W, H = H, Dt = dt
             }.Schedule(Count, 64).Complete();
             Pos.CopyFrom(_newPos);
@@ -824,6 +745,7 @@ namespace HordeSimulator.War
             {
                 Pos = Pos, Vel = Vel, Team = Team, Type = Type, Alive = Alive, Reg = Reg, Hp = Hp, AttackCd = AttackCd,
                 RegFacing = _regFacing, Free = Free, OnWall = OnWall, GateAdj = _gateAdj, StructTeam = _structTeam, GateDmg = _gateDmg,
+                BridgeCell = _bridgeCell,
                 Head = _head, Next = _next, Stats = _stats, Hits = _hits, W = W, H = H,
                 Seed = (uint)(Time * 1000f) * 2654435761u + 1u, DeadPos = _deadNow, DeadTeam = _deadTeam
             }.Run();
@@ -890,7 +812,8 @@ namespace HordeSimulator.War
                 if (r.Order == RegimentOrder.Charge)
                 {
                     var e = r.ChargeTarget >= 0 ? Regiments[r.ChargeTarget] : null;
-                    if (e == null || e.Alive == 0) e = NearestEnemy(r);
+                    // the one charged is gone (or now up on a wall out of reach): the next one we can get at
+                    if (e == null || e.Alive == 0 || OnlyOnWall(e)) e = NearestReachableEnemy(r);
                     if (e == null) { OrderHold(r); continue; }
                     r.ChargeTarget = e.Id;
                     if ((r.RepathTimer -= dt) <= 0f)
@@ -1562,6 +1485,13 @@ namespace HordeSimulator.War
             return dist;
         }
 
+        /// <summary>Every living man of the regiment is up on a wall (out of reach from the ground).</summary>
+        private bool OnlyOnWall(Regiment e)
+        {
+            foreach (int i in e.Members) if (Alive[i] == 1 && OnWall[i] == 0) return false;
+            return true;
+        }
+
         /// <summary>Nearest enemy regiment with a man on open ground this regiment can walk to (not up on a wall).</summary>
         private Regiment NearestReachableEnemy(Regiment r)
         {
@@ -1611,6 +1541,7 @@ namespace HordeSimulator.War
             Reg.Dispose(); Hp.Dispose(); AttackCd.Dispose(); ShootCd.Dispose(); _newPos.Dispose(); _newVel.Dispose();
             _regFacing.Dispose(); _regBraced.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _regContact.Dispose();
             _hits.Dispose(); _fields.Dispose(); _form.Dispose(); _queue.Dispose(); _deadNow.Dispose(); _deadTeam.Dispose(); _stats.Dispose();
+            DisposeWallState();
             _built = false;
         }
 
@@ -1684,7 +1615,7 @@ namespace HordeSimulator.War
         private struct MoveJob : IJobParallelFor
         {
             [ReadOnly] public NativeArray<float2> Pos, Vel, Slot;
-            [ReadOnly] public NativeArray<byte> Team, Type, Alive, Free, RegBraced, Walk, OnWall;
+            [ReadOnly] public NativeArray<byte> Team, Type, Alive, Free, RegBraced, Walk, OnWall, WallWalk, BridgeCell;
             [ReadOnly] public NativeArray<int> Reg, Head, Next, Fields;
             [ReadOnly] public NativeArray<UnitStats> Stats;
             [NativeDisableParallelForRestriction] public NativeArray<float> AttackCd;
@@ -1696,26 +1627,49 @@ namespace HordeSimulator.War
             private float MassOf(int i)
             {
                 bool braced = RegBraced[Reg[i]] == 1 && Free[i] == 0;
-                return Stats[Type[i]].Mass * (braced && Type[i] == (byte)UnitType.Shield ? 3f : braced ? 1.5f : 1f);
+                // a man holding his place on the wall walk is hard to shift: parapet on one side, drop on the other
+                float wall = OnWall[i] == 1 ? 4f : 1f;
+                return Stats[Type[i]].Mass * wall * (braced && Type[i] == (byte)UnitType.Shield ? 3f : braced ? 1.5f : 1f);
             }
+
+            // the level a man walks on: the wall walk (on the wall, or a tower's bridge) or the ground
+            private bool wallLevel;
 
             private bool Open(float2 p)
             {
                 int x = (int)math.floor(p.x), z = (int)math.floor(p.y);
-                return x >= 0 && z >= 0 && x < W && z < H && Walk[z * W + x] == 1;
+                if (x < 0 || z < 0 || x >= W || z >= H) return false;
+                return wallLevel ? WallWalk[z * W + x] == 1 : Walk[z * W + x] == 1;
+            }
+
+            /// <summary>Up on the wall walk: on the wall, or on a tower's bridge.</summary>
+            private bool Up(int k, float2 p)
+            {
+                if (OnWall[k] == 1) return true;
+                // on a tower's bridge, or at either end of it (the ramp: whoever steps on meets whoever holds it)
+                int x = (int)math.floor(p.x), z = (int)math.floor(p.y);
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx != 0 && dz != 0) continue;
+                    int nx = x + dx, nz = z + dz;
+                    if (nx >= 0 && nz >= 0 && nx < W && nz < H && BridgeCell[nz * W + nx] == 1) return true;
+                }
+                return false;
             }
 
             public void Execute(int i)
             {
                 var pos = Pos[i];
-                if (Alive[i] == 0 || OnWall[i] == 1)
+                if (Alive[i] == 0)
                 {
-                    if (OnWall[i] == 1 && AttackCd[i] > 0f) AttackCd[i] -= Dt;
                     NewPos[i] = pos;
                     NewVel[i] = 0f;
                     return;
                 }
                 if (AttackCd[i] > 0f) AttackCd[i] -= Dt;
+                wallLevel = OnWall[i] == 1;
+                bool up = Up(i, pos);
                 var st = Stats[Type[i]];
                 int cx = math.clamp((int)math.floor(pos.x), 0, W - 1), cz = math.clamp((int)math.floor(pos.y), 0, H - 1);
                 float myR = Radius(Type[i]);
@@ -1738,7 +1692,7 @@ namespace HordeSimulator.War
                     if (x < 0 || z < 0 || x >= W || z >= H) continue;
                     for (int j = Head[z * W + x]; j >= 0; j = Next[j])
                     {
-                        if (j == i || OnWall[j] == 1) continue;
+                        if (j == i || Up(j, Pos[j]) != up) continue; // up there and down here do not meet
                         var d = pos - Pos[j];
                         float dist2 = math.lengthsq(d);
                         if (Team[j] != Team[i] && dist2 < bestE) { bestE = dist2; enemyAt = Pos[j]; }
@@ -1766,7 +1720,8 @@ namespace HordeSimulator.War
                     var toSlot = Slot[i] - pos;
                     float l = math.length(toSlot);
                     // far away, or a building corner between it and its place: walk around it along the field
-                    if (l > 4f || (l > 1f && !ClearSeg(pos, Slot[i])))
+                    // (up on the wall there is no field: the wall walk leads straight along)
+                    if (!wallLevel && (l > 4f || (l > 1f && !ClearSeg(pos, Slot[i]))))
                     {
                         want = FieldDir(Reg[i], pos);
                         if (math.lengthsq(want) < 1e-6f) want = toSlot / l;
@@ -1868,7 +1823,7 @@ namespace HordeSimulator.War
             [ReadOnly] public NativeArray<int> Reg, Head, Next;
             public NativeArray<float> Hp, AttackCd;
             [ReadOnly] public NativeArray<float2> RegFacing;
-            [ReadOnly] public NativeArray<byte> Free, OnWall, StructTeam;
+            [ReadOnly] public NativeArray<byte> Free, OnWall, StructTeam, BridgeCell;
             [ReadOnly] public NativeArray<int> GateAdj;
             public NativeArray<float> GateDmg;
             [ReadOnly] public NativeArray<UnitStats> Stats;
@@ -1878,17 +1833,35 @@ namespace HordeSimulator.War
             public int W, H;
             public uint Seed;
 
+            private bool Up(int k, float2 p)
+            {
+                if (OnWall[k] == 1) return true;
+                // on a tower's bridge, or at either end of it (the ramp: whoever steps on meets whoever holds it)
+                int x = (int)math.floor(p.x), z = (int)math.floor(p.y);
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx != 0 && dz != 0) continue;
+                    int nx = x + dx, nz = z + dz;
+                    if (nx >= 0 && nz >= 0 && nx < W && nz < H && BridgeCell[nz * W + nx] == 1) return true;
+                }
+                return false;
+            }
+
             public void Execute()
             {
                 var rng = new Unity.Mathematics.Random(Seed);
                 for (int i = 0; i < Pos.Length; i++)
                 {
-                    if (Alive[i] == 0 || AttackCd[i] > 0f || OnWall[i] == 1) continue;
+                    if (Alive[i] == 0 || AttackCd[i] > 0f) continue;
                     var st = Stats[Type[i]];
                     var pos = Pos[i];
+                    bool up = Up(i, pos);
                     int cx = math.clamp((int)math.floor(pos.x), 0, W - 1), cz = math.clamp((int)math.floor(pos.y), 0, H - 1);
                     int target = -1;
-                    float best = (st.Reach + 0.2f) * (st.Reach + 0.2f);
+                    // up on the wall a man leans over the parapet: a longer reach at whoever comes up to it
+                    float reach = st.Reach + 0.2f + (OnWall[i] == 1 ? 0.35f : 0f);
+                    float best = reach * reach;
                     for (int dz = -1; dz <= 1; dz++)
                     for (int dx = -1; dx <= 1; dx++)
                     {
@@ -1896,14 +1869,15 @@ namespace HordeSimulator.War
                         if (x < 0 || z < 0 || x >= W || z >= H) continue;
                         for (int j = Head[z * W + x]; j >= 0; j = Next[j])
                         {
-                            if (Team[j] == Team[i] || Alive[j] == 0 || OnWall[j] == 1) continue;
+                            if (Team[j] == Team[i] || Alive[j] == 0 || Up(j, Pos[j]) != up) continue;
                             float d = math.distancesq(Pos[j], pos);
                             if (d < best) { best = d; target = j; }
                         }
                     }
                     if (target < 0)
                     {
-                        // nobody to fight: hack at an enemy gate next to us
+                        // nobody to fight: hack at an enemy gate next to us (from the ground)
+                        if (up) continue;
                         int g = GateAdj[cz * W + cx];
                         if (g >= 0 && StructTeam[g] != Team[i] && Type[i] < (byte)UnitType.Ram)
                         {
@@ -1923,6 +1897,9 @@ namespace HordeSimulator.War
                         Vel[target] += math.normalizesafe(Pos[target] - pos) * 2.5f / ts.Mass; // knocked back
                     }
                     if (Type[target] == (byte)UnitType.Cavalry) dmg *= st.VsCavalry;
+                    // a man stepping off a tower's bridge fights badly against one standing behind the parapet
+                    if (up && OnWall[i] == 0 && OnWall[target] == 1) dmg *= 0.6f;
+                    else if (up && OnWall[i] == 1 && OnWall[target] == 0) dmg *= 1.3f;
                     var fromDir = math.normalizesafe(pos - Pos[target]);
                     // a shield stops blows from the front; a man fighting out of the ranks faces whoever he fights
                     var tf = Free[target] == 1 ? -fromDir : RegFacing[Reg[target]];

@@ -769,7 +769,7 @@ namespace HordeSimulator.War
             foreach (var st in _sim.Structures)
             {
                 if (st.Kind == Fortification.Gate || st.Team != r.Team) continue;
-                if (st.Garrison >= 0 && _sim.Regiments[st.Garrison].Alive > 0) continue;
+                if (_sim.FreeSlots(st) == 0) continue;
                 float d = math.distancesq(st.Center, near.Center);
                 if (d < bd) { bd = d; best = st; }
             }
@@ -808,8 +808,8 @@ namespace HordeSimulator.War
             {
                 // up on the wall / tower: one regiment per stretch, the others take the neighbouring ones
                 foreach (var r in sel)
-                    if (!_sim.OrderGarrison(r, structure))
-                        _sim.OrderGarrison(r, NearestFreeStructure(structure, r));
+                    if (!_sim.OrderGarrison(r, structure, p))
+                        _sim.OrderGarrison(r, NearestFreeStructure(structure, r), p);
                 return;
             }
             // catapults throw at whatever enemy is clicked (wall, gate, regiment); towers dock on a clicked wall
@@ -1142,7 +1142,7 @@ namespace HordeSimulator.War
                     var fwd = new Vector3(f.x, 0f, f.y);
                     // a step's bob while walking, a short lunge when striking
                     float y = speed > 0.3f ? Mathf.Abs(Mathf.Sin(now * (type == UnitType.Cavalry ? 7f : 10f) + i * 1.7f)) * (type == UnitType.Cavalry ? 0.05f : 0.03f) : 0f;
-                    if (_sim.OnWall[i] == 1 && reg.GarrisonOn >= 0) y = _sim.Structures[reg.GarrisonOn].Height;
+                    if (_sim.OnWall[i] == 1) y = _sim.WallHeight(p);
                     else { float bh = _sim.BridgeHeight(p); if (bh > 0f) y += bh; }
                     float cd = UnitStats.For(type).AttackCooldown;
                     float lunge = fighting && _sim.AttackCd[i] > cd * 0.75f ? 0.07f : 0f;
