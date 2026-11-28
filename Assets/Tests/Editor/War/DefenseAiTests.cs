@@ -1,0 +1,148 @@
+using HordeSimulator.War;
+using NUnit.Framework;
+using Unity.Mathematics;
+
+namespace HordeSimulator.Tests
+{
+    /// <summary>M3: gates opened and shut on purpose, and the defending AI (headless WarSim).</summary>
+    public class DefenseAiTests
+    {
+        private const float Dt = 1f / 30f;
+
+        /// <summary>A wall across the field at z = 50 with a 4-cell gate in the middle (x 48..51); the town is z > 50.</summary>
+        private static WarSim WalledField(out WarSim.Structure gate, out WarSim.Structure wall)
+        {
+            int w = 100;
+            var walk = new bool[w * w];
+            for (int i = 0; i < walk.Length; i++) walk[i] = true;
+            var wallCells = new System.Collections.Generic.List<int>();
+            var gateCells = new System.Collections.Generic.List<int>();
+            for (int x = 0; x < w; x++)
+            {
+                int c = 50 * w + x;
+                walk[c] = false;
+                if (x >= 48 && x <= 51) gateCells.Add(c);
+                else wallCells.Add(c);
+            }
+            var sim = new WarSim(walk, w, w);
+            wall = sim.AddStructure(HordeSimulator.Map.Fortification.Wall, wallCells.ToArray(), 0, 2.8f);
+            gate = sim.AddStructure(HordeSimulator.Map.Fortification.Gate, gateCells.ToArray(), 0, 3f);
+            return sim;
+        }
+
+        private static void Run(WarSim sim, float seconds)
+        {
+            for (int s = 0; s < (int)(seconds / Dt); s++) sim.Step(Dt);
+        }
+
+        private static readonly float2 InGate = new float2(49.5f, 50.5f);
+
+        [Test]
+        public void Gate_OpensAndShuts_TakingSeconds()
+        {
+            using var sim = WalledField(out var gate, out _);
+            sim.AddRegiment(0, UnitType.Shield, 10, new float2(50, 70), new float2(0, -1), 5);
+            sim.AddRegiment(1, UnitType.Shield, 10, new float2(50, 10), new float2(0, 1), 5);
+            sim.Build();
+            Assert.IsFalse(sim.Walkable(InGate));
+            Assert.IsTrue(sim.OrderGate(gate, true));
+            Run(sim, 3f);
+            Assert.IsFalse(sim.Walkable(InGate), "still swinging open");
+            Run(sim, 2f);
+            Assert.IsTrue(sim.Walkable(InGate), "open after ~4.5 s");
+            sim.OrderGate(gate, false);
+            Run(sim, 3f);
+            Assert.IsTrue(sim.Walkable(InGate), "still coming down");
+            Run(sim, 2f);
+            Assert.IsFalse(sim.Walkable(InGate), "shut");
+        }
+
+        [Test]
+        public void Gate_DoesNotShutOnMenInTheGateway()
+        {
+            using var sim = WalledField(out var gate, out _);
+            sim.AddRegiment(0, UnitType.Shield, 4, new float2(50, 56), new float2(0, -1), 4);
+            sim.AddRegiment(1, UnitType.Shield, 10, new float2(50, 5), new float2(0, 1), 5);
+            sim.Build();
+            var men = sim.Regiments[0];
+            sim.OrderGate(gate, true);
+            Run(sim, 5f);
+            sim.OrderMove(men, new float2(50f, 50.5f), new float2(0, -1), 4, true);
+            Run(sim, 8f);
+            sim.OrderGate(gate, false);
+            Run(sim, 8f);
+            Assert.IsTrue(sim.Walkable(InGate), "men stand in the gateway: it stays open");
+            sim.OrderMove(men, new float2(50f, 62f), new float2(0, -1), 4);
+            Run(sim, 10f);
+            Assert.IsFalse(sim.Walkable(InGate), "they stepped back: it shuts");
+        }
+
+        private static DefensePlan Plan(WarSim.Structure gate) =>
+            new DefensePlan { TownCenter = new float2(50, 85), MainGate = gate.Id, FollowThreat = true, Sorties = true };
+
+        [Test]
+        public void DefenseAi_ArchersManTheWalls_FootHoldTheGate()
+        {
+            using var sim = WalledField(out var gate, out _);
+            sim.AddRegiment(0, UnitType.Archer, 30, new float2(30, 70), new float2(0, -1), 10);
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(70, 75), new float2(0, -1), 12);
+            sim.AddRegiment(0, UnitType.Shield, 50, new float2(30, 85), new float2(0, -1), 10);
+            sim.AddRegiment(0, UnitType.Spear, 30, new float2(80, 90), new float2(0, -1), 10);
+            sim.AddRegiment(1, UnitType.Shield, 60, new float2(50, 15), new float2(0, 1), 12);
+            sim.Build();
+            Regiment archers = sim.Regiments[0], spear = sim.Regiments[1], shield = sim.Regiments[2], reserve = sim.Regiments[3];
+            sim.DefensePlans[0] = Plan(gate);
+            sim.AiTeam[0] = true;
+            Run(sim, 45f);
+            int up = 0;
+            foreach (int i in archers.Members) if (sim.Alive[i] == 1 && sim.OnWall[i] == 1) up++;
+            Assert.Greater(up, 20, "the archers are up on the wall");
+            Assert.Less(math.distance(spear.Centroid, new float2(50, 56)), 10f, "a gate line behind the gate");
+            Assert.Less(math.distance(shield.Centroid, new float2(50, 56)), 10f, "a gate line behind the gate");
+            Assert.Less(math.distance(reserve.Centroid, new float2(50, 72)), 10f, "the reserve further back");
+            Assert.AreEqual("yedek", sim.DefenseRoleOf(reserve));
+            Assert.AreEqual("sur", sim.DefenseRoleOf(archers));
+        }
+
+        [Test]
+        public void DefenseAi_FightsTheEnemyInside()
+        {
+            using var sim = WalledField(out var gate, out _);
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(50, 60), new float2(0, -1), 12);
+            sim.AddRegiment(0, UnitType.Shield, 50, new float2(60, 60), new float2(0, -1), 10);
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(50, 75), new float2(0, -1), 12);
+            sim.AddRegiment(1, UnitType.Shield, 20, new float2(25, 80), new float2(0, -1), 5); // over the wall somehow
+            sim.Build();
+            var raiders = sim.Regiments[3];
+            sim.DefensePlans[0] = Plan(gate);
+            sim.AiTeam[0] = true;
+            Run(sim, 60f);
+            Assert.Less(raiders.Alive, 5, "the reserve went for them");
+        }
+
+        [Test]
+        public void DefenseAi_SalliesAgainstAnUnguardedEngine_AndShutsTheGate()
+        {
+            using var sim = WalledField(out var gate, out _);
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(50, 62), new float2(0, -1), 12);
+            sim.AddRegiment(0, UnitType.Cavalry, 30, new float2(50, 78), new float2(0, -1), 10);
+            sim.AddRegiment(1, UnitType.Catapult, 10, new float2(50, 25), new float2(0, 1), 5);
+            sim.AddRegiment(1, UnitType.Shield, 40, new float2(95, 5), new float2(0, 1), 10); // far from it
+            sim.Build();
+            var catapult = sim.Regiments[2];
+            sim.DefensePlans[0] = Plan(gate);
+            sim.AiTeam[0] = true;
+            bool opened = false;
+            for (float t = 0f; t < 120f && catapult.Alive > 0; t += Dt)
+            {
+                sim.Step(Dt);
+                opened |= gate.Open;
+            }
+            Assert.IsTrue(opened, "the gate was opened for the sortie");
+            Assert.AreEqual(0, catapult.Alive, "the engine's crew was cut down");
+            Run(sim, 60f);
+            Assert.IsFalse(gate.Open, "back in, the gate shut");
+            Assert.IsFalse(sim.Walkable(InGate));
+        }
+    }
+}

@@ -68,6 +68,9 @@ namespace HordeSimulator.War
             public int Team;              // who holds it (garrisons, gates)
             public float Hp, MaxHp;       // gates
             public bool Broken;
+            public bool Open;             // gates: standing open on purpose (walkable), see WarSim.Gates
+            public bool WantOpen;         // gates: being opened (true) or shut (false)
+            public float OpenFrac;        // gates: 0 shut .. 1 open
             public int Garrison = -1;     // regiment standing on it
             public float2[] Slots;        // places on top (three a cell)
             public int[] SlotOwner;       // regiment standing in each place (-1 = free)
@@ -420,7 +423,7 @@ namespace HordeSimulator.War
             for (int i = 0; i < W * H; i++) _gateAdj[i] = -1;
             foreach (var st in Structures)
             {
-                if (st.Kind != HordeSimulator.Map.Fortification.Gate || st.Broken) continue;
+                if (st.Kind != HordeSimulator.Map.Fortification.Gate || st.Broken || st.Open) continue;
                 foreach (int c in st.Cells)
                 {
                     int x = c % W, z = c / W;
@@ -822,6 +825,7 @@ namespace HordeSimulator.War
                 st.Hp -= math.min(_gateDmg[st.Id], GateSwordDamagePerSecond * dt);
                 if (st.Hp <= 0f) BreakGate(st);
             }
+            StepGates(dt);
             HackBarricades(dt);
             Batter(dt);
             SiegeEngines(dt);
@@ -1332,7 +1336,11 @@ namespace HordeSimulator.War
         private void RunAi()
         {
             for (int team = 0; team < 2; team++)
-                if (AiTeam[team]) RunAiTeam(team);
+                if (AiTeam[team])
+                {
+                    if (DefensePlans[team] != null) RunDefenseAi(team);
+                    else RunAiTeam(team);
+                }
         }
 
         /// <summary>
@@ -1345,13 +1353,13 @@ namespace HordeSimulator.War
             // one gate is the point of attack until it falls; then that breach is the way in
             var focus = _aiFocus[team];
             if (focus == null) focus = _aiFocus[team] = TargetGate(team);
-            if (focus != null && focus.Broken && !AnyEnemyReachable(team))
+            if (focus != null && Passable(focus) && !AnyEnemyReachable(team))
             {
                 // through the gate, and still walls in the way (the yard of a double gate): on to the next gate
                 focus = _aiFocus[team] = TargetGate(team);
             }
-            var gate = focus != null && !focus.Broken ? focus : null;
-            bool breached = focus != null && focus.Broken;
+            var gate = focus != null && !Passable(focus) ? focus : null;
+            bool breached = focus != null && Passable(focus);
 
             Regiment ram = null;
             foreach (var r in Regiments)

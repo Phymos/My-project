@@ -110,6 +110,8 @@ namespace HordeSimulator.War
                 GatesBroken();
                 StonesLanded();
                 WorksChanged();
+                UpdateGateDoors();
+                StepDebris(Mathf.Min(Time.deltaTime, 0.05f) * Speeds[_speedIndex]);
                 WatchCommanders();
             }
             Draw();
@@ -224,6 +226,8 @@ namespace HordeSimulator.War
             if (_fortMat != null) Destroy(_fortMat);
             if (_fortMesh != null) Destroy(_fortMesh);
             _gateDoors.Clear();
+            _fortInside = null;
+            ClearDebris();
             foreach (var m in _soldierMesh) if (m != null) Destroy(m);
             foreach (var m in _ramShed) if (m != null) Destroy(m);
             foreach (var m in _towerMesh) if (m != null) Destroy(m);
@@ -326,6 +330,7 @@ namespace HordeSimulator.War
             // attackers well out in the open country with room to form up and approach
             PlaceArmyIn(1, bestCountry, open, 45, 90, best.Center);
             PlaceArmyIn(0, bestTown, open, 8, 70, best.Center);
+            SetupDefensePlan(best, inside);
             return true;
         }
 
@@ -639,6 +644,7 @@ namespace HordeSimulator.War
                 }
                 if (kb.cKey.wasPressedThisFrame) _followCommander = !_followCommander && _sim.Commander[_player] >= 0;
                 if (kb.nKey.wasPressedThisFrame) ToggleWorkMode();
+                if (kb.oKey.wasPressedThisFrame) ToggleGateUnderCursor();
                 // developer keys (testing): command the other side / switch the opponent AI
                 if (kb.f9Key.wasPressedThisFrame) SwitchSide();
                 if (kb.f10Key.wasPressedThisFrame) { _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; }
@@ -1088,6 +1094,7 @@ namespace HordeSimulator.War
         {
             foreach (var r in _sim.Regiments) r.Selected = false;
             _player = 1 - _player;
+            _workMode = false;
             _sim.AiTeam[_player] = false;
             _sim.AiTeam[1 - _player] = _aiOn;
         }
@@ -1187,22 +1194,9 @@ namespace HordeSimulator.War
                         stone.Box(new Vector3(x - 0.25f, 0.3f, z + 0.2f), new Vector3(0.3f, 0.25f, 0.35f), new Vector3(15f, h % 60, 0f), StoneDark);
                         continue;
                     }
-                    switch (st.Kind)
-                    {
-                        case Fortification.Gate:
-                            stone.Box(new Vector3(x, 2.7f, z), new Vector3(1.02f, 1.0f, 1.02f), Vector3.zero, StoneDark);
-                            break;
-                        case Fortification.Tower:
-                            stone.Box(new Vector3(x, st.Height * 0.5f, z), new Vector3(1.02f, st.Height, 1.02f), Vector3.zero, StoneDark);
-                            stone.Box(new Vector3(x, st.Height + 0.3f, z), new Vector3(1.12f, 0.6f, 1.12f), Vector3.zero, Roof);
-                            break;
-                        default:
-                            stone.Box(new Vector3(x, st.Height * 0.5f, z), new Vector3(1.02f, st.Height, 1.02f), Vector3.zero, Stone);
-                            if (((c % _w) + (c / _w)) % 2 == 0)
-                                stone.Box(new Vector3(x, st.Height + 0.18f, z), new Vector3(0.45f, 0.36f, 0.45f), Vector3.zero, Stone);
-                            break;
-                    }
+                    FortCell(stone, st, c, x, z);
                 }
+                if (st.Kind == Fortification.Tower) TowerRoof(stone, st);
             }
             var old = _fortMesh;
             _fortMesh = stone.Build("Fortifications");
@@ -1217,6 +1211,87 @@ namespace HordeSimulator.War
             if (old != null) Destroy(old);
         }
 
+        private bool[] _fortInside;
+
+        /// <summary>
+        /// One cell of wall, tower or gate: the stone (a little lighter or darker cell by cell, a wider footing),
+        /// and on top a parapet along each open side: merlons on the country side, a low rail on the town side.
+        /// </summary>
+        private void FortCell(SoldierMeshes.Builder stone, WarSim.Structure st, int c, float x, float z)
+        {
+            _fortInside ??= Inside();
+            int hsh = (c * 73856093) ^ (c >> 3) * 19349663;
+            float tint = ((hsh >> 4) & 15) / 15f;
+            var body = Color.Lerp(st.Kind == Fortification.Wall ? Stone : StoneDark, st.Kind == Fortification.Wall ? StoneDark : Stone, tint * 0.3f);
+            float h = st.Height;
+            if (st.Kind == Fortification.Gate)
+            {
+                // the arch over the door, the gatehouse's sides, its parapet
+                stone.Box(new Vector3(x, 2.7f, z), new Vector3(1.02f, 1.0f, 1.02f), Vector3.zero, StoneDark);
+                h = 3.2f;
+            }
+            else
+            {
+                stone.Box(new Vector3(x, h * 0.5f, z), new Vector3(1.02f, h, 1.02f), Vector3.zero, body);
+                stone.Box(new Vector3(x, 0.22f, z), new Vector3(1.1f, 0.44f, 1.1f), Vector3.zero, StoneDark); // footing
+                stone.Box(new Vector3(x, h - 0.04f, z), new Vector3(1.04f, 0.08f, 1.04f), Vector3.zero, StoneDark); // walk's edge
+            }
+            int cx = c % _w, cz = c / _w;
+            Side(stone, st, cx + 1, cz, x, z, h, 1, 0);
+            Side(stone, st, cx - 1, cz, x, z, h, -1, 0);
+            Side(stone, st, cx, cz + 1, x, z, h, 0, 1);
+            Side(stone, st, cx, cz - 1, x, z, h, 0, -1);
+        }
+
+        /// <summary>The parapet on one side of a fortification cell, if that side is open (not more wall).</summary>
+        private void Side(SoldierMeshes.Builder stone, WarSim.Structure st, int nx, int nz, float x, float z, float h, int dx, int dz)
+        {
+            bool inMap = nx >= 0 && nz >= 0 && nx < _w && nz < _w;
+            int n = inMap ? nz * _w + nx : -1;
+            if (inMap)
+            {
+                var other = _sim.StructureAt(n);
+                // more wall that side: no parapet, unless it is a lower stretch beside a tower
+                if (other != null && !(_sim.IsBreached(n)) && !(st.Kind == Fortification.Tower && other.Kind != Fortification.Tower)) return;
+            }
+            bool town = inMap && _fortInside[n];
+            var at = new Vector3(x + dx * 0.44f, h, z + dz * 0.44f);
+            var along = new Vector3(math.abs(dz), 0f, math.abs(dx));
+            Vector3 Size(float len, float hh, float thick) => new Vector3(dx != 0 ? thick : len, hh, dz != 0 ? thick : len);
+            if (town && st.Kind != Fortification.Tower)
+            {
+                stone.Box(at + Vector3.up * 0.09f, Size(1.02f, 0.18f, 0.12f), Vector3.zero, StoneDark); // the rail on the town side
+                return;
+            }
+            // the country side (and every side of a tower): a breastwork and two merlons a cell
+            stone.Box(at + Vector3.up * 0.14f, Size(1.04f, 0.28f, 0.18f), Vector3.zero, Stone);
+            stone.Box(at + Vector3.up * 0.44f + along * 0.26f, Size(0.3f, 0.34f, 0.2f), Vector3.zero, Stone);
+            stone.Box(at + Vector3.up * 0.44f - along * 0.26f, Size(0.3f, 0.34f, 0.2f), Vector3.zero, Stone);
+        }
+
+        /// <summary>A tower's pointed roof of tiles in the middle of its crenellated top.</summary>
+        private void TowerRoof(SoldierMeshes.Builder stone, WarSim.Structure st)
+        {
+            int x0 = int.MaxValue, z0 = int.MaxValue, x1 = int.MinValue, z1 = int.MinValue;
+            foreach (int c in st.Cells)
+            {
+                if (_sim.IsBreached(c)) return; // knocked about: no roof
+                x0 = math.min(x0, c % _w); x1 = math.max(x1, c % _w);
+                z0 = math.min(z0, c / _w); z1 = math.max(z1, c / _w);
+            }
+            float sx = x1 - x0 + 1f, sz = z1 - z0 + 1f;
+            var mid = new Vector3(x0 + sx * 0.5f, st.Height, z0 + sz * 0.5f);
+            float w = math.min(sx, sz) * 0.7f;
+            float y = st.Height + 0.05f;
+            for (int k = 0; k < 5; k++)
+            {
+                float f = 1f - k / 5f;
+                stone.Box(new Vector3(mid.x, y + 0.22f, mid.z), new Vector3(w * f, 0.44f, w * f), Vector3.zero, Color.Lerp(Roof, Roof * 0.8f, k / 5f));
+                y += 0.44f;
+            }
+            stone.Box(new Vector3(mid.x, y + 0.2f, mid.z), new Vector3(0.06f, 0.4f, 0.06f), Vector3.zero, StoneDark); // finial
+        }
+
         /// <summary>Stones landing: dust and a jolt; a wall cell knocked down: the wall is drawn again.</summary>
         private void StonesLanded()
         {
@@ -1228,6 +1303,7 @@ namespace HordeSimulator.War
             {
                 var at = _worldOff + new Vector3(p.x, 0f, p.y);
                 if (fx != null) fx.Blast(at, 1.2f);
+                SpawnDebris(p);
             }
             if (impacts.Count > 0) StrategyCameraController.Shake(0.12f);
             if (breaches.Count == 0) return;
@@ -1235,6 +1311,7 @@ namespace HordeSimulator.War
             {
                 var at = _worldOff + new Vector3(c % _w + 0.5f, 0f, c / _w + 0.5f);
                 if (fx != null) fx.Collapse(at, new Vector2(1.5f, 1.5f), Stone, 1f);
+                SpawnBreachDebris(c);
             }
             StrategyCameraController.Shake(0.35f);
             BuildStoneMesh();
@@ -1322,6 +1399,7 @@ namespace HordeSimulator.War
                 if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch);
             }
             DrawCivilians(rp);
+            DrawDebris(rp);
             // rams: the shed over the crew, the log swinging at the door
             foreach (var r in _sim.Regiments)
             {
@@ -1571,16 +1649,19 @@ namespace HordeSimulator.War
             CivilianPanel(sw);
 
             // left panel
-            var panel = new Rect(12f, 12f, 380f, 280f);
+            var panel = new Rect(12f, 12f, 380f, 318f);
             Remember(panel);
             GUI.Box(panel, GUIContent.none, _box);
             GUILayout.BeginArea(new Rect(panel.x + 14f, panel.y + 10f, panel.width - 28f, panel.height - 20f));
             GUILayout.Label("SAVAŞ DENEMESİ", _big);
             GUILayout.Label($"{(_paused ? "<b>DURAKLADI</b> (Boşluk)" : $"Hız ×{Speeds[_speedIndex]:0}")}   Süre {Mathf.FloorToInt(_sim.Time / 60f)}:{Mathf.FloorToInt(_sim.Time % 60f):00}", _label);
             GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
-            GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>{(_aiOn ? "" : "   (rakip YZ kapalı)")}", _label);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>{SideName(_player)}{(_aiOn ? "" : "   (rakip YZ kapalı)")}", _label);
+            if (GUILayout.Button(_sim.Structures.Count > 0 ? (_player == 0 ? "Saldır" : "Savun") : "Taraf değiştir", GUILayout.Width(110f))) SwitchSide();
+            GUILayout.EndHorizontal();
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // news (a commander fell, a new one named)

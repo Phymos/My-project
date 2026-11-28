@@ -109,7 +109,23 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
 
 ### M3 — Rothenburg senaryosu
 - [ ] Yarı senaryolu saldıran (tarihi kuşatma), sabit seviye.
-- [ ] Savunan YZ (şu an yok; savunan oyuncuysa birlikleri emir bekliyor).
+- [x] **Savunan YZ** (yalnızca askerler; `WarSim.DefenseAi.cs`, ayarlar `DefenseRules.cs`)
+  - Senaryoya bağlı: `DefensePlan` tutulacak kapıyı, şehrin ortasını, yedeğin yerini ve dışarı çıkışa izin verilip verilmediğini söylüyor. Rothenburg'da plan saldırılan kapıdan kuruluyor.
+  - Okçular kapının yanındaki surlara ve kulelere çıkıyor (çıkamazlarsa kapı safının arkasında duruyor).
+  - En büyük iki piyade bölüğü kapının 6 hücre arkasında kapıya bakan saf kuruyor; içeri gireni yerlerinden en çok 25 hücre uzakta kovalıyor.
+  - Kalanlar yedek (kapının 22 hücre arkası). İçerideki düşmana, kule köprüsünden sura çıkana (bir bölük sura) ve gediğe (hemen içine dizilip dışa bakarak) koşuyor.
+  - `FollowThreat`: 10 sn'de bir düşmanın gerçekten saldırdığı kapıya bakıyor (koçbaşının dövdüğü kapı, yoksa ordularının en yakın olduğu kapı) ve savunmayı oraya taşıyor.
+  - Dışarı çıkış: kapıya 70 hücre yakın, iyi korunmayan bir kuşatma aracı varsa (her koruyucuya 2 adam) yedekten bir bölük (önce atlı) çıkıyor.
+    - Kapının önünde 14 hücre içinde düşman piyadesi varsa çıkmıyor.
+    - Hedef ölünce, 60 sn dolunca, adamlarının %40'ı ölünce ya da etrafındaki düşman ondan kalabalıklaşınca geri çağrılıyor.
+    - Son adam içeri girince kapı kapanıyor. Bir sonraki çıkış en erken 30 sn sonra.
+- [x] **Kapı açma / kapama** (`WarSim.Gates.cs`): açmak da kapamak da 4,5 sn sürüyor. Geçit yalnızca tam açıkken yürünebilir. İçinde adam varken kapanmıyor. Açık kapıdan düşman da geçer. Oyuncu O tuşuyla imlecin altındaki kendi kapısını açıp kapatıyor; kapı kanadı kemere doğru kalkıyor.
+- [x] **Taraf seçimi:** sol paneldeki "Saldır / Savun" düğmesi (F9 ile aynı). Öbür tarafı YZ oynuyor.
+- [x] **Görünüm:**
+  - Surlarda dişler artık dış (kır) kenarda, iç kenarda alçak korkuluk var; taşlar hücre hücre biraz farklı tonda, altta daha geniş bir taban.
+  - Kulelerin bütün açık kenarlarında diş, ortada kiremit sivri çatı.
+  - Binaların üstünde ayrı renkli çatı katmanı: evler kiremit, kiliseler arduvaz, atölyeler katran. Bu `CityView`'da, yani ana oyunda da görünüyor.
+  - Taş çarpınca düşen parçalar (`WarTrial.Debris.cs`): taş sur, kule ya da binaya çarparsa çarptığı her hücreden 2–4 parça (binadan sıva ve kiremit) düşüyor, bir sekip olduğu yerde kalıyor. Yıkılan sur hücresi 9 parça döküyor. Kimseye hasar vermiyor. 700 parçayı geçince en eskiler siliniyor.
 
 ### Sonra
 - [ ] Moral (kaçma, toplanma noktası; R geri gelir; Cesur/Ürkek özellikleri burada anlam kazanır).
@@ -136,6 +152,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | Düşman kapısına sağ tık | Kapıya yüklen (koçbaşı döver) |
 | Kule seçili + düşman suruna sağ tık | Yanaş, köprü indir |
 | Mancınık seçili + düşmana / sura / kapıya sağ tık | Taş at |
+| O | İmlecin altındaki kendi kapını aç / kapat (4,5 sn) |
 | N | İş modu (savunan): sağ sürükle barikat, sağ tık kapı/gedik onar ya da barikatı kaldır |
 | Sığınağa / etiketine tık | Sığınak paneli: Halkı silahlandır |
 | Düşman barikatına sağ tık | Barikata yüklen (kır) |
@@ -162,11 +179,16 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarSim.Works.cs` | İşler: barikat, kapı ve gedik onarımı, işçi atama, barikat hasarı, YZ'nin barikat kararı |
 | `WarSim.Militia.cs` | Halkı silahlandırma (baştan ayrılmış asker yerleri), direniş, `TeamAttackMul` |
 | `WarTrial.Civilians.cs` | Sığınak seçimi, sivil ve barikat çizimi, iş modu girdisi, halk paneli |
+| `DefenseRules.cs` | Savunan YZ'nin ve kapı açma/kapamanın bütün sayıları |
+| `WarSim.Gates.cs` | Kapıyı bilerek açma / kapama |
+| `WarSim.DefenseAi.cs` | `DefensePlan` (senaryo) ve savunan YZ: sur, kapı safı, yedek, dışarı çıkış |
+| `WarTrial.Defense.cs` | Rothenburg'un savunma planı, kapı kanadı, O tuşu, taraf adı |
+| `WarTrial.Debris.cs` | Taş çarpınca düşen parçalar (yalnızca görüntü) |
 | `SoldierMeshes.cs` | Kutulardan modeller: askerler, koç, kule, köprü, mancınık, taş, yıldız |
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) — **hepsi geçiyor**.
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (5) — **hepsi geçiyor** (tüm takım 184/184).
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.
@@ -199,7 +221,9 @@ Temel ölçüler:
 
 ## 6. Bilinen sınırlar ve açık konular
 
-- **Savunan YZ yok.** Oyuncu savunurken birlikleri emir vermezse bekliyor. Saldıran YZ var.
+- **Savunan YZ elle denenmedi:** yalnızca başsız testler var (düz duvar + kapı). Rothenburg'da sur seçimi, çıkış ve görünüm (diş, çatı, parçalar) oyunda görülmedi.
+- **Savunan YZ yalnızca askerleri yönetiyor:** barikat, onarım ve milis kullanmıyor (istendiği gibi, şimdilik). Tek kapıya odaklanıyor; aynı anda iki kapıdan saldırıda ikinciyi yalnızca yedek karşılıyor.
+- **Parçalar** çatıya değil yere düşüyor (bina üstüne düşen parça binanın içinde kalıp görünmüyor).
 - **Elle doğrulanmayanlar:** Asker kartı, komutan duyurusu, yıldız ve seçim işaretleri elle denenmedi (arayüz görüntüye çıkmıyor).
 - **Sur yolu:** Surda yürüme sur hücreleri boyunca düz ilerliyor; çok kıvrımlı surlarda takılma olabilir.
 - **Denge** kaba ayarda:
@@ -219,4 +243,4 @@ Temel ölçüler:
 
 ## 7. Yeni sohbette başlarken
 
-> "Docs/SAVAS_DURUM.md dosyasını oku. Sıradaki iş M3: savunan YZ ve Rothenburg senaryosu (ya da moral). Önce tasarımı benimle tartış, sonra yap."
+> "Docs/SAVAS_DURUM.md dosyasını oku. Sıradaki iş: savunan YZ'yi Rothenburg'da elle denemek, sonra M3'ün yarı senaryolu saldıranı ya da moral. Önce tasarımı benimle tartış, sonra yap."

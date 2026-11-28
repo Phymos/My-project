@@ -1,0 +1,53 @@
+namespace HordeSimulator.War
+{
+    /// <summary>
+    /// Tuning of the defending AI and of opening / shutting gates (WarSim.Gates, WarSim.DefenseAi). Cells are
+    /// 2.5 m, times in seconds. Change the numbers here, the logic reads only these.
+    /// </summary>
+    public static class DefenseRules
+    {
+        // ---- gates
+        /// <summary>Opening a gate (or shutting it) takes this long; it is passable only when fully open.</summary>
+        public const float GateOpenTime = 4.5f;
+
+        // ---- the plan
+        /// <summary>The AI looks again this often (s) at which gate the enemy really goes for (FollowThreat).</summary>
+        public const float ThreatReplan = 10f;
+        /// <summary>The gate line stands this far (cells) behind the gate, facing it.</summary>
+        public const float GateLineDepth = 6f;
+        /// <summary>The reserve waits this far (cells) behind the gate (unless the scenario places it).</summary>
+        public const float ReserveDepth = 22f;
+        /// <summary>The gate line fights an enemy only this near (cells) its place; then it goes back.</summary>
+        public const float GateLeash = 25f;
+        /// <summary>The reserve goes after an enemy inside this near (cells) its place.</summary>
+        public const float ReserveLeash = 90f;
+        /// <summary>How many regiments (the biggest foot) hold the gate line; the others are the reserve.</summary>
+        public const int GateLineRegiments = 2;
+        /// <summary>Wall posts for the archers: walls and towers this near (cells) the gate.</summary>
+        public const float WallPostRange = 45f;
+        /// <summary>A breach this near (cells) the gate (or anywhere, if farther) sends the reserve to it.</summary>
+        public const float BreachInset = 4f;
+
+        // ---- sorties
+        /// <summary>A sortie goes only for an enemy engine this near (cells) the gate.</summary>
+        public const float SortieRange = 70f;
+        /// <summary>Enemy men this near (cells) an engine guard it.</summary>
+        public const float SortieGuardRadius = 14f;
+        /// <summary>A sortie needs this many men per guard.</summary>
+        public const float SortieOdds = 2f;
+        /// <summary>The smallest regiment that rides out.</summary>
+        public const int SortieMinMen = 8;
+        /// <summary>No sortie while enemy foot stand this near (cells) the gate (they would rush the open door).</summary>
+        public const float SortieGateClear = 14f;
+        /// <summary>A sortie is called back after this long (s) ...</summary>
+        public const float SortieMaxTime = 60f;
+        /// <summary>... or when it has lost this share of its men ...</summary>
+        public const float SortieLossShare = 0.4f;
+        /// <summary>... or when enemies this near (cells) outnumber it.</summary>
+        public const float SortieDangerRadius = 12f;
+        /// <summary>The next sortie no sooner than this (s) after one ends.</summary>
+        public const float SortieCooldown = 30f;
+        /// <summary>A man counts as back inside this far (cells) past the gate on the town side.</summary>
+        public const float SortieInside = 1.5f;
+    }
+}

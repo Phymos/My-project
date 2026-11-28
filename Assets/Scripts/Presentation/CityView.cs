@@ -214,6 +214,7 @@ namespace HordeSimulator.Presentation
         {
             var drawn = new HashSet<int>();
             var groups = new Dictionary<int, (List<Vector3> v, List<Vector3> n, List<int> i)>();
+            var roofs = new Dictionary<int, (List<Vector3> v, List<Vector3> n, List<int> i)>();
             for (int b = 0; b < city.Buildings.Count; b++)
             {
                 var info = city.Buildings[b];
@@ -234,11 +235,59 @@ namespace HordeSimulator.Presentation
                     FlushPolygonGroup(key, g, kinds);
                     groups[key] = g = (new List<Vector3>(), new List<Vector3>(), new List<int>());
                 }
-                if (PolygonMesh.AddPrism(g.v, g.n, g.i, info.Shape, HeightCells(info, metersPerCell), Vector2.zero))
-                    drawn.Add(b);
+                float h = HeightCells(info, metersPerCell);
+                if (!PolygonMesh.AddPrism(g.v, g.n, g.i, info.Shape, h, Vector2.zero)) continue;
+                drawn.Add(b);
+                if (!inside || district) continue;
+                // a roof of its own colour on top (tiles, slate, tar): the town reads as roofs, not blocks
+                int roofKey = RoofKind(info.Kind) * Shades + shade;
+                if (!roofs.TryGetValue(roofKey, out var rg))
+                    roofs[roofKey] = rg = (new List<Vector3>(), new List<Vector3>(), new List<int>());
+                if (rg.v.Count + PolygonMesh.VertexCount(info.Shape) > MaxVerticesPerMesh)
+                {
+                    FlushRoofGroup(roofKey, rg);
+                    roofs[roofKey] = rg = (new List<Vector3>(), new List<Vector3>(), new List<int>());
+                }
+                int first = rg.v.Count;
+                if (!PolygonMesh.AddPrism(rg.v, rg.n, rg.i, info.Shape, RoofThickness, Vector2.zero)) continue;
+                for (int k = first; k < rg.v.Count; k++) { var p = rg.v[k]; p.y += h; rg.v[k] = p; }
             }
             foreach (var kv in groups) FlushPolygonGroup(kv.Key, kv.Value, kinds);
+            foreach (var kv in roofs) FlushRoofGroup(kv.Key, kv.Value);
             return drawn;
+        }
+
+        private const float RoofThickness = 0.28f;
+
+        /// <summary>0 tiles (houses, shops), 1 slate (churches), 2 tar / sheet (works).</summary>
+        private static int RoofKind(BuildingKind kind) =>
+            kind == BuildingKind.Religious ? 1 : kind == BuildingKind.Industrial ? 2 : 0;
+
+        private static readonly Color[] RoofColors =
+        {
+            new Color(0.62f, 0.31f, 0.22f), // clay tiles
+            new Color(0.40f, 0.43f, 0.48f), // slate
+            new Color(0.42f, 0.39f, 0.36f)  // tar and sheet
+        };
+
+        private void FlushRoofGroup(int key, (List<Vector3> v, List<Vector3> n, List<int> i) g)
+        {
+            if (g.v.Count == 0) return;
+            int shade = key % Shades;
+            var color = RoofColors[key / Shades] * ShadeFactor[shade];
+            color.a = 1f;
+            var mesh = new Mesh { name = $"CityRoof_{key}_{_meshes.Count}", indexFormat = IndexFormat.UInt32 };
+            mesh.SetVertices(g.v);
+            mesh.SetNormals(g.n);
+            mesh.SetIndices(g.i, MeshTopology.Triangles, 0);
+            mesh.RecalculateBounds();
+            _meshes.Add(mesh);
+            var go = new GameObject(mesh.name);
+            go.transform.SetParent(_root.transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = MaterialFactory.Lit(color, 0.1f);
+            r.shadowCastingMode = ShadowCastingMode.On;
         }
 
         private void FlushPolygonGroup(int key, (List<Vector3> v, List<Vector3> n, List<int> i) g, int kinds)

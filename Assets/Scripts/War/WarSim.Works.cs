@@ -508,6 +508,7 @@ namespace HordeSimulator.War
         private void Reclose(Structure g)
         {
             g.Broken = false;
+            g.Open = g.WantOpen = false;
             foreach (int c in g.Cells)
             {
                 _walk[c] = 0;
