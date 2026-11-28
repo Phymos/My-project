@@ -308,7 +308,7 @@ namespace HordeSimulator.War
             GUI.Box(panel, GUIContent.none, _box);
             GUILayout.BeginArea(new Rect(panel.x + 14f, panel.y + 10f, panel.width - 28f, panel.height - 20f));
             GUILayout.Label("<b>HALK</b>", _label);
-            GUILayout.Label($"Yaşayan {_sim.CivAlive}  (sığınakta {_sim.CivSheltered}, işte {_sim.CivWorking})", _label);
+            GUILayout.Label($"Yaşayan {_sim.CivAlive}  (sığınakta {_sim.CivSheltered}, işte {_sim.CivWorking}, panikte {_sim.CivFleeing})", _label);
             GUILayout.Label($"Kayıp {_sim.CivilianLosses}  (katliam {_sim.Massacred}, milis {_sim.MilitiaLost}/{_sim.MilitiaRaised})", _label);
             GUILayout.Label($"Direniş %{Mathf.RoundToInt(_sim.Resistance * 100f)}  <size=12>(vuruş ×{_sim.TeamAttackMul[_sim.CivilianTeam]:0.00})</size>", _label);
             if (PlayerIsTown)

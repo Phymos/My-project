@@ -88,6 +88,38 @@ namespace HordeSimulator.Tests
             Assert.AreEqual(sim.Massacred, sim.CivilianLosses);
         }
 
+        private static float MeanNearestEnemy(WarSim sim)
+        {
+            float sum = 0f;
+            int n = 0;
+            for (int i = 0; i < sim.CivCount; i++)
+            {
+                if (!sim.IsVisibleCivilian(i)) continue;
+                float best = float.MaxValue;
+                for (int j = 0; j < sim.Count; j++)
+                    if (sim.Alive[j] == 1 && sim.Team[j] != 0) best = math.min(best, math.distance(sim.Pos[j], sim.CivPos[i]));
+                sum += best;
+                n++;
+            }
+            return n == 0 ? 0f : sum / n;
+        }
+
+        [Test]
+        public void NoShelterLeft_TheyPanicAndRunFromTheEnemy()
+        {
+            int w = 80;
+            using var sim = new WarSim(Open(w, w), w, w);
+            sim.AddRegiment(0, UnitType.Shield, 10, new float2(70, 70), new float2(0, 1), 5);
+            sim.AddRegiment(1, UnitType.Shield, 20, new float2(20, 40), new float2(1, 0), 5);
+            sim.AddCivilians(0, Cells(w, 26, 34, 34, 46), 40); // no shelter at all, the enemy close by
+            sim.Build();
+            float before = MeanNearestEnemy(sim);
+            Run(sim, 1f);
+            Assert.Greater(sim.CivFleeing, 30, "they panic");
+            Run(sim, 8f);
+            Assert.Greater(MeanNearestEnemy(sim), before + 10f, "and run away from the enemy");
+        }
+
         [Test]
         public void Barricade_IsBuiltByWorkers_AndBlocksTheWay()
         {

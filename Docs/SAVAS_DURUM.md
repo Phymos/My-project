@@ -166,7 +166,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (10) — **hepsi geçiyor**.
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) — **hepsi geçiyor**.
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.
@@ -212,7 +212,7 @@ Temel ölçüler:
 - **Ad havuzu** şimdilik yalnızca Almanca.
 - **Siviller elle denenmedi:**
   - Rothenburg'da sığınak seçimi, sivil ve barikat çizimi, iş modu ve paneller oyunda görülmedi (yalnızca başsız testler var).
-  - Sığınak hiç kalmazsa siviller yerinde bekler (harita dışına kaçış yok).
+  - Ulaşılabilir sığınak kalmazsa siviller panikler (`CivState.Fleeing`): en yakın düşmandan uzaklaşan bir alana göre koşar (0.5 s'de bir yenilenir), yol açılırsa yeniden sığınağa yönelir. Harita dışına kaçış yok.
 - **Hazır şehirler:** Diğer hazır şehirler (Kadıköy, Paris, Manhattan) 320 hücre ve sur verisi yok.
 
 ---

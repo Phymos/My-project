@@ -16,7 +16,8 @@ namespace HordeSimulator.War
         Sheltered = 3,   // inside a shelter: not drawn, counted
         ToJob = 4,       // a worker on the way to a job
         Working = 5,     // a worker at the job
-        Armed = 6        // taken up arms: a militiaman now (a soldier of the battle, see WarSim.Militia)
+        Armed = 6,       // taken up arms: a militiaman now (a soldier of the battle, see WarSim.Militia)
+        Fleeing = 7      // no shelter he can reach: panicked, running from the enemy (back to ToShelter if a way opens)
     }
 
     /// <summary>
@@ -60,6 +61,8 @@ namespace HordeSimulator.War
         private NativeArray<int> _civHead, _civNext;
         private NativeArray<byte> _civDensity;   // civilians per cell (read by the soldiers' move job)
         private NativeArray<int> _shelterField;  // steps to the nearest open shelter door
+        private NativeArray<int> _fleeField;     // steps from the nearest enemy soldier (the panicked run up it)
+        private float _fleeTimer;
         private NativeArray<byte> _danger;       // per 8 x 8 block: an enemy soldier in it
         private NativeArray<int> _starts;        // field sources (scratch)
         private int[] _doorShelter;              // per cell: the shelter whose door it is (-1)
@@ -94,6 +97,7 @@ namespace HordeSimulator.War
         public int CivAlive { get; private set; }       // unarmed, alive (outside + sheltered + working)
         public int CivSheltered { get; private set; }
         public int CivWorking { get; private set; }     // on the way to a job or at it
+        public int CivFleeing { get; private set; }     // panicked, no shelter to reach
 
         private void BuildCivilians()
         {
@@ -110,6 +114,8 @@ namespace HordeSimulator.War
             _civHead = new NativeArray<int>(W * H, Allocator.Persistent);
             _civDensity = new NativeArray<byte>(W * H, Allocator.Persistent);
             _shelterField = new NativeArray<int>(W * H, Allocator.Persistent);
+            _fleeField = new NativeArray<int>(W * H, Allocator.Persistent);
+            for (int c = 0; c < W * H; c++) _fleeField[c] = int.MaxValue;
             _starts = new NativeArray<int>(W * H, Allocator.Persistent);
             _dangerW = (W + DangerBlock - 1) / DangerBlock;
             _dangerH = (H + DangerBlock - 1) / DangerBlock;
@@ -145,7 +151,7 @@ namespace HordeSimulator.War
             if (!CivPos.IsCreated) return;
             CivPos.Dispose(); _civNewPos.Dispose(); CivStates.Dispose(); _civSpeed.Dispose(); _civJob.Dispose();
             _civFlags.Dispose(); _civNext.Dispose(); _civHead.Dispose(); _civDensity.Dispose(); _shelterField.Dispose();
-            _starts.Dispose(); _danger.Dispose();
+            _fleeField.Dispose(); _starts.Dispose(); _danger.Dispose();
         }
 
         /// <summary>Steps from each cell to the nearest door of a shelter still standing.</summary>
@@ -168,7 +174,22 @@ namespace HordeSimulator.War
         }
 
         public bool IsVisibleCivilian(int i) => i >= 0 && i < CivCount && IsOut((CivState)CivStates[i]);
-        private static bool IsOut(CivState s) => s == CivState.Waiting || s == CivState.ToShelter || s == CivState.ToJob || s == CivState.Working;
+        private static bool IsOut(CivState s) => s == CivState.Waiting || s == CivState.ToShelter || s == CivState.ToJob || s == CivState.Working || s == CivState.Fleeing;
+
+        /// <summary>Steps from the nearest enemy soldier on the ground (the panicked run away up this map).</summary>
+        private void RebuildFleeField()
+        {
+            int k = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                if (Alive[i] == 0 || Team[i] == CivilianTeam || OnWall[i] == 1) continue;
+                int x = (int)math.floor(Pos[i].x), z = (int)math.floor(Pos[i].y);
+                if (x < 0 || z < 0 || x >= W || z >= H) continue;
+                int c = z * W + x;
+                if (_walk[c] == 1) _starts[k++] = c;
+            }
+            RunMultiField(_fleeField, 0, k);
+        }
 
         private void StepCivilians(float dt)
         {
@@ -200,11 +221,16 @@ namespace HordeSimulator.War
                 if (_civDensity[c] < 255) _civDensity[c]++;
             }
             new BuildGridJob { Pos = Pos, Alive = Alive, Head = _head, Next = _next, W = W, H = H }.Run();
+            if (CivFleeing > 0 && (_fleeTimer -= dt) <= 0f)
+            {
+                _fleeTimer = CivilianRules.FleeReplan;
+                RebuildFleeField();
+            }
             new CivMoveJob
             {
                 Pos = CivPos, State = CivStates, Speed = _civSpeed, Job = _civJob, Head = _civHead, Next = _civNext,
                 SPos = Pos, STeam = Team, SAlive = Alive, SOnWall = OnWall, SHead = _head, SNext = _next,
-                Walk = _walk, ShelterField = _shelterField, JobFields = _jobFields, Danger = _danger,
+                Walk = _walk, ShelterField = _shelterField, FleeField = _fleeField, JobFields = _jobFields, Danger = _danger,
                 DangerW = _dangerW, DangerH = _dangerH, Team = (byte)CivilianTeam, W = W, H = H, Dt = dt,
                 Seed = (uint)(Time * 1000f) * 2246822519u + 7u, NewPos = _civNewPos, Flags = _civFlags
             }.Schedule(CivCount, 64).Complete();
@@ -231,6 +257,10 @@ namespace HordeSimulator.War
                         break;
                     case CivState.ToShelter:
                         if (there) Enter(i);
+                        else if (ShelterSteps(i) == int.MaxValue) Panic(i); // no shelter he can get to
+                        break;
+                    case CivState.Fleeing:
+                        if (ShelterSteps(i) != int.MaxValue) CivStates[i] = (byte)CivState.ToShelter; // a way opened
                         break;
                     case CivState.ToJob:
                     case CivState.Working:
@@ -245,6 +275,19 @@ namespace HordeSimulator.War
                 CheckOverrun();
             }
             CountCivilians();
+        }
+
+        private int ShelterSteps(int i)
+        {
+            int x = math.clamp((int)math.floor(CivPos[i].x), 0, W - 1), z = math.clamp((int)math.floor(CivPos[i].y), 0, H - 1);
+            return _shelterField[z * W + x];
+        }
+
+        private void Panic(int i)
+        {
+            if (CivFleeing == 0) _fleeTimer = 0f; // the first to panic: draw the run-away map at once
+            CivStates[i] = (byte)CivState.Fleeing;
+            CivFleeing++;
         }
 
         /// <summary>A civilian at a shelter door goes in.</summary>
@@ -345,7 +388,7 @@ namespace HordeSimulator.War
 
         private void CountCivilians()
         {
-            int alive = 0, sheltered = 0, working = 0;
+            int alive = 0, sheltered = 0, working = 0, fleeing = 0;
             for (int i = 0; i < CivCount; i++)
             {
                 var s = (CivState)CivStates[i];
@@ -353,7 +396,9 @@ namespace HordeSimulator.War
                 alive++;
                 if (s == CivState.Sheltered) sheltered++;
                 else if (s == CivState.ToJob || s == CivState.Working) working++;
+                else if (s == CivState.Fleeing) fleeing++;
             }
+            CivFleeing = fleeing;
             CivAlive = alive;
             CivSheltered = sheltered;
             CivWorking = working;
@@ -418,7 +463,7 @@ namespace HordeSimulator.War
             [ReadOnly] public NativeArray<byte> STeam, SAlive, SOnWall;
             [ReadOnly] public NativeArray<int> SHead, SNext;
             [ReadOnly] public NativeArray<byte> Walk, Danger;
-            [ReadOnly] public NativeArray<int> ShelterField;
+            [ReadOnly] public NativeArray<int> ShelterField, FleeField;
             [ReadOnly] [NativeDisableContainerSafetyRestriction] public NativeArray<int> JobFields;
             public int DangerW, DangerH, W, H;
             public byte Team;
@@ -439,7 +484,7 @@ namespace HordeSimulator.War
                 NewPos[i] = pos;
                 Flags[i] = 0;
                 var s = (CivState)State[i];
-                if (s != CivState.Waiting && s != CivState.ToShelter && s != CivState.ToJob && s != CivState.Working) return;
+                if (s != CivState.Waiting && s != CivState.ToShelter && s != CivState.ToJob && s != CivState.Working && s != CivState.Fleeing) return;
                 byte flags = 0;
                 int cx = math.clamp((int)math.floor(pos.x), 0, W - 1), cz = math.clamp((int)math.floor(pos.y), 0, H - 1);
 
@@ -509,7 +554,8 @@ namespace HordeSimulator.War
                     if (v <= reach) flags |= 4;
                     else if (v != int.MaxValue) want = FieldDir(baseIdx, pos, cx, cz);
                 }
-                float spd = Speed[i] * ((flags & 2) != 0 ? CivilianRules.RunMul : 1f);
+                if (s == CivState.Fleeing) want = FleeDir(pos, cx, cz);
+                float spd = Speed[i] * (s == CivState.Fleeing ? CivilianRules.FleeMul : (flags & 2) != 0 ? CivilianRules.RunMul : 1f);
                 float pl = math.length(push);
                 if (pl > 0.1f) push *= 0.1f / pl;
                 var np = pos + want * spd * Dt + push;
@@ -536,6 +582,28 @@ namespace HordeSimulator.War
                 }
                 NewPos[i] = np;
                 Flags[i] = flags;
+            }
+
+            /// <summary>Up the run-away map: to the open neighbour farthest from any enemy (a jitter breaks the ties).</summary>
+            private float2 FleeDir(float2 p, int x, int z)
+            {
+                int here = FleeField[z * W + x];
+                if (here == int.MaxValue) return 0f; // no enemy can reach him here: he cowers
+                long best = here;
+                int bx = -1, bz = -1;
+                for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    int nx = x + dx, nz = z + dz;
+                    if (nx < 0 || nz < 0 || nx >= W || nz >= H || Walk[nz * W + nx] == 0) continue;
+                    if (dx != 0 && dz != 0 && (Walk[z * W + nx] == 0 || Walk[nz * W + x] == 0)) continue;
+                    int v = FleeField[nz * W + nx];
+                    long lv = v == int.MaxValue ? long.MaxValue : v;
+                    if (lv > best) { best = lv; bx = nx; bz = nz; }
+                }
+                if (bx < 0) return 0f; // cornered
+                return math.normalizesafe(new float2(bx + 0.5f, bz + 0.5f) - p);
             }
 
             private int Field(int baseIdx, int c) => baseIdx == -2 ? ShelterField[c] : baseIdx < 0 ? int.MaxValue : JobFields[baseIdx + c];

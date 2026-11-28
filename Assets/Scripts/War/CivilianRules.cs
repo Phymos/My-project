@@ -15,6 +15,10 @@ namespace HordeSimulator.War
         public const float StartDelayMax = 6f;
         /// <summary>An enemy this close (cells) and they run for it (workers drop their work).</summary>
         public const float PanicRadius = 12f;
+        /// <summary>No shelter left to reach: they panic and run from the enemy. The run-away map is redrawn this often (s).</summary>
+        public const float FleeReplan = 0.5f;
+        /// <summary>Panicked: pace multiplier (on top of nothing: they always run).</summary>
+        public const float FleeMul = 1.9f;
         /// <summary>Body radius (cells) of a civilian for the crowd's own pushing.</summary>
         public const float Radius = 0.15f;
         /// <summary>A soldier slows by this much per civilian in his cell (the crowd blocks the street).</summary>
