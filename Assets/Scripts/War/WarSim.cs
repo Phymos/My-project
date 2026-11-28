@@ -172,6 +172,8 @@ namespace HordeSimulator.War
         {
             int n = 0;
             foreach (var p in _pending) n += p.count;
+            int reserveAt = n;
+            n += MilitiaReserve; // empty places for townsfolk who take up arms later (WarSim.Militia)
             _capacity = math.max(1, _pending.Count + ExtraRegiments);
             Count = n;
             Pos = new NativeArray<float2>(n, Allocator.Persistent);
@@ -183,8 +185,9 @@ namespace HordeSimulator.War
             Free = new NativeArray<byte>(n, Allocator.Persistent);
             OnWall = new NativeArray<byte>(n, Allocator.Persistent);
             _gateAdj = new NativeArray<int>(W * H, Allocator.Persistent);
-            _structTeam = new NativeArray<byte>(math.max(1, Structures.Count), Allocator.Persistent);
-            _gateDmg = new NativeArray<float>(math.max(1, Structures.Count), Allocator.Persistent);
+            // gates first, then the barricades' places (WarSim.Works): both are hacked at from the cells next to them
+            _structTeam = new NativeArray<byte>(Structures.Count + CivilianRules.MaxBarricades, Allocator.Persistent);
+            _gateDmg = new NativeArray<float>(Structures.Count + CivilianRules.MaxBarricades, Allocator.Persistent);
             for (int k = 0; k < Structures.Count; k++) _structTeam[k] = (byte)Structures[k].Team;
             Reg = new NativeArray<int>(n, Allocator.Persistent);
             Hp = new NativeArray<float>(n, Allocator.Persistent);
@@ -251,10 +254,13 @@ namespace HordeSimulator.War
                 SetFieldTo(r, r.Anchor);
             }
             _pending.Clear();
+            ReserveMilitia(reserveAt);
             _built = true;
             BuildWallState();
             BuildSiegeState();
             BuildPeople();
+            BuildCivilians();
+            BuildWorks();
             BuildGateAdjacency();
             Recount();
         }
@@ -421,9 +427,10 @@ namespace HordeSimulator.War
                     MarkAdj(x + 1, z, st.Id); MarkAdj(x - 1, z, st.Id); MarkAdj(x, z + 1, st.Id); MarkAdj(x, z - 1, st.Id);
                 }
             }
+            MarkBarricadeAdjacency();
         }
 
-        private void MarkAdj(int x, int z, int id)
+        internal void MarkAdj(int x, int z, int id)
         {
             if (x < 0 || z < 0 || x >= W || z >= H) return;
             int c = z * W + x;
@@ -433,6 +440,7 @@ namespace HordeSimulator.War
         /// <summary>The gate gives way: its passage opens and every route is planned again.</summary>
         private void BreakGate(Structure st)
         {
+            WalkVersion++;
             st.Broken = true;
             st.Hp = 0f;
             foreach (int c in st.Cells)
@@ -779,7 +787,7 @@ namespace HordeSimulator.War
             {
                 Pos = Pos, Vel = Vel, Slot = Slot, Team = Team, Type = Type, Alive = Alive, Free = Free, Reg = Reg,
                 RegBraced = _regBraced, OnWall = OnWall, Head = _head, Next = _next, Walk = _walk, Fields = _form, Stats = _stats,
-                WallWalk = _wallWalk, BridgeCell = _bridgeCell, SpdMul = SpdMul,
+                WallWalk = _wallWalk, BridgeCell = _bridgeCell, SpdMul = SpdMul, CivDensity = _civDensity,
                 NewPos = _newPos, NewVel = _newVel, AttackCd = AttackCd, W = W, H = H, Dt = dt
             }.Schedule(Count, 64).Complete();
             Pos.CopyFrom(_newPos);
@@ -796,7 +804,7 @@ namespace HordeSimulator.War
             {
                 Pos = Pos, Vel = Vel, Team = Team, Type = Type, Alive = Alive, Reg = Reg, Hp = Hp, AttackCd = AttackCd,
                 RegFacing = _regFacing, Free = Free, OnWall = OnWall, GateAdj = _gateAdj, StructTeam = _structTeam, GateDmg = _gateDmg,
-                BridgeCell = _bridgeCell, AtkMul = AtkMul, Kills = Kills,
+                BridgeCell = _bridgeCell, AtkMul = AtkMul, Kills = Kills, TeamMul0 = TeamAttackMul[0], TeamMul1 = TeamAttackMul[1],
                 Head = _head, Next = _next, Stats = _stats, Hits = _hits, W = W, H = H,
                 Seed = (uint)(Time * 1000f) * 2654435761u + 1u, DeadPos = _deadNow, DeadTeam = _deadTeam
             }.Run();
@@ -814,6 +822,7 @@ namespace HordeSimulator.War
                 st.Hp -= math.min(_gateDmg[st.Id], GateSwordDamagePerSecond * dt);
                 if (st.Hp <= 0f) BreakGate(st);
             }
+            HackBarricades(dt);
             Batter(dt);
             SiegeEngines(dt);
             double t3 = UnityEngine.Time.realtimeSinceStartupAsDouble;
@@ -822,6 +831,9 @@ namespace HordeSimulator.War
             Shoot(dt);
             UpdateArrows(dt);
             PromoteVeterans();
+            StepCivilians(dt);
+            StepWorks(dt);
+            UpdateResistance();
             Recount();
             Prof[3] += UnityEngine.Time.realtimeSinceStartupAsDouble - t3;
         }
@@ -1355,6 +1367,7 @@ namespace HordeSimulator.War
             {
                 if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type)) continue;
                 var st = UnitStats.For(r.Type);
+                if (r.Type != UnitType.Archer && AiBreakBarricade(r)) continue; // a barricade in the way: round it or through it
                 if (r.Type == UnitType.Archer)
                 {
                     // at a gate: shoot the men on its walls only with odds of 2.5 to 1 (they stand behind merlons
@@ -1597,6 +1610,8 @@ namespace HordeSimulator.War
             _hits.Dispose(); _fields.Dispose(); _form.Dispose(); _queue.Dispose(); _deadNow.Dispose(); _deadTeam.Dispose(); _stats.Dispose();
             DisposeWallState();
             DisposePeople();
+            DisposeCivilians();
+            DisposeWorks();
             _built = false;
         }
 
@@ -1674,6 +1689,7 @@ namespace HordeSimulator.War
             [ReadOnly] public NativeArray<int> Reg, Head, Next, Fields;
             [ReadOnly] public NativeArray<UnitStats> Stats;
             [ReadOnly] public NativeArray<float> SpdMul;
+            [ReadOnly] public NativeArray<byte> CivDensity;   // civilians per cell (a crowd slows a man down)
             [NativeDisableParallelForRestriction] public NativeArray<float> AttackCd;
             public NativeArray<float2> NewPos, NewVel;
             public int W, H;
@@ -1734,6 +1750,7 @@ namespace HordeSimulator.War
                 // ---- wanted direction
                 float2 want = 0f;
                 float speed = st.Speed * SpdMul[i];
+                if (!up) speed /= 1f + CivilianRules.CrowdSlow * CivDensity[cz * W + cx];
                 bool fighting = false;
                 // nearest enemy close by (fight it) and body collisions, one pass over the 5x5 cells
                 float bestE = float.MaxValue;
@@ -1890,6 +1907,7 @@ namespace HordeSimulator.War
             public NativeList<byte> DeadTeam;
             public int W, H;
             public uint Seed;
+            public float TeamMul0, TeamMul1;   // a side's edge (resistance)
 
             private bool Up(int k, float2 p)
             {
@@ -1947,7 +1965,7 @@ namespace HordeSimulator.War
 
                     AttackCd[i] = st.AttackCooldown * rng.NextFloat(0.8f, 1.25f);
                     var ts = Stats[Type[target]];
-                    float dmg = st.Attack * AtkMul[i] * rng.NextFloat(0.7f, 1.3f);
+                    float dmg = st.Attack * AtkMul[i] * (Team[i] == 0 ? TeamMul0 : TeamMul1) * rng.NextFloat(0.7f, 1.3f);
                     float speed = math.length(Vel[i]);
                     if (Type[i] == (byte)UnitType.Cavalry && speed > 2.2f)
                     {

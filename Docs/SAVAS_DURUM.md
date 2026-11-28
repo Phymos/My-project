@@ -1,6 +1,6 @@
 # Ortaçağ Kuşatma Savaşı — Durum Belgesi
 
-Son güncelleme: 2026-11-22 · Dal: `claude/kusatma-dongusu` · Son commit: `d0a9858`
+Son güncelleme: 2026-11-28 · Dal: `claude/kusatma-dongusu` · Son commit: `d0a9858`
 
 Yeni bir sohbete başlarken **önce bu dosyayı oku**. Tasarımın tamamı: `Docs/specs/2026-11-22-ortacag-kusatma-savasi-tasarim.md`.
 Zombi sürüsü oyunu rafa kalktı (ZAR'a çok benziyordu, oyuncunun kontrolü azdı). Dosyaları ayrı bir mod olarak duruyor; yeni iş `Assets/Scripts/War/` altında.
@@ -90,11 +90,22 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
     - Ordu başına bir tane.
     - Başında sarı bir yıldız. K ile atanıyor, C ile kamera takip ediyor. Ölünce duyuru çıkıyor.
   - Kart: tek bir asker seçilince ad, gazilik, can, öldürme sayısı ve özellikler görünüyor.
-- [ ] **4. Siviller ve işgücü** — SIRADAKİ İŞ
-  - Savunan için işgücü: barikat, onarım, cephane taşıma.
-  - Saldıran katlederse direniş sertleşir.
-  - Kazanma koşulu değil.
-  - Not: zombi modunda bir sivil sistemi var (`Docs/specs/2026-11-20-vatandaslar-tasarim.md`); bir kısmı yeniden kullanılabilir.
+- [x] **4. Siviller ve işgücü** (tasarım: `Docs/specs/2026-11-28-siviller-isgucu-tasarim.md`)
+  - Halk: sur içinde ~1500 sivil (25 açık hücreye 1). Kimse yönetmez.
+    - Kiliselere ve en büyük yapılara (en çok 8 sığınak) sığınırlar. Düşman 12 hücreye girerse koşarlar.
+    - Kalabalık sokakta asker yavaşlar.
+  - Katliam: saldıran asker dibindeki silahsız sivili öldürür. Direniş = 1 − e^(−katliam/250); savunanın vuruşu en çok +%15.
+  - Sığınak düşmesi: kapısında 3+ düşman var ve yakınında savunan yoksa içindekiler başka sığınağa kaçar.
+  - İş modu (N):
+    - Sağ sürükle: barikat. En çok 8 hücre, 6 işçi ~25 sn'de kurar, 150 can, kılıçla ~6 sn'de kırılır. Yürümeyi engeller, okları engellemez. Aynı anda sivil/6 tane.
+    - Sağ tık: kendi kapını ya da gediği onar, barikatı kaldır. Kırık kapı %35 cana gelince yeniden kapanır.
+    - Düşman 10 hücre yakındaysa iş durur, işçiler kaçar.
+  - Halk milisi: sığınağa tık → "Halkı silahlandır". Sağlam erkeklerin yarısı çıkar; askerin yarısı kadar güçlü (`UnitType.Militia`). Ölünce sivil kaybı sayılır ama katliam sayılmaz.
+  - Saldıran YZ barikatın etrafından dolaşan yol 1,5 kat (+10 hücre) kısaysa dolaşır, değilse kırar.
+  - Sonraya kalanlar:
+    - Cephane taşıma (istenmedi).
+    - Teslim alma (moralle gelecek; mantığı tasarım belgesinde).
+    - Şehir modunda mahalle işgücü.
 
 ### M3 — Rothenburg senaryosu
 - [ ] Yarı senaryolu saldıran (tarihi kuşatma), sabit seviye.
@@ -125,6 +136,9 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | Düşman kapısına sağ tık | Kapıya yüklen (koçbaşı döver) |
 | Kule seçili + düşman suruna sağ tık | Yanaş, köprü indir |
 | Mancınık seçili + düşmana / sura / kapıya sağ tık | Taş at |
+| N | İş modu (savunan): sağ sürükle barikat, sağ tık kapı/gedik onar ya da barikatı kaldır |
+| Sığınağa / etiketine tık | Sığınak paneli: Halkı silahlandır |
+| Düşman barikatına sağ tık | Barikata yüklen (kır) |
 | H / B / G | Dur / ayır-böl / birleştir |
 | K / C | Seçili askeri komutan yap / komutanı takip et |
 | Boşluk | Duraklat |
@@ -143,11 +157,16 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarSim.Siege.cs` | Mancınık (taşlar, gedik), kule (köprü), kuşatma makinesi YZ'si |
 | `WarSim.People.cs` | Özellikler, öldürme, gazilik, komutan, `Names` (ad üretici) |
 | `WarTrial.cs` | Oyun içi görünüm: yerleşim (kapı seçimi, içeri/dışarı), girdi/seçim, çizim (instanced), arayüz (etiketler, kart, duyuru) |
+| `CivilianRules.cs` | Sivil, iş, milis ve direniş sayıları (ayar burada) |
+| `WarSim.Civilians.cs` | Siviller ve sığınaklar: kaçış, kalabalık, katliam, sığınağın düşmesi (`CivMoveJob`) |
+| `WarSim.Works.cs` | İşler: barikat, kapı ve gedik onarımı, işçi atama, barikat hasarı, YZ'nin barikat kararı |
+| `WarSim.Militia.cs` | Halkı silahlandırma (baştan ayrılmış asker yerleri), direniş, `TeamAttackMul` |
+| `WarTrial.Civilians.cs` | Sığınak seçimi, sivil ve barikat çizimi, iş modu girdisi, halk paneli |
 | `SoldierMeshes.cs` | Kutulardan modeller: askerler, koç, kule, köprü, mancınık, taş, yıldız |
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` — **27 test, hepsi geçiyor**.
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (10) — **hepsi geçiyor**.
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.
@@ -191,6 +210,9 @@ Temel ölçüler:
 - **Varsayılan komutan** Rothenburg'da duvar dibindeki bir bölükte çıkıyor ve erken ölebiliyor.
 - **Dar ara sokaklar:** 2–3 hücrelik sokaklarda karşıya bakan saf çok uzuyor; askerler yerlerine geç varıyor.
 - **Ad havuzu** şimdilik yalnızca Almanca.
+- **Siviller elle denenmedi:**
+  - Rothenburg'da sığınak seçimi, sivil ve barikat çizimi, iş modu ve paneller oyunda görülmedi (yalnızca başsız testler var).
+  - Sığınak hiç kalmazsa siviller yerinde bekler (harita dışına kaçış yok).
 - **Hazır şehirler:** Diğer hazır şehirler (Kadıköy, Paris, Manhattan) 320 hücre ve sur verisi yok.
 
 ---

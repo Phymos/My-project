@@ -344,6 +344,7 @@ namespace HordeSimulator.War
         /// <summary>A wall cell falls: rubble, open ground; whoever stood on it falls with it.</summary>
         private void Breach(int c)
         {
+            WalkVersion++;
             _cellHp[c] = 0f;
             _breached[c] = true;
             WallCellGone(c);

@@ -5,7 +5,7 @@ namespace HordeSimulator.War
     // Medieval siege warfare (Docs/specs/2026-11-22-ortacag-kusatma-savasi-tasarim.md), milestone M1:
     // regiments, formations and the physics of a melee. Units are in grid cells (2.5 m) and seconds.
 
-    public enum UnitType : byte { Shield = 0, Spear = 1, Archer = 2, Cavalry = 3, Ram = 4, SiegeTower = 5, Catapult = 6 }
+    public enum UnitType : byte { Shield = 0, Spear = 1, Archer = 2, Cavalry = 3, Ram = 4, SiegeTower = 5, Catapult = 6, Militia = 7 }
 
     public enum RegimentOrder : byte
     {
@@ -69,6 +69,12 @@ namespace HordeSimulator.War
                 Health = 90f, Attack = 3f, AttackCooldown = 1.6f, Reach = 0.5f, Speed = 0.65f, Mass = 2f,
                 FrontBlock = 0f, Spacing = 0.6f, Range = 80f, ShootCooldown = 7f, VsCavalry = 1f, ChargeBonus = 1f
             },
+            // townsfolk under arms (M2-4): half a soldier's health and blow, no shield, a loose rank
+            UnitType.Militia => new UnitStats
+            {
+                Health = 50f, Attack = 4.5f, AttackCooldown = 1.2f, Reach = 0.55f, Speed = 1.3f, Mass = 0.9f,
+                FrontBlock = 0f, Spacing = 0.55f, VsCavalry = 1f, ChargeBonus = 1f
+            },
             _ => new UnitStats
             {
                 Health = 160f, Attack = 14f, AttackCooldown = 1.0f, Reach = 0.65f, Speed = 3.6f, Mass = 3.5f,
@@ -77,10 +83,10 @@ namespace HordeSimulator.War
         };
 
         /// <summary>Number of unit types (array sizes).</summary>
-        public const int Types = 7;
+        public const int Types = 8;
 
         /// <summary>Siege engines (ram, tower, catapult): their crews do not fight in the line or hack at gates.</summary>
-        public static bool IsEngine(UnitType t) => t >= UnitType.Ram;
+        public static bool IsEngine(UnitType t) => t == UnitType.Ram || t == UnitType.SiegeTower || t == UnitType.Catapult;
 
         /// <summary>Share of an arrow's damage that reaches the crew inside a siege tower.</summary>
         public const float TowerWallsArrows = 0.15f;
@@ -108,6 +114,7 @@ namespace HordeSimulator.War
             UnitType.Ram => "Koçbaşı",
             UnitType.SiegeTower => "Kuşatma kulesi",
             UnitType.Catapult => "Mancınık",
+            UnitType.Militia => "Halk milisi",
             _ => "Süvari"
         };
 
@@ -119,6 +126,7 @@ namespace HordeSimulator.War
             UnitType.Ram => "KOÇ",
             UnitType.SiegeTower => "KULE",
             UnitType.Catapult => "MNC",
+            UnitType.Militia => "MİL",
             _ => "SÜV"
         };
     }

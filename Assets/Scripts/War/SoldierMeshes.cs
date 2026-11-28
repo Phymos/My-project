@@ -18,10 +18,13 @@ namespace HordeSimulator.War
             SpearLevel = 2,    // holding the line / fighting: spear lowered to the front
             Archer = 3,
             Cavalry = 4,
-            Fallen = 5
+            Fallen = 5,
+            Militia = 6,       // townsfolk under arms: no helmet, an axe or a pitchfork
+            Civilian = 7,      // the townsfolk (drawn by the crowd, not as soldiers)
+            CivilianFallen = 8
         }
 
-        public const int Looks = 6;
+        public const int Looks = 9;
 
         private static readonly Color Skin = new Color(0.86f, 0.68f, 0.52f);
         private static readonly Color Steel = new Color(0.62f, 0.64f, 0.66f);
@@ -91,6 +94,16 @@ namespace HordeSimulator.War
             b.Box(new Vector3(0f, y0 + 0.33f, 0f), new Vector3(0.23f, 0.04f, 0.14f), Vector3.zero, Leather); // belt
             b.Box(new Vector3(0f, y0 + 0.64f, 0f), new Vector3(0.11f, 0.11f, 0.11f), Vector3.zero, Skin);
             b.Box(new Vector3(0f, y0 + 0.7f, 0f), new Vector3(0.13f, 0.05f, 0.13f), Vector3.zero, Steel);   // helmet
+        }
+
+        /// <summary>A townsman: like a soldier, but a cap of cloth instead of a helmet and a long coat.</summary>
+        private static void Townsman(Builder b, Color coat)
+        {
+            b.Box(new Vector3(-0.045f, 0.16f, 0f), new Vector3(0.07f, 0.32f, 0.08f), Vector3.zero, Legs);
+            b.Box(new Vector3(0.045f, 0.16f, 0f), new Vector3(0.07f, 0.32f, 0.08f), Vector3.zero, Legs);
+            b.Box(new Vector3(0f, 0.42f, 0f), new Vector3(0.22f, 0.34f, 0.13f), Vector3.zero, coat);
+            b.Box(new Vector3(0f, 0.64f, 0f), new Vector3(0.11f, 0.11f, 0.11f), Vector3.zero, Skin);
+            b.Box(new Vector3(0f, 0.71f, -0.01f), new Vector3(0.12f, 0.04f, 0.13f), Vector3.zero, Leather); // cap
         }
 
         /// <summary>
@@ -336,6 +349,22 @@ namespace HordeSimulator.War
                     b.Box(new Vector3(0f, 0.97f, 0f), new Vector3(0.12f, 0.05f, 0.12f), Vector3.zero, Steel);
                     b.Box(new Vector3(0.13f, 0.78f, 0.2f), new Vector3(0.02f, 0.02f, 0.34f), new Vector3(-20f, 0f, 0f), Steel); // sword
                     b.Box(new Vector3(-0.13f, 0.7f, 0.05f), new Vector3(0.03f, 0.22f, 0.16f), Vector3.zero, shieldCol);        // kite shield
+                    break;
+                case Look.Militia:
+                {
+                    var coat = Color.Lerp(team, new Color(0.45f, 0.34f, 0.22f), 0.6f); // their own clothes, a band of the colour
+                    Townsman(b, coat);
+                    b.Box(new Vector3(0f, 0.53f, 0f), new Vector3(0.23f, 0.04f, 0.14f), Vector3.zero, team);         // armband / sash
+                    b.Box(new Vector3(0.13f, 0.5f, 0.1f), new Vector3(0.025f, 0.6f, 0.025f), new Vector3(-20f, 0f, 0f), Wood); // haft
+                    b.Box(new Vector3(0.13f, 0.78f, 0.2f), new Vector3(0.02f, 0.1f, 0.12f), new Vector3(-20f, 0f, 0f), DarkSteel); // axe head
+                    break;
+                }
+                case Look.Civilian:
+                    Townsman(b, new Color(0.6f, 0.52f, 0.4f));
+                    break;
+                case Look.CivilianFallen:
+                    b.Box(new Vector3(0f, 0.04f, 0f), new Vector3(0.2f, 0.08f, 0.42f), Vector3.zero, new Color(0.42f, 0.36f, 0.28f));
+                    b.Box(new Vector3(0f, 0.05f, 0.25f), new Vector3(0.1f, 0.08f, 0.1f), Vector3.zero, Color.Lerp(Skin, Color.black, 0.3f));
                     break;
                 case Look.Fallen:
                     // a body on the ground and a dropped weapon

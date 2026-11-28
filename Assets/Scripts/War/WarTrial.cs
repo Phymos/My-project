@@ -19,7 +19,7 @@ namespace HordeSimulator.War
     /// enemy = attack it, H hold, Space pause. The middle mouse button pans the camera.
     /// Developer keys: F9 commands the other side, F10 switches the opponent AI.
     /// </summary>
-    public class WarTrial : MonoBehaviour
+    public partial class WarTrial : MonoBehaviour
     {
         public static bool Active { get; private set; }
 
@@ -109,6 +109,7 @@ namespace HordeSimulator.War
                 if (_sim.Over(out _winner)) _over = true;
                 GatesBroken();
                 StonesLanded();
+                WorksChanged();
                 WatchCommanders();
             }
             Draw();
@@ -177,6 +178,7 @@ namespace HordeSimulator.War
             _sim = new WarSim(walk, _w, _w);
             if (forts) AddFortifications();
             Deploy(walk);
+            if (forts && _sim.Structures.Count > 0) SetupCivilians(walk);
             _sim.Build();
             _player = 0;
             _aiOn = true;
@@ -231,6 +233,7 @@ namespace HordeSimulator.War
             if (_armMesh != null) Destroy(_armMesh);
             if (_stoneMesh != null) Destroy(_stoneMesh);
             if (_starMesh != null) Destroy(_starMesh);
+            DestroyCivilianVisuals();
             _followCommander = false;
             _toast = null;
             _commanderSeen = -1;
@@ -635,6 +638,7 @@ namespace HordeSimulator.War
                     Toast($"Yeni komutan: {Names.Of(_sim.Commander[_player], _player)}");
                 }
                 if (kb.cKey.wasPressedThisFrame) _followCommander = !_followCommander && _sim.Commander[_player] >= 0;
+                if (kb.nKey.wasPressedThisFrame) ToggleWorkMode();
                 // developer keys (testing): command the other side / switch the opponent AI
                 if (kb.f9Key.wasPressedThisFrame) SwitchSide();
                 if (kb.f10Key.wasPressedThisFrame) { _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; }
@@ -697,7 +701,12 @@ namespace HordeSimulator.War
                 {
                     _rightDown = false;
                     if (_dragLine != null) _dragLine.enabled = false;
-                    if (drag) OrderLine(_rightStartWorld, wNow);
+                    if (_workMode && PlayerIsTown)
+                    {
+                        if (drag) WorkLine(_rightStartWorld, wNow);
+                        else WorkClick(wNow);
+                    }
+                    else if (drag) OrderLine(_rightStartWorld, wNow);
                     else OrderPoint(wNow);
                 }
             }
@@ -786,7 +795,13 @@ namespace HordeSimulator.War
         {
             if (!GroundPoint(screen, out var p)) { if (!add) ClearSelection(); return; }
             int i = SoldierAt(p);
-            if (i < 0) { if (!add) ClearSelection(); return; }
+            if (i < 0)
+            {
+                if (!add) ClearSelection();
+                PickShelter(p);
+                return;
+            }
+            _selShelter = null;
             var reg = Root(_sim.Regiments[_sim.Reg[i]]);
             bool dbl = Time.unscaledTime - _lastClickTime < 0.35f && _lastClickRegiment == reg.Id;
             _lastClickTime = Time.unscaledTime;
@@ -992,6 +1007,7 @@ namespace HordeSimulator.War
                 foreach (var r in sel) _sim.OrderCharge(r, enemy.Id);
                 return;
             }
+            if (OrderAtBarricade(sel, p)) return;
             // keep the group's shape: side by side across the march direction
             float2 c = 0f;
             foreach (var r in sel) c += r.Centroid;
@@ -1110,6 +1126,7 @@ namespace HordeSimulator.War
             _arrowMat = Instanced(MaterialFactory.Unlit(new Color(0.15f, 0.12f, 0.1f)));
             _selMat = Instanced(MaterialFactory.Unlit(new Color(1f, 0.85f, 0.2f)));
             BuildFortMeshes();
+            CreateCivilianVisuals();
             _dragLine = NewLine("FrontLine", new Color(1f, 0.85f, 0.2f), 0.5f);
             _dragLine.enabled = false;
             _pathLine = NewLine("Route", new Color(1f, 0.85f, 0.2f), 0.3f);
@@ -1270,8 +1287,9 @@ namespace HordeSimulator.War
             float now = Time.time;
             var rp = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
             for (int t = 0; t < 2; t++)
-            for (int l = 0; l < (int)SoldierMeshes.Look.Fallen; l++)
+            for (int l = 0; l < SoldierMeshes.Looks; l++)
             {
+                if (l == (int)SoldierMeshes.Look.Fallen || l == (int)SoldierMeshes.Look.Civilian || l == (int)SoldierMeshes.Look.CivilianFallen) continue;
                 _batch.Clear();
                 for (int i = 0; i < _sim.Count; i++)
                 {
@@ -1283,6 +1301,7 @@ namespace HordeSimulator.War
                     var look = type == UnitType.Shield ? SoldierMeshes.Look.Shield
                         : type == UnitType.Archer ? SoldierMeshes.Look.Archer
                         : type == UnitType.Cavalry ? SoldierMeshes.Look.Cavalry
+                        : type == UnitType.Militia ? SoldierMeshes.Look.Militia
                         : (reg.Order == RegimentOrder.Hold || fighting ? SoldierMeshes.Look.SpearLevel : SoldierMeshes.Look.SpearUp);
                     if ((int)look != l) continue;
                     var p = _sim.Pos[i];
@@ -1302,6 +1321,7 @@ namespace HordeSimulator.War
                 }
                 if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch);
             }
+            DrawCivilians(rp);
             // rams: the shed over the crew, the log swinging at the door
             foreach (var r in _sim.Regiments)
             {
@@ -1547,6 +1567,9 @@ namespace HordeSimulator.War
                     GUI.Box(rect, $"Kapı %{Mathf.CeilToInt(st.Hp / st.MaxHp * 100f)}", _banner);
                 }
 
+            CivilianLabels(cam);
+            CivilianPanel(sw);
+
             // left panel
             var panel = new Rect(12f, 12f, 380f, 280f);
             Remember(panel);
@@ -1557,7 +1580,7 @@ namespace HordeSimulator.War
             GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
             GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>{(_aiOn ? "" : "   (rakip YZ kapalı)")}", _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // news (a commander fell, a new one named)
@@ -1627,12 +1650,14 @@ namespace HordeSimulator.War
 
             if (_over)
             {
-                var rr = new Rect(sw * 0.5f - 200f, sh * 0.5f - 70f, 400f, 120f);
+                var rr = new Rect(sw * 0.5f - 230f, sh * 0.5f - 70f, 460f, 150f);
                 Remember(rr);
                 GUI.Box(rr, GUIContent.none, _box);
                 GUILayout.BeginArea(new Rect(rr.x + 16f, rr.y + 12f, rr.width - 32f, rr.height - 24f));
                 GUILayout.Label(_winner == _player ? "Zafer!" : _winner < 0 ? "Berabere" : "Yenilgi", _big);
                 GUILayout.Label($"Kayıplar: Mavi {_sim.Losses[0]}, Kırmızı {_sim.Losses[1]}", _label);
+                var town = CivilianResult();
+                if (town != null) GUILayout.Label(town, _label);
                 GUILayout.EndArea();
             }
         }
