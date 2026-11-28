@@ -219,4 +219,4 @@ Temel ölçüler:
 
 ## 7. Yeni sohbette başlarken
 
-> "Docs/SAVAS_DURUM.md dosyasını oku. Sıradaki iş M2-4: siviller ve işgücü. Önce tasarımı benimle tartış, sonra yap."
+> "Docs/SAVAS_DURUM.md dosyasını oku. Sıradaki iş M3: savunan YZ ve Rothenburg senaryosu (ya da moral). Önce tasarımı benimle tartış, sonra yap."
