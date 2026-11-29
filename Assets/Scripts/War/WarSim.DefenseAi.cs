@@ -34,7 +34,7 @@ namespace HordeSimulator.War
         /// <summary>Per team: the scenario's defence plan; a team with a plan (and the AI on) defends.</summary>
         public readonly DefensePlan[] DefensePlans = new DefensePlan[2];
 
-        private enum DefRole : byte { Wall, GateLine, Reserve, Sortie }
+        private enum DefRole : byte { Wall, GateLine, Reserve, Sortie, GateGuard }
 
         private class SortieRun
         {
@@ -44,6 +44,7 @@ namespace HordeSimulator.War
         }
 
         private readonly Dictionary<int, DefRole>[] _defRole = { new Dictionary<int, DefRole>(), new Dictionary<int, DefRole>() };
+        private readonly Dictionary<int, int>[] _defGuardGate = { new Dictionary<int, int>(), new Dictionary<int, int>() };
         private readonly HashSet<int>[] _defNoWall = { new HashSet<int>(), new HashSet<int>() };
         private readonly int[] _defGate = { -1, -1 };
         private readonly int[] _defWallHelp = { -1, -1 };
@@ -55,7 +56,7 @@ namespace HordeSimulator.War
         public string DefenseRoleOf(Regiment r)
         {
             if (r == null || DefensePlans[r.Team] == null || !_defRole[r.Team].TryGetValue(r.Id, out var role)) return null;
-            return role switch { DefRole.Wall => "sur", DefRole.GateLine => "kapı", DefRole.Sortie => "çıkış", _ => "yedek" };
+            return role switch { DefRole.Wall => "sur", DefRole.GateLine => "kapı", DefRole.Sortie => "çıkış", DefRole.GateGuard => "muhafız", _ => "yedek" };
         }
 
         /// <summary>The gate the defence is holding now (null if none).</summary>
@@ -66,10 +67,17 @@ namespace HordeSimulator.War
             var plan = DefensePlans[team];
             var gate = PickDefendedGate(team, plan);
             if (gate == null) { RunAiTeam(team); return; } // nothing to hold: fight in the open
-            var inDir = math.normalizesafe(plan.TownCenter - gate.Center, new float2(0f, 1f));
+            var inDir = InDir(plan, gate);
             var lineAt = SnapWalkable(gate.Center + inDir * DefenseRules.GateLineDepth);
-            var reserveAt = SnapWalkable(plan.Reserve ?? gate.Center + inDir * DefenseRules.ReserveDepth);
             AssignRoles(team);
+
+            // the reserve: well back from the gate, towards the town's middle, side by side
+            var reserves = new List<Regiment>();
+            foreach (var r in Regiments)
+                if (r.Team == team && r.Alive > 0 && _defRole[team].TryGetValue(r.Id, out var ro) && ro == DefRole.Reserve) reserves.Add(r);
+            float back = math.max(DefenseRules.ReserveDepth, DefenseRules.ReserveTowardsMiddle * math.distance(gate.Center, plan.TownCenter));
+            var reserveMid = plan.Reserve ?? gate.Center + inDir * back;
+            var side = new float2(-inDir.y, inDir.x);
 
             // where the walls fail
             var climbed = ClimbedEnemy(team);
@@ -87,7 +95,7 @@ namespace HordeSimulator.War
                 if (role == DefRole.Sortie) continue;
                 if (role == DefRole.Wall && !_defNoWall[team].Contains(r.Id))
                 {
-                    // up on the walls by the gate; they shoot by themselves at whoever is nearest
+                    // up on the walls by the gate, spread along them; they shoot by themselves at whoever is nearest
                     var post = wallPosts.Count > 0 ? wallPosts[archer++ % wallPosts.Count] : null;
                     if (post == null || (r.GarrisonOn >= 0 && math.distance(Structures[r.GarrisonOn].Center, post.Center) < 20f)) continue;
                     if (!OrderGarrison(r, post, post.Center)) _defNoWall[team].Add(r.Id); // no way up: behind the gate line instead
@@ -100,19 +108,37 @@ namespace HordeSimulator.War
                     continue;
                 }
 
-                // the foot and horse: an enemy inside, near enough their place, is fought
-                bool gateLine = role == DefRole.GateLine;
-                var home = gateLine ? lineAt : reserveAt;
-                float leash = gateLine ? DefenseRules.GateLeash : DefenseRules.ReserveLeash;
+                // this regiment's place and how far from it it fights
+                float2 home, face;
+                float leash;
+                Structure held = gate;
+                if (role == DefRole.GateLine) { home = lineAt; face = -inDir; leash = DefenseRules.GateLeash; }
+                else if (role == DefRole.GateGuard && _defGuardGate[team].TryGetValue(r.Id, out int gid))
+                {
+                    held = Structures[gid];
+                    var gIn = InDir(plan, held);
+                    home = SnapWalkable(held.Center + gIn * DefenseRules.GateLineDepth);
+                    face = -gIn;
+                    leash = DefenseRules.GateLeash;
+                }
+                else
+                {
+                    int k = reserves.IndexOf(r);
+                    home = SnapWalkable(reserveMid + side * (k - (reserves.Count - 1) * 0.5f) * DefenseRules.ReserveSpacing);
+                    face = -inDir;
+                    leash = DefenseRules.ReserveLeash;
+                }
+
+                // an enemy inside the town, near enough their place, is fought; nobody follows him out of the town
                 var e = NearestReachableEnemy(r);
-                if (e != null && math.distance(e.Centroid, home) <= leash && math.dot(e.Centroid - gate.Center, inDir) > -3f)
+                bool fight = e != null && math.distance(e.Centroid, home) <= leash &&
+                             (InTown(e.Centroid, plan, held) || math.distance(e.Centroid, held.Center) < 4f);
+                if (fight)
                 {
                     if (r.Order != RegimentOrder.Charge || r.ChargeTarget != e.Id) OrderCharge(r, e.Id);
                     continue;
                 }
-                if (r.Order == RegimentOrder.Charge && r.ChargeTarget >= 0 && Regiments[r.ChargeTarget].Alive > 0 && e != null && e.Id == r.ChargeTarget &&
-                    math.distance(e.Centroid, home) <= leash) continue;
-                if (!gateLine)
+                if (role == DefRole.Reserve)
                 {
                     // a tower's bridge is down: one reserve regiment up onto that wall
                     if (climbed != null && (_defWallHelp[team] < 0 || _defWallHelp[team] == r.Id))
@@ -134,8 +160,18 @@ namespace HordeSimulator.War
                     }
                 }
                 if (r.GarrisonOn >= 0 && r.Id == _defWallHelp[team]) continue;
-                GoTo(r, home, -inDir);
+                GoTo(r, home, face); // back to its place (and back inside, if a chase took it out)
             }
+        }
+
+        /// <summary>From the gate towards the town's middle.</summary>
+        private static float2 InDir(DefensePlan plan, Structure gate) => math.normalizesafe(plan.TownCenter - gate.Center, new float2(0f, 1f));
+
+        /// <summary>Inside the walls (the town side map if the scenario gave one, else this side of the gate held).</summary>
+        private bool InTown(float2 p, DefensePlan plan, Structure gate)
+        {
+            if (TownSide != null) return TownSide[CellOf(p)];
+            return math.dot(p - gate.Center, InDir(plan, gate)) > 1f;
         }
 
         /// <summary>March there and stand facing `facing`, unless already there or on the way.</summary>
@@ -202,13 +238,30 @@ namespace HordeSimulator.War
                 else fresh.Add(r);
             }
             fresh.Sort((a, b) => b.Alive.CompareTo(a.Alive));
+            int footLeft = 0;
+            foreach (var r in fresh) if (IsLineFoot(r)) footLeft++;
             foreach (var r in fresh)
             {
-                bool foot = r.Type == UnitType.Shield || r.Type == UnitType.Spear;
-                if (foot && line < DefenseRules.GateLineRegiments && r.Parent < 0) { roles[r.Id] = DefRole.GateLine; line++; }
+                if (IsLineFoot(r) && line < DefenseRules.GateLineRegiments) { roles[r.Id] = DefRole.GateLine; line++; footLeft--; }
                 else roles[r.Id] = DefRole.Reserve;
             }
+            // the other gates: a guard each (the smallest foot first), as long as the reserve keeps some foot
+            var guarded = new HashSet<int>(_defGuardGate[team].Values);
+            var otherGates = new List<Structure>();
+            foreach (var st in Structures)
+                if (st.Kind == Fortification.Gate && st.Team == team && st.Id != _defGate[team] && !guarded.Contains(st.Id)) otherGates.Add(st);
+            for (int k = fresh.Count - 1; k >= 0 && otherGates.Count > 0; k--)
+            {
+                var r = fresh[k];
+                if (!IsLineFoot(r) || roles[r.Id] != DefRole.Reserve || footLeft <= DefenseRules.ReserveKeep) continue;
+                roles[r.Id] = DefRole.GateGuard;
+                _defGuardGate[team][r.Id] = otherGates[0].Id;
+                otherGates.RemoveAt(0);
+                footLeft--;
+            }
         }
+
+        private static bool IsLineFoot(Regiment r) => (r.Type == UnitType.Shield || r.Type == UnitType.Spear) && r.Parent < 0;
 
         /// <summary>Our walls and towers near the gate, nearest first (the archers' posts).</summary>
         private List<Structure> WallPosts(int team, Structure gate)

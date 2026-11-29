@@ -200,6 +200,12 @@ namespace HordeSimulator.War
             if (r.Climbed)
             {
                 var access = r.Anchor; // they climbed from where the regiment stands
+                // up on the enemy's wall (off a tower's bridge, or up his stairs): down his stairs into the town
+                if (st.Team != r.Team && TownSide != null && TownStairs(r.WallAt, out var down))
+                {
+                    access = down;
+                    r.Anchor = down;
+                }
                 foreach (int i in r.Members)
                 {
                     if (OnWall[i] == 0) continue;
@@ -212,6 +218,30 @@ namespace HordeSimulator.War
             if (st.Garrison == r.Id) st.Garrison = -1;
             r.GarrisonOn = -1;
             r.Climbed = false;
+        }
+
+        /// <summary>The open ground inside the town nearest a spot on the wall (the foot of its stairs there).</summary>
+        private bool TownStairs(float2 at, out float2 down)
+        {
+            down = at;
+            int cx = (int)math.floor(at.x), cz = (int)math.floor(at.y);
+            for (int rad = 1; rad <= 8; rad++)
+            {
+                float best = float.MaxValue;
+                for (int dz = -rad; dz <= rad; dz++)
+                for (int dx = -rad; dx <= rad; dx++)
+                {
+                    if (math.abs(dx) != rad && math.abs(dz) != rad) continue;
+                    int x = cx + dx, z = cz + dz;
+                    if (x < 0 || z < 0 || x >= W || z >= H) continue;
+                    int c = z * W + x;
+                    if (_walk[c] == 0 || _bridgeCell[c] == 1 || !TownSide[c]) continue;
+                    float d = dx * dx + dz * dz;
+                    if (d < best) { best = d; down = new float2(x + 0.5f, z + 0.5f); }
+                }
+                if (best < float.MaxValue) return true;
+            }
+            return false;
         }
 
         private void ReleaseSlots(Regiment r)

@@ -113,7 +113,10 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
   - Senaryoya bağlı: `DefensePlan` tutulacak kapıyı, şehrin ortasını, yedeğin yerini ve dışarı çıkışa izin verilip verilmediğini söylüyor. Rothenburg'da plan saldırılan kapıdan kuruluyor.
   - Okçular kapının yanındaki surlara ve kulelere çıkıyor (çıkamazlarsa kapı safının arkasında duruyor).
   - En büyük iki piyade bölüğü kapının 6 hücre arkasında kapıya bakan saf kuruyor; içeri gireni yerlerinden en çok 25 hücre uzakta kovalıyor.
-  - Kalanlar yedek (kapının 22 hücre arkası). İçerideki düşmana, kule köprüsünden sura çıkana (bir bölük sura) ve gediğe (hemen içine dizilip dışa bakarak) koşuyor.
+  - Öbür kapıların her birine bir muhafız bölüğü (en küçük piyadeler; yedekte en az bir piyade kalana kadar).
+  - Kalanlar yedek: kapıdan şehrin ortasına giden yolun %45'inde (en az 22 hücre), yan yana 14 hücre arayla. İçerideki düşmana, kule köprüsünden sura çıkana (bir bölük sura) ve gediğe (hemen içine dizilip dışa bakarak) koşuyor.
+  - Okçular kapının 60 hücre yakınındaki surlara ve kulelere yayılıyor.
+  - Çıkış bölüğü dışında kimse şehirden çıkmıyor: düşman yalnızca şehrin içindeyse (ya da kapının ağzındaysa) kovalanıyor; kovalarken dışarı taşan bölük yerine dönüyor.
   - `FollowThreat`: 10 sn'de bir düşmanın gerçekten saldırdığı kapıya bakıyor (koçbaşının dövdüğü kapı, yoksa ordularının en yakın olduğu kapı) ve savunmayı oraya taşıyor.
   - Dışarı çıkış: kapıya 70 hücre yakın, iyi korunmayan bir kuşatma aracı varsa (her koruyucuya 2 adam) yedekten bir bölük (önce atlı) çıkıyor.
     - Kapının önünde 14 hücre içinde düşman piyadesi varsa çıkmıyor.
@@ -123,6 +126,7 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
 - [x] **Sura çıkış ve kuşatma kulesine binme** (`WarSim.Boarding.cs`)
   - Merdivenine yürüyebilen her bölük her sura çıkabiliyor; düşmanın surunda merdiven yalnızca şehrin içinde (`TownSide`). İçeri giren saldıran düşman suruna sağ tıkla çıkıyor.
   - Piyade seçiliyken kendi kulene sağ tık: kuleye bin. Kule yanaşana kadar arkasında bekliyorlar; köprü inince köprünün sura indiği yerin etrafına diziliyorlar (atlı binemez).
+  - Düşman surundaki bölüğe yeni emir verilince surun şehir tarafındaki merdivenden içeri iniyorlar (eskiden kulenin arkasına, dışarı iniyorlardı).
 - [x] **Kuşatma dengesi:**
   - Saldıran kapıdan 120–180 adım uzakta başlıyor (yer yoksa 25'er adım yaklaşıyor); mancınık menzili 80.
   - Saldıran YZ ilk 60 sn bekliyor (`DefenseRules.AttackHold`); panelde geri sayım var.
@@ -198,7 +202,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (7) — **hepsi geçiyor** (savaş testleri 45/45).
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (8) — **hepsi geçiyor** (savaş testleri 46/46).
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.

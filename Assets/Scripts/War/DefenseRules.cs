@@ -20,6 +20,12 @@ namespace HordeSimulator.War
         public const float GateLineDepth = 6f;
         /// <summary>The reserve waits this far (cells) behind the gate (unless the scenario places it).</summary>
         public const float ReserveDepth = 22f;
+        /// <summary>... or this share of the way from the gate to the town's middle, if that is further.</summary>
+        public const float ReserveTowardsMiddle = 0.45f;
+        /// <summary>Reserve regiments stand side by side this far apart (cells).</summary>
+        public const float ReserveSpacing = 14f;
+        /// <summary>Guards for the other gates are taken from the foot only while more than this many stay in reserve.</summary>
+        public const int ReserveKeep = 1;
         /// <summary>The gate line fights an enemy only this near (cells) its place; then it goes back.</summary>
         public const float GateLeash = 25f;
         /// <summary>The reserve goes after an enemy inside this near (cells) its place.</summary>
@@ -27,7 +33,7 @@ namespace HordeSimulator.War
         /// <summary>How many regiments (the biggest foot) hold the gate line; the others are the reserve.</summary>
         public const int GateLineRegiments = 2;
         /// <summary>Wall posts for the archers: walls and towers this near (cells) the gate.</summary>
-        public const float WallPostRange = 45f;
+        public const float WallPostRange = 60f;
         /// <summary>A breach this near (cells) the gate (or anywhere, if farther) sends the reserve to it.</summary>
         public const float BreachInset = 4f;
 

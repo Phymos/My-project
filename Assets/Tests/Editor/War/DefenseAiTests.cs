@@ -193,6 +193,33 @@ namespace HordeSimulator.Tests
             Assert.AreEqual(0, UpOnTheWall(sim, foot), "nobody up before the bridge is down");
             Run(sim, 40f);
             Assert.Greater(UpOnTheWall(sim, foot), 25, "over the bridge onto the wall walk");
+            // and down into the town by the stairs on its side
+            sim.OrderMove(foot, new float2(30f, 75f), new float2(0, 1));
+            Run(sim, 40f);
+            int inside = 0;
+            foreach (int i in foot.Members) if (sim.Alive[i] == 1 && sim.OnWall[i] == 0 && sim.Pos[i].y > 51f) inside++;
+            Assert.Greater(inside, 30, "down off the wall inside the town");
+        }
+
+        [Test]
+        public void DefenseAi_StaysInside_WhenTheGateStandsOpen()
+        {
+            using var sim = WalledField(out var gate, out _);
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(50, 62), new float2(0, -1), 12);
+            sim.AddRegiment(0, UnitType.Shield, 50, new float2(30, 70), new float2(0, -1), 10);
+            sim.AddRegiment(0, UnitType.Spear, 40, new float2(70, 80), new float2(0, -1), 10);
+            sim.AddRegiment(1, UnitType.Shield, 40, new float2(50, 30), new float2(0, 1), 10); // waiting before the gate
+            sim.Build();
+            sim.TownSide = TownSide();
+            var plan = Plan(gate);
+            plan.Sorties = false;
+            sim.DefensePlans[0] = plan;
+            sim.AiTeam[0] = true;
+            sim.OrderGate(gate, true);
+            Run(sim, 40f);
+            int outside = 0;
+            for (int i = 0; i < sim.Count; i++) if (sim.Alive[i] == 1 && sim.Team[i] == 0 && sim.Pos[i].y < 49f) outside++;
+            Assert.AreEqual(0, outside, "nobody went out after the enemy");
         }
     }
 }
