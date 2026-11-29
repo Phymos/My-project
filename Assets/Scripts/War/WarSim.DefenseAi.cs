@@ -48,6 +48,8 @@ namespace HordeSimulator.War
         private readonly HashSet<int>[] _defNoWall = { new HashSet<int>(), new HashSet<int>() };
         private readonly int[] _defGate = { -1, -1 };
         private readonly int[] _defWallHelp = { -1, -1 };
+        private readonly Dictionary<int, int>[] _defStartAlive = { new Dictionary<int, int>(), new Dictionary<int, int>() };
+        private readonly bool[] _defLastStand = new bool[2];
         private readonly float[] _defReplan = new float[2];
         private readonly float[] _sortieNext = new float[2];
         private readonly SortieRun[] _sortie = new SortieRun[2];
@@ -56,6 +58,7 @@ namespace HordeSimulator.War
         public string DefenseRoleOf(Regiment r)
         {
             if (r == null || DefensePlans[r.Team] == null || !_defRole[r.Team].TryGetValue(r.Id, out var role)) return null;
+            if (_defLastStand[r.Team] && role != DefRole.Wall) return "son hat";
             return role switch { DefRole.Wall => "sur", DefRole.GateLine => "kapı", DefRole.Sortie => "çıkış", DefRole.GateGuard => "muhafız", _ => "yedek" };
         }
 
@@ -78,13 +81,38 @@ namespace HordeSimulator.War
             float back = math.max(DefenseRules.ReserveDepth, DefenseRules.ReserveTowardsMiddle * math.distance(gate.Center, plan.TownCenter));
             var reserveMid = plan.Reserve ?? gate.Center + inDir * back;
             var side = new float2(-inDir.y, inDir.x);
-
-            // where the walls fail
-            var climbed = ClimbedEnemy(team);
             var breach = NearestBreach(team);
-            if (_defWallHelp[team] >= 0 && (climbed == null || Regiments[_defWallHelp[team]].Alive == 0)) _defWallHelp[team] = -1;
 
-            StepSortie(team, plan, gate, inDir, lineAt);
+            // the gate is giving way (or gone): the reserve comes up behind the gate line as a second line, and the
+            // guards of quiet gates come to help
+            bool failing = gate.Broken || gate.Hp < DefenseRules.SecondLineHp * gate.MaxHp || RamAt(team, gate);
+            var secondAt = gate.Center + inDir * (DefenseRules.GateLineDepth + DefenseRules.SecondLineDepth);
+            if (gate.Broken || breach >= 0)
+                foreach (var r in Regiments)
+                    if (r.Team == team && r.Alive > 0 && _defRole[team].TryGetValue(r.Id, out var ro) && ro == DefRole.GateGuard &&
+                        _defGuardGate[team].TryGetValue(r.Id, out int g) && EnemyMenNear(team, Structures[g].Center, DefenseRules.GuardQuietRadius) == 0)
+                        reserves.Add(r);
+            // the gate line is beaten: everyone falls back to the town's middle and holds there together
+            bool lastStand = UpdateLastStand(team, gate);
+            var standers = new List<Regiment>();
+            if (lastStand)
+                foreach (var r in Regiments)
+                    if (r.Team == team && r.Alive > 0 && r.Type != UnitType.Archer && !UnitStats.IsEngine(r.Type)) standers.Add(r);
+
+            // where the walls fail: an enemy up on our wall, or a siege tower rolling up to it (meet it at the
+            // spot its bridge will land, before it is down)
+            var climbed = ClimbedEnemy(team);
+            Structure threatWall = null;
+            float2 threatAt = 0f;
+            if (climbed != null) { threatWall = OurWallNear(team, climbed.Centroid); threatAt = climbed.Centroid; }
+            else
+            {
+                var tower = IncomingTower(team);
+                if (tower != null) { threatWall = Structures[tower.SiegeOn]; threatAt = BridgeLanding(tower, threatWall); }
+            }
+            if (_defWallHelp[team] >= 0 && (threatWall == null || lastStand || Regiments[_defWallHelp[team]].Alive == 0)) _defWallHelp[team] = -1;
+
+            if (!lastStand) StepSortie(team, plan, gate, inDir, lineAt);
 
             var wallPosts = WallPosts(team, gate);
             int archer = 0;
@@ -112,8 +140,17 @@ namespace HordeSimulator.War
                 float2 home, face;
                 float leash;
                 Structure held = gate;
-                if (role == DefRole.GateLine) { home = lineAt; face = -inDir; leash = DefenseRules.GateLeash; }
-                else if (role == DefRole.GateGuard && _defGuardGate[team].TryGetValue(r.Id, out int gid))
+                bool backing = reserves.Contains(r);
+                if (lastStand)
+                {
+                    int k = standers.IndexOf(r);
+                    int row = k / 3, col = k % 3;
+                    home = SnapWalkable(plan.TownCenter + side * (col - 1) * DefenseRules.ReserveSpacing - inDir * row * 8f);
+                    face = -inDir;
+                    leash = DefenseRules.ReserveLeash;
+                }
+                else if (role == DefRole.GateLine) { home = lineAt; face = -inDir; leash = DefenseRules.GateLeash; }
+                else if (role == DefRole.GateGuard && !backing && _defGuardGate[team].TryGetValue(r.Id, out int gid))
                 {
                     held = Structures[gid];
                     var gIn = InDir(plan, held);
@@ -124,11 +161,14 @@ namespace HordeSimulator.War
                 else
                 {
                     int k = reserves.IndexOf(r);
-                    home = SnapWalkable(reserveMid + side * (k - (reserves.Count - 1) * 0.5f) * DefenseRules.ReserveSpacing);
+                    var mid = failing ? secondAt : reserveMid;
+                    home = SnapWalkable(mid + side * (k - (reserves.Count - 1) * 0.5f) * DefenseRules.ReserveSpacing);
                     face = -inDir;
                     leash = DefenseRules.ReserveLeash;
                 }
 
+                // the regiment holding the wall against a tower stays up there while the threat lasts
+                if (r.GarrisonOn >= 0 && r.Id == _defWallHelp[team]) continue;
                 // an enemy inside the town, near enough their place, is fought; nobody follows him out of the town
                 var e = NearestReachableEnemy(r);
                 bool fight = e != null && math.distance(e.Centroid, home) <= leash &&
@@ -138,13 +178,12 @@ namespace HordeSimulator.War
                     if (r.Order != RegimentOrder.Charge || r.ChargeTarget != e.Id) OrderCharge(r, e.Id);
                     continue;
                 }
-                if (role == DefRole.Reserve)
+                if (role == DefRole.Reserve && !lastStand)
                 {
-                    // a tower's bridge is down: one reserve regiment up onto that wall
-                    if (climbed != null && (_defWallHelp[team] < 0 || _defWallHelp[team] == r.Id))
+                    // a tower at the wall (or its men up on it): one reserve regiment up onto that wall
+                    if (threatWall != null && (_defWallHelp[team] < 0 || _defWallHelp[team] == r.Id))
                     {
-                        var wall = OurWallNear(team, climbed.Centroid);
-                        if (wall != null && (r.GarrisonOn == wall.Id || OrderGarrison(r, wall, climbed.Centroid)))
+                        if (r.GarrisonOn == threatWall.Id || OrderGarrison(r, threatWall, threatAt))
                         {
                             _defWallHelp[team] = r.Id;
                             continue;
@@ -159,7 +198,6 @@ namespace HordeSimulator.War
                         continue;
                     }
                 }
-                if (r.GarrisonOn >= 0 && r.Id == _defWallHelp[team]) continue;
                 GoTo(r, home, face); // back to its place (and back inside, if a chase took it out)
             }
         }
@@ -234,6 +272,7 @@ namespace HordeSimulator.War
             {
                 if (r.Team != team || UnitStats.IsEngine(r.Type)) continue;
                 if (roles.TryGetValue(r.Id, out var role)) { if (role == DefRole.GateLine && r.Alive > 0) line++; continue; }
+                _defStartAlive[team][r.Id] = r.Alive;
                 if (r.Type == UnitType.Archer) roles[r.Id] = DefRole.Wall;
                 else fresh.Add(r);
             }
@@ -259,6 +298,41 @@ namespace HordeSimulator.War
                 otherGates.RemoveAt(0);
                 footLeft--;
             }
+        }
+
+        /// <summary>An enemy ram battering this gate.</summary>
+        private bool RamAt(int team, Structure gate)
+        {
+            foreach (var r in Regiments)
+                if (r.Team != team && r.Alive > 0 && r.Type == UnitType.Ram && r.RamGate == gate.Id && math.distance(r.Centroid, gate.Center) < 8f) return true;
+            return false;
+        }
+
+        /// <summary>An enemy siege tower against one of our walls: docked, or rolling up and this near its dock.</summary>
+        private Regiment IncomingTower(int team)
+        {
+            foreach (var t in Regiments)
+            {
+                if (t.Team == team || t.Type != UnitType.SiegeTower || t.SiegeOn < 0 || Structures[t.SiegeOn].Team != team) continue;
+                if (t.Docked || (t.Alive > 0 && math.distance(t.Centroid, t.SiegeAccess) < DefenseRules.TowerPreempt)) return t;
+            }
+            return null;
+        }
+
+        /// <summary>The gate is down and its line has lost most of its men: the last stand (it lasts).</summary>
+        private bool UpdateLastStand(int team, Structure gate)
+        {
+            if (_defLastStand[team]) return true;
+            if (!gate.Broken) return false;
+            int start = 0, now = 0;
+            foreach (var r in Regiments)
+            {
+                if (r.Team != team || !_defRole[team].TryGetValue(r.Id, out var role) || role != DefRole.GateLine) continue;
+                start += _defStartAlive[team].TryGetValue(r.Id, out int a) ? a : r.Alive;
+                now += r.Alive;
+            }
+            if (start > 0 && now < DefenseRules.LastStandShare * start) _defLastStand[team] = true;
+            return _defLastStand[team];
         }
 
         private static bool IsLineFoot(Regiment r) => (r.Type == UnitType.Shield || r.Type == UnitType.Spear) && r.Parent < 0;

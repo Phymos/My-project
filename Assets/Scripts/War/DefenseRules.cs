@@ -26,6 +26,16 @@ namespace HordeSimulator.War
         public const float ReserveSpacing = 14f;
         /// <summary>Guards for the other gates are taken from the foot only while more than this many stay in reserve.</summary>
         public const int ReserveKeep = 1;
+        /// <summary>The gate below this share of its strength (or a ram at it): the reserve comes up as a second line.</summary>
+        public const float SecondLineHp = 0.35f;
+        /// <summary>The second line stands this far (cells) behind the gate line.</summary>
+        public const float SecondLineDepth = 8f;
+        /// <summary>Once the gate is down (or a breach open), a gate guard with no enemy this near (cells) its own gate comes to help.</summary>
+        public const float GuardQuietRadius = 50f;
+        /// <summary>The gate down and its line below this share of its men: everyone falls back to the town's middle.</summary>
+        public const float LastStandShare = 0.35f;
+        /// <summary>An enemy siege tower this near (cells) its dock on our wall: a reserve regiment goes up to meet it.</summary>
+        public const float TowerPreempt = 40f;
         /// <summary>The gate line fights an enemy only this near (cells) its place; then it goes back.</summary>
         public const float GateLeash = 25f;
         /// <summary>The reserve goes after an enemy inside this near (cells) its place.</summary>

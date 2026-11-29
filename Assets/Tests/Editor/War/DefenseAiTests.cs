@@ -202,6 +202,51 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void DefenseAi_MeetsTheTowerOnTheWall_BeforeItsBridgeIsDown()
+        {
+            using var sim = WalledField(out var gate, out var wall);
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(50, 62), new float2(0, -1), 12);
+            sim.AddRegiment(0, UnitType.Shield, 50, new float2(60, 62), new float2(0, -1), 10);
+            sim.AddRegiment(0, UnitType.Spear, 40, new float2(40, 75), new float2(0, -1), 10); // the reserve
+            sim.AddRegiment(1, UnitType.SiegeTower, 16, new float2(25, 25), new float2(0, 1), 4);
+            sim.Build();
+            sim.TownSide = TownSide();
+            var plan = Plan(gate);
+            plan.Sorties = false; // (else the reserve rides out at the lone tower, which is fair too)
+            sim.DefensePlans[0] = plan;
+            sim.AiTeam[0] = true;
+            var tower = sim.Regiments[3];
+            Assert.IsTrue(sim.OrderSiegeTower(tower, wall, new float2(25.5f, 50.5f)));
+            float t = 0f;
+            while (!tower.Docked && t < 150f) { sim.Step(Dt); t += Dt; }
+            Assert.IsTrue(tower.Docked);
+            Run(sim, 15f); // nobody of the enemy has come over: only the tower's coming sent them up
+            var res = sim.Regiments[2];
+            Assert.Greater(UpOnTheWall(sim, res), 20, $"the reserve holds the wall where the bridge landed (garrison {res.GarrisonOn}, order {res.Order}, role {sim.DefenseRoleOf(res)}, at {res.Centroid})");
+        }
+
+        [Test]
+        public void AttackAi_BoardsItsTower_AndTakesTheWall()
+        {
+            using var sim = WalledField(out var gate, out var wall);
+            sim.AddRegiment(0, UnitType.Archer, 30, new float2(30, 65), new float2(0, -1), 10);
+            sim.AddRegiment(1, UnitType.SiegeTower, 16, new float2(30, 25), new float2(0, 1), 4);
+            sim.AddRegiment(1, UnitType.Shield, 40, new float2(30, 12), new float2(0, 1), 10);
+            sim.AddRegiment(1, UnitType.Shield, 120, new float2(65, 12), new float2(0, 1), 16);
+            sim.Build();
+            sim.TownSide = TownSide();
+            Assert.IsTrue(sim.OrderGarrison(sim.Regiments[0], wall, new float2(30.5f, 50.5f)));
+            sim.AiTeam[1] = true;
+            int maxUp = 0;
+            for (float t = 0f; t < 240f && maxUp < 20; t += Dt)
+            {
+                sim.Step(Dt);
+                maxUp = System.Math.Max(maxUp, UpOnTheWall(sim, sim.Regiments[2]));
+            }
+            Assert.Greater(maxUp, 19, "the smaller shield regiment went up the tower onto the wall");
+        }
+
+        [Test]
         public void DefenseAi_StaysInside_WhenTheGateStandsOpen()
         {
             using var sim = WalledField(out var gate, out _);

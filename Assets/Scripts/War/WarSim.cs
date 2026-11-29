@@ -1380,6 +1380,7 @@ namespace HordeSimulator.War
             {
                 if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type)) continue;
                 var st = UnitStats.For(r.Type);
+                if (r.Type != UnitType.Archer && AiWallTask(team, r)) continue; // the tower's boarders, the wall clearer
                 if (r.Type != UnitType.Archer && AiBreakBarricade(r)) continue; // a barricade in the way: round it or through it
                 if (r.Type == UnitType.Archer)
                 {

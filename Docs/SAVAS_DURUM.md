@@ -117,11 +117,18 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
   - Kalanlar yedek: kapıdan şehrin ortasına giden yolun %45'inde (en az 22 hücre), yan yana 14 hücre arayla. İçerideki düşmana, kule köprüsünden sura çıkana (bir bölük sura) ve gediğe (hemen içine dizilip dışa bakarak) koşuyor.
   - Okçular kapının 60 hücre yakınındaki surlara ve kulelere yayılıyor.
   - Çıkış bölüğü dışında kimse şehirden çıkmıyor: düşman yalnızca şehrin içindeyse (ya da kapının ağzındaysa) kovalanıyor; kovalarken dışarı taşan bölük yerine dönüyor.
+  - Kuleye önceden karşı koyma: düşman kulesi surdaki yerine 40 hücre kalınca (ya da yanaşınca) yedekten bir bölük köprünün ineceği yere sura çıkıyor ve tehlike sürdükçe orada kalıyor.
+  - İkinci hat: kapının canı %35'in altına inince, koçbaşı kapıyı döverken ya da kapı düşünce yedek kapı safının 8 hücre arkasına geliyor.
+  - Kapı düşünce ya da gedik açılınca, kendi kapısının 50 hücre yakınında düşman olmayan muhafızlar ikinci hatta katılıyor.
+  - Son direniş: kapı düşmüş ve kapı safı başlangıç gücünün %35'inin altına inmişse bütün piyade şehrin ortasına çekilip orada üç sıra halinde duruyor (rol "son hat"; çıkış yapılmıyor).
   - `FollowThreat`: 10 sn'de bir düşmanın gerçekten saldırdığı kapıya bakıyor (koçbaşının dövdüğü kapı, yoksa ordularının en yakın olduğu kapı) ve savunmayı oraya taşıyor.
   - Dışarı çıkış: kapıya 70 hücre yakın, iyi korunmayan bir kuşatma aracı varsa (her koruyucuya 2 adam) yedekten bir bölük (önce atlı) çıkıyor.
     - Kapının önünde 14 hücre içinde düşman piyadesi varsa çıkmıyor.
     - Hedef ölünce, 60 sn dolunca, adamlarının %40'ı ölünce ya da etrafındaki düşman ondan kalabalıklaşınca geri çağrılıyor.
     - Son adam içeri girince kapı kapanıyor. Bir sonraki çıkış en erken 30 sn sonra.
+- [x] **Saldıran YZ'nin sur işi** (`WarSim.AttackAi.cs`)
+  - Kulesi varsa en küçük kalkanlı (yoksa mızraklı, en az 20 kişi) bölük kuleye biniyor. Köprü inince sura çıkıyor, surdaki düşmana sur yolu boyunca ilerliyor; 15 hücre içinde düşman kalmayınca şehrin içine iniyor.
+  - Şehrin içine giren bir bölük, 60 hücre içinde surda ok atan düşman varsa merdivenden onların yanına çıkıyor; temizleyince iniyor.
 - [x] **Kapı açma / kapama** (`WarSim.Gates.cs`): açmak da kapamak da 4,5 sn sürüyor. Geçit yalnızca tam açıkken yürünebilir. İçinde adam varken kapanmıyor. Açık kapıdan düşman da geçer. Oyuncu O tuşuyla imlecin altındaki kendi kapısını açıp kapatıyor; kapı kanadı kemere doğru kalkıyor.
 - [x] **Sura çıkış ve kuşatma kulesine binme** (`WarSim.Boarding.cs`)
   - Merdivenine yürüyebilen her bölük her sura çıkabiliyor; düşmanın surunda merdiven yalnızca şehrin içinde (`TownSide`). İçeri giren saldıran düşman suruna sağ tıkla çıkıyor.
@@ -195,6 +202,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `DefenseRules.cs` | Savunan YZ'nin ve kapı açma/kapamanın bütün sayıları |
 | `WarSim.Gates.cs` | Kapıyı bilerek açma / kapama |
 | `WarSim.Boarding.cs` | Kuleye binme, şehrin içi (`TownSide`), saldıranın başta beklemesi (`AttackHold`) |
+| `WarSim.AttackAi.cs` | Saldıran YZ: kuleye binen bölük, içeriden sur temizleme, sur yolunda ilerleme |
 | `WarSim.DefenseAi.cs` | `DefensePlan` (senaryo) ve savunan YZ: sur, kapı safı, yedek, dışarı çıkış |
 | `WarTrial.Defense.cs` | Rothenburg'un savunma planı, kapı kanadı, O tuşu, taraf adı |
 | `WarTrial.Debris.cs` | Taş çarpınca düşen parçalar (yalnızca görüntü) |
@@ -202,7 +210,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (8) — **hepsi geçiyor** (savaş testleri 46/46).
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (10) — **hepsi geçiyor** (savaş testleri 48/48).
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.
