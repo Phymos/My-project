@@ -100,7 +100,9 @@ namespace HordeSimulator.War
             if (!_paused && !_over)
             {
                 float dt = Mathf.Min(Time.deltaTime, 0.05f) * Speeds[_speedIndex];
-                while (dt > 1e-4f)
+                // a few steps a frame at most: when the battle is too big for the speed asked, it runs slower
+                // rather than each slow frame asking for even more steps (and the frame rate collapsing)
+                for (int k = 0; dt > 1e-4f && k < MaxStepsPerFrame; k++)
                 {
                     float step = Mathf.Min(dt, 1f / 30f);
                     _sim.Step(step);
@@ -1366,41 +1368,7 @@ namespace HordeSimulator.War
             // soldiers by team and look (spears go down when the line holds or fights)
             float now = Time.time;
             var rp = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
-            for (int t = 0; t < 2; t++)
-            for (int l = 0; l < SoldierMeshes.Looks; l++)
-            {
-                if (l == (int)SoldierMeshes.Look.Fallen || l == (int)SoldierMeshes.Look.Civilian || l == (int)SoldierMeshes.Look.CivilianFallen) continue;
-                _batch.Clear();
-                for (int i = 0; i < _sim.Count; i++)
-                {
-                    if (_sim.Alive[i] == 0 || _sim.Team[i] != t) continue;
-                    var type = (UnitType)_sim.Type[i];
-                    if (UnitStats.IsEngine(type)) continue; // crews are under the shed / inside the tower / at the winch
-                    var reg = _sim.Regiments[_sim.Reg[i]];
-                    bool fighting = _sim.Free[i] == 1 || reg.Engaged;
-                    var look = type == UnitType.Shield ? SoldierMeshes.Look.Shield
-                        : type == UnitType.Archer ? SoldierMeshes.Look.Archer
-                        : type == UnitType.Cavalry ? SoldierMeshes.Look.Cavalry
-                        : type == UnitType.Militia ? SoldierMeshes.Look.Militia
-                        : (reg.Order == RegimentOrder.Hold || fighting ? SoldierMeshes.Look.SpearLevel : SoldierMeshes.Look.SpearUp);
-                    if ((int)look != l) continue;
-                    var p = _sim.Pos[i];
-                    var v = _sim.Vel[i];
-                    float speed = math.length(v);
-                    var f = speed > 0.55f ? v / speed : reg.Facing;
-                    var fwd = new Vector3(f.x, 0f, f.y);
-                    // a step's bob while walking, a short lunge when striking
-                    float y = speed > 0.3f ? Mathf.Abs(Mathf.Sin(now * (type == UnitType.Cavalry ? 7f : 10f) + i * 1.7f)) * (type == UnitType.Cavalry ? 0.05f : 0.03f) : 0f;
-                    if (_sim.OnWall[i] == 1) y = _sim.WallHeight(p);
-                    else { float bh = _sim.BridgeHeight(p); if (bh > 0f) y += bh; }
-                    float cd = UnitStats.For(type).AttackCooldown;
-                    float lunge = fighting && _sim.AttackCd[i] > cd * 0.75f ? 0.07f : 0f;
-                    var pos = new Vector3(p.x, y, p.y) + fwd * lunge;
-                    _batch.Add(_toWorld * Matrix4x4.TRS(pos, Quaternion.LookRotation(fwd), Vector3.one));
-                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch); _batch.Clear(); }
-                }
-                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, _soldierMesh[t, l], 0, _batch);
-            }
+            DrawSoldiers(rp, now); // one pass, only those in view (WarTrial.DrawFast)
             DrawCivilians(rp);
             DrawDebris(rp);
             // rams: the shed over the crew, the log swinging at the door
@@ -1482,21 +1450,8 @@ namespace HordeSimulator.War
                 }
                 if (_batch.Count > 0) Graphics.RenderMeshInstanced(rpSel, _cube, 0, _batch);
             }
-            // the fallen
-            var rpDead = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true };
-            for (int t = 0; t < 2; t++)
-            {
-                _batch.Clear();
-                for (int k = 0; k < _sim.Corpses.Count; k++)
-                {
-                    var c = _sim.Corpses[k];
-                    if (c.team != t) continue;
-                    float ang = (k * 137.5f) % 360f;
-                    _batch.Add(_toWorld * Matrix4x4.TRS(new Vector3(c.pos.x, 0f, c.pos.y), Quaternion.Euler(0f, ang, 0f), Vector3.one));
-                    if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rpDead, _soldierMesh[t, (int)SoldierMeshes.Look.Fallen], 0, _batch); _batch.Clear(); }
-                }
-                if (_batch.Count > 0) Graphics.RenderMeshInstanced(rpDead, _soldierMesh[t, (int)SoldierMeshes.Look.Fallen], 0, _batch);
-            }
+            // the fallen (built once, drawn when in view)
+            DrawCorpses();
             // arrows in flight
             {
                 var rpArrow = new RenderParams(_arrowMat) { shadowCastingMode = ShadowCastingMode.Off };

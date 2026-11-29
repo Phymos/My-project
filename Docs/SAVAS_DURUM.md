@@ -242,6 +242,9 @@ Temel ölçüler:
   - Performans (640×640, 20000 asker, editörde): adım ortalama ~22 ms (önceden ~148 ms). Burst işlerinde güvenlik denetimi kapalı (`DisableSafetyChecks`); hareket ve saldırıdaki yol haritaları adım sonunda tüm çekirdeklerde birlikte hesaplanıyor (`WarSim.Fields.cs`); saldırı hedefi 2 hücreden az kıpırdadıysa harita yenilenmiyor.
   - Hâlâ 1,5 sn'de bir YZ turunda ~170 ms takılma var: yürüme emirleri yolu hemen planladığı için haritayı sırayla hesaplıyor. Gerekirse sonraki iş.
   - Bölük başına iki tam harita tutuluyor: ~60 bölükte ~200 MB bellek.
+  - Çizim (`WarTrial.DrawFast.cs`): askerler tek turda görünüme göre kovalara ayrılıyor (eskiden 16 tur); yalnızca kameranın yerde gördüğü alan (+8 hücre) çiziliyor; görünürde 4000'den çok asker varsa gölge düşürmüyorlar; cesetlerin konumu bir kez hesaplanıp saklanıyor.
+  - Bir karede en çok 3 simülasyon adımı (`MaxStepsPerFrame`): yük ağırsa savaş yavaşlıyor, kare hızı çökmüyor.
+  - İki taraf da YZ iken kararlar 0,75 sn arayla sırayla veriliyor (her taraf yine 1,5 sn'de bir), takılma ikiye bölünüyor. Bölük sıralaması anahtarlarla (karşılaştırmada tekrar tekrar konum okumadan).
 - **Savunan YZ elle denenmedi:** yalnızca başsız testler var (düz duvar + kapı). Rothenburg'da sur seçimi, çıkış ve görünüm (diş, çatı, parçalar) oyunda görülmedi.
 - **Savunan YZ yalnızca askerleri yönetiyor:** barikat, onarım ve milis kullanmıyor (istendiği gibi, şimdilik). Tek kapıya odaklanıyor; aynı anda iki kapıdan saldırıda ikinciyi yalnızca yedek karşılıyor.
 - **Parçalar** çatıya değil yere düşüyor (bina üstüne düşen parça binanın içinde kalıp görünmüyor).

@@ -770,8 +770,11 @@ namespace HordeSimulator.War
                 _aiTimer -= dt;
                 if (_aiTimer <= 0f)
                 {
-                    _aiTimer = 1.5f;
-                    RunAi();
+                    // both sides thinking: in turns, half a round apart (each still every 1.5 s, the work split over two frames)
+                    bool both = AiTeam[0] && AiTeam[1];
+                    _aiTimer = both ? 0.75f : 1.5f;
+                    if (both) { RunAiFor(_aiTurn); _aiTurn ^= 1; }
+                    else RunAi();
                 }
             }
             double t0 = UnityEngine.Time.realtimeSinceStartupAsDouble;
@@ -1195,23 +1198,26 @@ namespace HordeSimulator.War
         /// left to right within a rank. Re-sorted twice a second, so a man who fell behind does not have to
         /// push through the whole formation to reach a slot in the front.
         /// </summary>
+        private float[] _sortKeys;
+
         private void ReorderSlots(Regiment r)
         {
             var order = _slotOrder[r.Id];
             var right = new float2(r.Facing.y, -r.Facing.x);
             int files = math.max(1, math.min(r.FilesNow, math.max(1, r.Alive)));
-            // depth behind the front, then across
-            System.Array.Sort(order, (x, y) =>
+            // depth behind the front (the living first), then across: keys worked out once, then sorted with them
+            if (_sortKeys == null || _sortKeys.Length < order.Length) _sortKeys = new float[order.Length * 2];
+            for (int k = 0; k < order.Length; k++)
             {
-                if (Alive[x] != Alive[y]) return Alive[y].CompareTo(Alive[x]); // the living first
-                float dx = math.dot(r.Anchor - Pos[x], r.Facing), dy = math.dot(r.Anchor - Pos[y], r.Facing);
-                return dx.CompareTo(dy);
-            });
+                int i = order[k];
+                _sortKeys[k] = Alive[i] == 1 ? math.dot(r.Anchor - Pos[i], r.Facing) : 1e9f; // the dead at the back
+            }
+            System.Array.Sort(_sortKeys, order, 0, order.Length);
             for (int start = 0; start < order.Length; start += files)
             {
                 int len = math.min(files, order.Length - start);
-                System.Array.Sort(order, start, len, Comparer<int>.Create((x, y) =>
-                    math.dot(Pos[x] - r.Anchor, right).CompareTo(math.dot(Pos[y] - r.Anchor, right))));
+                for (int k = start; k < start + len; k++) _sortKeys[k] = math.dot(Pos[order[k]] - r.Anchor, right);
+                System.Array.Sort(_sortKeys, order, start, len);
             }
         }
 
@@ -1347,15 +1353,19 @@ namespace HordeSimulator.War
 
         // ============================================================ AI
 
+        private int _aiTurn;
+
         private void RunAi()
         {
-            for (int team = 0; team < 2; team++)
-                if (AiTeam[team])
-                {
-                    if (DefensePlans[team] == null && Time < AttackHold) continue; // the attackers wait: the town gets ready
-                    if (DefensePlans[team] != null) RunDefenseAi(team);
-                    else RunAiTeam(team);
-                }
+            for (int team = 0; team < 2; team++) RunAiFor(team);
+        }
+
+        private void RunAiFor(int team)
+        {
+            if (!AiTeam[team]) return;
+            if (DefensePlans[team] == null && Time < AttackHold) return; // the attackers wait: the town gets ready
+            if (DefensePlans[team] != null) RunDefenseAi(team);
+            else RunAiTeam(team);
         }
 
         /// <summary>
