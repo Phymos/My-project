@@ -221,8 +221,43 @@ namespace HordeSimulator.Tests
             while (!tower.Docked && t < 150f) { sim.Step(Dt); t += Dt; }
             Assert.IsTrue(tower.Docked);
             Run(sim, 15f); // nobody of the enemy has come over: only the tower's coming sent them up
-            var res = sim.Regiments[2];
-            Assert.Greater(UpOnTheWall(sim, res), 20, $"the reserve holds the wall where the bridge landed (garrison {res.GarrisonOn}, order {res.Order}, role {sim.DefenseRoleOf(res)}, at {res.Centroid})");
+            int up = 0;
+            for (int r = 0; r < 3; r++) up += UpOnTheWall(sim, sim.Regiments[r]);
+            Assert.Greater(up, 20, "a regiment holds the wall where the bridge landed");
+            for (int r = 0; r < 3; r++)
+                if (UpOnTheWall(sim, sim.Regiments[r]) > 0) Assert.AreEqual("kule", sim.DefenseRoleOf(sim.Regiments[r]));
+        }
+
+        [Test]
+        public void DefenseAi_SendsEnoughToTheTower_AndKeepsTheGate()
+        {
+            using var sim = WalledField(out var gate, out var wall);
+            for (int k = 0; k < 5; k++) sim.AddRegiment(0, UnitType.Spear, 40, new float2(25 + k * 12, 70), new float2(0, -1), 10);
+            sim.AddRegiment(1, UnitType.Shield, 120, new float2(50, 20), new float2(0, 1), 16);   // the main body before the gate
+            sim.AddRegiment(1, UnitType.SiegeTower, 16, new float2(18, 25), new float2(0, 1), 4);
+            sim.AddRegiment(1, UnitType.Shield, 20, new float2(18, 15), new float2(0, 1), 10);    // a few to board it
+            sim.Build();
+            sim.TownSide = TownSide();
+            var plan = Plan(gate);
+            plan.Sorties = false;
+            sim.DefensePlans[0] = plan;
+            sim.AiTeam[0] = true;
+            var tower = sim.Regiments[6];
+            Assert.IsTrue(sim.OrderSiegeTower(tower, wall, new float2(18.5f, 50.5f)));
+            Assert.IsTrue(sim.OrderBoardTower(sim.Regiments[7], tower));
+            float t = 0f;
+            while (!tower.Docked && t < 150f) { sim.Step(Dt); t += Dt; }
+            Run(sim, 20f);
+            int atGate = 0, atTower = 0;
+            for (int i = 0; i < sim.Count; i++)
+            {
+                if (sim.Alive[i] == 0 || sim.Team[i] != 0) continue;
+                if (math.distance(sim.Pos[i], gate.Center) < 25f) atGate++;
+                else if (math.distance(sim.Pos[i], new float2(18.5f, 50.5f)) < 18f) atTower++;
+            }
+            Assert.Greater(atTower, 20, "men sent to meet the tower");
+            Assert.Greater(atGate, 80, "the main gate is not forgotten");
+            Assert.Greater(atGate, atTower, "the most where the most enemies are");
         }
 
         [Test]

@@ -110,22 +110,16 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
 ### M3 — Rothenburg senaryosu
 - [ ] Yarı senaryolu saldıran (tarihi kuşatma), sabit seviye.
 - [x] **Savunan YZ** (yalnızca askerler; `WarSim.DefenseAi.cs`, ayarlar `DefenseRules.cs`)
-  - Senaryoya bağlı: `DefensePlan` tutulacak kapıyı, şehrin ortasını, yedeğin yerini ve dışarı çıkışa izin verilip verilmediğini söylüyor. Rothenburg'da plan saldırılan kapıdan kuruluyor.
-  - Okçular kapının yanındaki surlara ve kulelere çıkıyor (çıkamazlarsa kapı safının arkasında duruyor).
-  - En büyük iki piyade bölüğü kapının 6 hücre arkasında kapıya bakan saf kuruyor; içeri gireni yerlerinden en çok 25 hücre uzakta kovalıyor.
-  - Öbür kapıların her birine bir muhafız bölüğü (en küçük piyadeler; yedekte en az bir piyade kalana kadar).
-  - Kalanlar yedek: kapıdan şehrin ortasına giden yolun %45'inde (en az 22 hücre), yan yana 14 hücre arayla. İçerideki düşmana, kule köprüsünden sura çıkana (bir bölük sura) ve gediğe (hemen içine dizilip dışa bakarak) koşuyor.
-  - Okçular kapının 60 hücre yakınındaki surlara ve kulelere yayılıyor.
-  - Çıkış bölüğü dışında kimse şehirden çıkmıyor: düşman yalnızca şehrin içindeyse (ya da kapının ağzındaysa) kovalanıyor; kovalarken dışarı taşan bölük yerine dönüyor.
-  - Kuleye önceden karşı koyma: düşman kulesi surdaki yerine 40 hücre kalınca (ya da yanaşınca) yedekten bir bölük köprünün ineceği yere sura çıkıyor ve tehlike sürdükçe orada kalıyor.
-  - İkinci hat: kapının canı %35'in altına inince, koçbaşı kapıyı döverken ya da kapı düşünce yedek kapı safının 8 hücre arkasına geliyor.
-  - Kapı düşünce ya da gedik açılınca, kendi kapısının 50 hücre yakınında düşman olmayan muhafızlar ikinci hatta katılıyor.
-  - Son direniş: kapı düşmüş ve kapı safı başlangıç gücünün %35'inin altına inmişse bütün piyade şehrin ortasına çekilip orada üç sıra halinde duruyor (rol "son hat"; çıkış yapılmıyor).
-  - `FollowThreat`: 10 sn'de bir düşmanın gerçekten saldırdığı kapıya bakıyor (koçbaşının dövdüğü kapı, yoksa ordularının en yakın olduğu kapı) ve savunmayı oraya taşıyor.
-  - Dışarı çıkış: kapıya 70 hücre yakın, iyi korunmayan bir kuşatma aracı varsa (her koruyucuya 2 adam) yedekten bir bölük (önce atlı) çıkıyor.
-    - Kapının önünde 14 hücre içinde düşman piyadesi varsa çıkmıyor.
-    - Hedef ölünce, 60 sn dolunca, adamlarının %40'ı ölünce ya da etrafındaki düşman ondan kalabalıklaşınca geri çağrılıyor.
-    - Son adam içeri girince kapı kapanıyor. Bir sonraki çıkış en erken 30 sn sonra.
+  - Senaryoya bağlı: `DefensePlan` şehrin ortasını, beklenen kapıyı, yedeğin yerini, dışarı çıkış iznini ve huyu söylüyor. Rothenburg'da plan saldırılan kapıdan kuruluyor, huy her maçta rastgele.
+  - **Tehdit haritası:** her 1,5 sn'de düşmanın her bölüğü kendisine en yakın cepheye (her kapı, sura yaklaşan kule, gedik) sayılıyor: 40 hücreye kadar tam, 200 hücreye doğru azalarak (en az %25). Kuleye binmeyi bekleyenler o kuleye, koçbaşı dövdüğü kapıya (40 adam değerinde) sayılıyor. Şehre girmiş düşman sayılmıyor, olduğu yerde dövüşülüyor.
+  - **Oranlı paylaştırma:** her cepheye tehdit kadar adam (kapıda düşman başına 0,8, kulede 0,9, gedikte 1,0; huy ile çarpılıyor). En çok tehdit gören kapı (ana kapı) piyadenin en az %25'ini tutuyor. Fazlası olan cephe en küçük bölüğünü ancak ihtiyacının %15 üstündeyse bırakıyor (bir oraya bir buraya koşma yok). Açıkta kalan bölükler en büyük açığı olan cepheye (en yakını) gidiyor; artan ana kapıya.
+  - Kapı cephesi: bölükler kapının arkasında üçer yan yana, sonra arka sıra. Kule cephesi: en büyük bölük köprünün ineceği yere sura, ötekiler merdiven dibine. Gedik: hemen içine.
+  - **Yedek:** bölüklerin %20'si (5 bölükte 1, 15'te 3; en az 1), önce atlılar, sonra en küçük piyade. Ana kapının 22 hücre arkasında; kapı düşmek üzereyken (can %35 altı ya da koçbaşı dövüyor) kapı hattının arkasına geliyor.
+  - **Okçular:** hepsi surda; gelen tehdide göre kapılara ve kulelere paylaştırılıyor (ana kapı hiç boş kalmıyor), cephenin 60 hücre yakınındaki sur ve kulelere yayılıyor. Çıkamayan okçu ana kapı hattının arkasında.
+  - Kimse şehirden çıkmıyor (çıkış bölüğü hariç): yalnızca şehrin içindeki ya da kapı ağzındaki düşman, bölüğün yerinden 25 hücre (yedek 90) yakınsa kovalanıyor.
+  - **Huy** (`DefenseStyle`): temkinli (yedek %30, ×1,25 adam, dışarı çıkmaz, hat 8 hücre geride), dengeli (%20, ×1, hat 6), atak (%15, ×0,85, koruyucu başına 1,4 adamla çıkış, hat 5). Saldıran oynarken panelde görünüyor.
+  - Dışarı çıkış: kapıya 70 hücre yakın, iyi korunmayan bir kuşatma aracına yedekten bir bölük (önce atlı). Kapı önünde 14 hücre içinde düşman piyadesi varsa çıkmıyor; hedef ölünce, 60 sn dolunca, %40 kayıpta ya da kalabalıklaşınca dönüyor; son adam girince kapı kapanıyor; 30 sn bekleme.
+  - Son direniş: bir kapı düşmüş ya da gedik açılmışken piyade başlangıç gücünün %35'inin altına inerse hepsi şehrin ortasına çekilip üç sıra halinde duruyor.
 - [x] **Saldıran YZ'nin sur işi** (`WarSim.AttackAi.cs`)
   - Kulesi varsa en küçük kalkanlı (yoksa mızraklı, en az 20 kişi) bölük kuleye biniyor. Köprü inince sura çıkıyor, surdaki düşmana sur yolu boyunca ilerliyor; 15 hücre içinde düşman kalmayınca şehrin içine iniyor.
   - Şehrin içine giren bir bölük, 60 hücre içinde surda ok atan düşman varsa merdivenden onların yanına çıkıyor; temizleyince iniyor.
@@ -210,7 +204,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (10) — **hepsi geçiyor** (savaş testleri 48/48).
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (11) — **hepsi geçiyor** (savaş testleri 49/49).
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.

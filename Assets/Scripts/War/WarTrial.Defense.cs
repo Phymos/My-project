@@ -26,7 +26,8 @@ namespace HordeSimulator.War
                 TownCenter = c / n,
                 MainGate = gate.Id,
                 FollowThreat = true,
-                Sorties = true
+                Sorties = true,
+                Style = (DefenseStyle)UnityEngine.Random.Range(0, 3) // a different defender each battle
             };
         }
 
@@ -71,7 +72,8 @@ namespace HordeSimulator.War
         private string SideName(int team)
         {
             if (_sim == null || _sim.Structures.Count == 0) return "";
-            return team == 0 ? " — savunan" : " — saldıran";
+            var plan = _sim.DefensePlans[0];
+            return team == 0 ? " — savunan" : plan != null ? $" — saldıran (savunan YZ {DefenseRules.NameTr(plan.Style)})" : " — saldıran";
         }
 
         /// <summary>Doors draw up into the arch as the gate opens and come down as it shuts.</summary>
