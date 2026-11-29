@@ -73,6 +73,7 @@ namespace HordeSimulator.War
         private readonly Dictionary<int, int>[] _defStartAlive = { new Dictionary<int, int>(), new Dictionary<int, int>() };
         private readonly bool[] _defLastStand = new bool[2];
         private readonly float[] _sortieNext = new float[2];
+        private readonly float[] _defNoWallRetry = new float[2];
         private readonly SortieRun[] _sortie = new SortieRun[2];
 
         /// <summary>What the AI is doing with a regiment (for the view): "sur", "kapı", "kule", "gedik", "yedek", "çıkış", "son hat".</summary>
@@ -136,6 +137,8 @@ namespace HordeSimulator.War
             // the reserve and the regiments no front needs now stand together behind the main gate
             var back = new List<Regiment>(reserves);
             back.AddRange(standby);
+            // archers that found no way up try again now and then (a breach mended, a stair cleared, a new front)
+            if ((_defNoWallRetry[team] -= 1.5f) <= 0f) { _defNoWallRetry[team] = DefenseRules.WallRetry; _defNoWall[team].Clear(); }
             PostArchers(team, fronts, main, lineAt, inDir);
 
             // the reserve behind the main gate (as a second line when the gate is giving way)
@@ -463,10 +466,16 @@ namespace HordeSimulator.War
                     bool moved = !_defArcherFront[team].TryGetValue(r.Id, out int was) || was != f.Key;
                     _defArcherFront[team][r.Id] = f.Key;
                     if (posts.Count == 0) continue;
-                    var post = posts[k % posts.Count];
                     if (!moved && r.GarrisonOn >= 0) continue; // up there already, for this front
-                    if (r.GarrisonOn == post.Id) continue;
-                    if (!OrderGarrison(r, post, post.Center)) _defNoWall[team].Add(r.Id);
+                    // its own stretch of wall (spread out), else the next one it can climb (some have no stairs on
+                    // the town side: an outer gate's yard)
+                    bool up = false;
+                    for (int j = 0; j < posts.Count && !up; j++)
+                    {
+                        var post = posts[(k + j) % posts.Count];
+                        up = r.GarrisonOn == post.Id || OrderGarrison(r, post, post.Center);
+                    }
+                    if (!up) _defNoWall[team].Add(r.Id);
                 }
             }
             // archers with no way up: behind the main gate's line, shooting over it

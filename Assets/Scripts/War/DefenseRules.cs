@@ -52,6 +52,8 @@ namespace HordeSimulator.War
         public const float ReserveLeash = 90f;
         /// <summary>Wall posts for the archers: walls and towers this near (cells) the front.</summary>
         public const float WallPostRange = 60f;
+        /// <summary>Archers that found no stairs to climb try again this often (s).</summary>
+        public const float WallRetry = 15f;
         /// <summary>Men holding a breach stand this far (cells) inside it.</summary>
         public const float BreachInset = 4f;
 
