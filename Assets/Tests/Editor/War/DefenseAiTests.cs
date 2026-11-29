@@ -97,9 +97,12 @@ namespace HordeSimulator.Tests
             int up = 0;
             foreach (int i in archers.Members) if (sim.Alive[i] == 1 && sim.OnWall[i] == 1) up++;
             Assert.Greater(up, 20, "the archers are up on the wall");
+            // 60 enemies before the gate: the 60 spears are enough there; the others wait further back
             Assert.Less(math.distance(spear.Centroid, new float2(50, 56)), 10f, "a gate line behind the gate");
-            Assert.Less(math.distance(shield.Centroid, new float2(50, 56)), 10f, "a gate line behind the gate");
-            Assert.Less(math.distance(reserve.Centroid, new float2(50, 72)), 10f, "the reserve further back");
+            Assert.Less(math.distance(shield.Centroid, new float2(50, 72)), 14f, "not needed at the gate now: waiting back");
+            Assert.Less(math.distance(reserve.Centroid, new float2(50, 72)), 14f, "the reserve further back");
+            Assert.AreEqual("kapı", sim.DefenseRoleOf(spear));
+            Assert.AreEqual("hazırda", sim.DefenseRoleOf(shield));
             Assert.AreEqual("yedek", sim.DefenseRoleOf(reserve));
             Assert.AreEqual("sur", sim.DefenseRoleOf(archers));
         }

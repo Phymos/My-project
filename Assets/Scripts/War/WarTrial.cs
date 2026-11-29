@@ -183,6 +183,8 @@ namespace HordeSimulator.War
             if (forts && _sim.Structures.Count > 0) SetupCivilians(walk);
             _sim.Build();
             if (_sim.Structures.Count > 0) _sim.AttackHold = DefenseRules.AttackHold;
+            // the town's men take up their posts at once (archers to the walls, the gate manned, the reserve back)
+            if (_sim.ArrangeDefense(0)) Toast("Savunma dizildi: okçular sura, kapıya yetecek kadar adam, yedek geride");
             _player = 0;
             _aiOn = true;
             _sim.AiTeam[1] = true;

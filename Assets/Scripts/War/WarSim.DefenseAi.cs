@@ -82,7 +82,7 @@ namespace HordeSimulator.War
             if (_defLastStand[r.Team] && role != DefRole.Wall) return "son hat";
             if (role == DefRole.Front)
             {
-                if (!_defFront[r.Team].TryGetValue(r.Id, out int key) || !_defFrontKind[r.Team].TryGetValue(key, out var kind)) return "kapı";
+                if (!_defFront[r.Team].TryGetValue(r.Id, out int key) || !_defFrontKind[r.Team].TryGetValue(key, out var kind)) return "hazırda";
                 return kind == FrontKind.Tower ? "kule" : kind == FrontKind.Breach ? "gedik" : "kapı";
             }
             return role switch { DefRole.Wall => "sur", DefRole.Sortie => "çıkış", _ => "yedek" };
@@ -90,6 +90,20 @@ namespace HordeSimulator.War
 
         /// <summary>The gate the defence weighs most now (null if none).</summary>
         public Structure DefendedGate(int team) => _defGate[team] >= 0 ? Structures[_defGate[team]] : null;
+
+        /// <summary>
+        /// The defence laid out once by the plan, whoever commands the side (the battle's starting positions):
+        /// archers up on the walls, the fronts manned by the threat, the reserve back. False if it has no plan or gate.
+        /// </summary>
+        public bool ArrangeDefense(int team)
+        {
+            if (DefensePlans[team] == null) return false;
+            bool gate = false;
+            foreach (var st in Structures) if (st.Kind == Fortification.Gate && st.Team == team) gate = true;
+            if (!gate) return false;
+            RunDefenseAi(team);
+            return true;
+        }
 
         private void RunDefenseAi(int team)
         {
@@ -118,7 +132,10 @@ namespace HordeSimulator.War
             bool lastStand = UpdateLastStand(team);
             if (!lastStand) StepSortie(team, plan, main.Gate, inDir, lineAt);
             var reserves = lastStand ? new List<Regiment>() : PickReserve(team, style);
-            if (!lastStand) Allocate(team, fronts, main);
+            var standby = lastStand ? new List<Regiment>() : Allocate(team, fronts, main);
+            // the reserve and the regiments no front needs now stand together behind the main gate
+            var back = new List<Regiment>(reserves);
+            back.AddRange(standby);
             PostArchers(team, fronts, main, lineAt, inDir);
 
             // the reserve behind the main gate (as a second line when the gate is giving way)
@@ -144,16 +161,16 @@ namespace HordeSimulator.War
                     face = -inDir;
                     leash = DefenseRules.ReserveLeash;
                 }
-                else if (role == DefRole.Reserve)
+                else if (role == DefRole.Reserve || standby.Contains(r))
                 {
-                    int k = reserves.IndexOf(r);
-                    home = SnapWalkable(reserveMid + side * (k - (reserves.Count - 1) * 0.5f) * DefenseRules.ReserveSpacing);
+                    int k = back.IndexOf(r);
+                    home = SnapWalkable(reserveMid + side * (k - (back.Count - 1) * 0.5f) * DefenseRules.ReserveSpacing);
                     face = -inDir;
                     leash = DefenseRules.ReserveLeash;
                 }
                 else
                 {
-                    var f = FrontOf(team, r, fronts) ?? main;
+                    var f = FrontOf(team, r, fronts) ?? main; // (a regiment new this round)
                     int k = f.Men.IndexOf(r);
                     leash = DefenseRules.GateLeash;
                     face = -f.In;
@@ -336,10 +353,10 @@ namespace HordeSimulator.War
 
         /// <summary>
         /// The fronts' regiments: each keeps its front while it is needed there; a front with clearly more than it
-        /// needs gives its smallest back; the free ones go where the shortfall is greatest (the nearest first); what
-        /// is left over strengthens the main gate.
+        /// needs gives its smallest back; the free ones go where the shortfall is greatest (the nearest first). Those
+        /// no front needs are returned: they wait behind the main gate ("hazırda").
         /// </summary>
-        private void Allocate(int team, List<Front> fronts, Front main)
+        private List<Regiment> Allocate(int team, List<Front> fronts, Front main)
         {
             var free = new List<Regiment>();
             foreach (var r in Regiments)
@@ -382,13 +399,15 @@ namespace HordeSimulator.War
                 worst.Men.Add(pick);
                 worst.Have += pick.Alive;
             }
-            foreach (var r in free) { main.Men.Add(r); main.Have += r.Alive; }
+            // no front needs the rest now: they wait behind the main gate with the reserve, ready to be sent
+            foreach (var r in free) _defFront[team].Remove(r.Id);
             foreach (var f in fronts)
             {
                 // the line keeps its order (the biggest in the middle of the first row)
                 f.Men.Sort((a, b) => b.Alive.CompareTo(a.Alive));
                 foreach (var r in f.Men) _defFront[team][r.Id] = f.Key;
             }
+            return free;
         }
 
         private Front FrontOf(int team, Regiment r, List<Front> fronts)
