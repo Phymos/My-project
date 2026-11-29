@@ -238,6 +238,10 @@ Temel ölçüler:
 
 ## 6. Bilinen sınırlar ve açık konular
 
+- **Büyük ordular** (`WarTrial.Armies.cs`): taraf başına 10000 asker (`ArmyMen`), ~500 kişilik bölükler (`RegimentMen`), %30 mızraklı, %30 kalkanlı, %25 okçu, %15 atlı; saldıranın 1 koçbaşı, 2 kulesi, 2 mancınığı var. Bölük yeri bulunamazsa aralıklar daralıyor, yine olmazsa sıra sıra diziliş.
+  - Performans (640×640, 20000 asker, editörde): adım ortalama ~22 ms (önceden ~148 ms). Burst işlerinde güvenlik denetimi kapalı (`DisableSafetyChecks`); hareket ve saldırıdaki yol haritaları adım sonunda tüm çekirdeklerde birlikte hesaplanıyor (`WarSim.Fields.cs`); saldırı hedefi 2 hücreden az kıpırdadıysa harita yenilenmiyor.
+  - Hâlâ 1,5 sn'de bir YZ turunda ~170 ms takılma var: yürüme emirleri yolu hemen planladığı için haritayı sırayla hesaplıyor. Gerekirse sonraki iş.
+  - Bölük başına iki tam harita tutuluyor: ~60 bölükte ~200 MB bellek.
 - **Savunan YZ elle denenmedi:** yalnızca başsız testler var (düz duvar + kapı). Rothenburg'da sur seçimi, çıkış ve görünüm (diş, çatı, parçalar) oyunda görülmedi.
 - **Savunan YZ yalnızca askerleri yönetiyor:** barikat, onarım ve milis kullanmıyor (istendiği gibi, şimdilik). Tek kapıya odaklanıyor; aynı anda iki kapıdan saldırıda ikinciyi yalnızca yedek karşılıyor.
 - **Parçalar** çatıya değil yere düşüyor (bina üstüne düşen parça binanın içinde kalıp görünmüyor).

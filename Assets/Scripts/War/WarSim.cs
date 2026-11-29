@@ -715,7 +715,7 @@ namespace HordeSimulator.War
             r.Order = RegimentOrder.Charge;
             r.ChargeTarget = e.Id;
             r.Target = e.Centroid;
-            SetFieldTo(r, r.Target);
+            QueueField(r, r.Target, false); // no route planned from it: built with the others at the step's end
         }
 
         public void OrderRetreat(Regiment r)
@@ -892,8 +892,12 @@ namespace HordeSimulator.War
                     if ((r.RepathTimer -= dt) <= 0f)
                     {
                         r.RepathTimer = 0.75f;
-                        r.Target = SnapWalkable(e.Centroid);
-                        SetFieldTo(r, r.Target);
+                        // the field again only if the enemy has really moved (a full-map search each time)
+                        if (math.distancesq(r.Target, e.Centroid) > 2f * 2f)
+                        {
+                            r.Target = SnapWalkable(e.Centroid);
+                            QueueField(r, r.Target, false);
+                        }
                     }
                     // close enough: ranks break, everyone goes for the nearest enemy
                     bool close = math.distance(r.Centroid, e.Centroid) < 9f + st.Speed;
@@ -917,7 +921,8 @@ namespace HordeSimulator.War
                 if ((_formTimer[r.Id] -= dt) <= 0f && AnchorCell(r) != _formCell[r.Id])
                 {
                     _formTimer[r.Id] = 0.4f;
-                    BuildFormField(r);
+                    _formCell[r.Id] = AnchorCell(r);
+                    QueueField(r, r.Anchor, true); // built with the others, in parallel, at the end of this pass
                 }
                 if ((_reorderTimer[r.Id] -= dt) <= 0f)
                 {
@@ -930,6 +935,7 @@ namespace HordeSimulator.War
                     AssignSlots(r);
                 }
             }
+            FlushFields();
         }
 
         private void MarchAnchor(Regiment r, UnitStats st, float dt)
@@ -1179,6 +1185,8 @@ namespace HordeSimulator.War
             var a = SnapWalkable(r.Anchor);
             int ax = math.clamp((int)math.floor(a.x), 0, W - 1), az = math.clamp((int)math.floor(a.y), 0, H - 1);
             _formCell[r.Id] = AnchorCell(r);
+            int off = r.Id * W * H;
+            _fieldReq.RemoveAll(q => q.form && q.offset == off); // built now: a request waiting from earlier is stale
             new FieldJob { Walk = _walk, Out = _form, Queue = _queue, Offset = r.Id * W * H, Start = az * W + ax, W = W, H = H }.Run();
         }
 
@@ -1227,6 +1235,8 @@ namespace HordeSimulator.War
         {
             var t = SnapWalkable(target);
             int tx = math.clamp((int)math.floor(t.x), 0, W - 1), tz = math.clamp((int)math.floor(t.y), 0, H - 1);
+            int off = r.Id * W * H;
+            _fieldReq.RemoveAll(q => !q.form && q.offset == off); // built now: a request waiting from earlier is stale
             new FieldJob { Walk = _walk, Out = _fields, Queue = _queue, Offset = r.Id * W * H, Start = tz * W + tx, W = W, H = H }.Run();
         }
 
@@ -1626,13 +1636,14 @@ namespace HordeSimulator.War
             DisposePeople();
             DisposeCivilians();
             DisposeWorks();
+            DisposeFields();
             _built = false;
         }
 
         // ============================================================ jobs
 
         /// <summary>Breadth-first distance (steps) from Start over walkable cells into Out[Offset ..].</summary>
-        [BurstCompile]
+        [BurstCompile(DisableSafetyChecks = true)] // hot loops, tested headless: no bounds checks even in the editor
         private struct FieldJob : IJob
         {
             [ReadOnly] public NativeArray<byte> Walk;
@@ -1668,7 +1679,7 @@ namespace HordeSimulator.War
             }
         }
 
-        [BurstCompile]
+        [BurstCompile(DisableSafetyChecks = true)] // hot loops, tested headless: no bounds checks even in the editor
         private struct BuildGridJob : IJob
         {
             [ReadOnly] public NativeArray<float2> Pos;
@@ -1695,7 +1706,7 @@ namespace HordeSimulator.War
         /// enemy when fighting free), eased by inertia; plus body collisions with everyone within reach.
         /// The push is split by mass, a braced shield wall counts triple: that is what lets a line hold.
         /// </summary>
-        [BurstCompile]
+        [BurstCompile(DisableSafetyChecks = true)] // hot loops, tested headless: no bounds checks even in the editor
         private struct MoveJob : IJobParallelFor
         {
             [ReadOnly] public NativeArray<float2> Pos, Vel, Slot;
@@ -1900,7 +1911,7 @@ namespace HordeSimulator.War
         /// stop most of a blow from the front; cavalry hits at speed several times harder and shoves the
         /// victim; spears are deadly to horses.
         /// </summary>
-        [BurstCompile]
+        [BurstCompile(DisableSafetyChecks = true)] // hot loops, tested headless: no bounds checks even in the editor
         private struct CombatJob : IJob
         {
             [ReadOnly] public NativeArray<float2> Pos;

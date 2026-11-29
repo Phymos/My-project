@@ -319,7 +319,7 @@ namespace HordeSimulator.War
                 // room for both armies: the open country before the gate and the town's streets behind it
                 var country = Region(outSeeds, walk, 200);
                 country.RemoveAll(e => inside[e.cell]);
-                var town = Region(inSeeds, walk, 70);
+                var town = Region(inSeeds, walk, 160);
                 town.RemoveAll(e => !inside[e.cell]);
                 int score = math.min(country.Count, town.Count * 2);
                 if (score <= bestScore) continue;
@@ -333,7 +333,7 @@ namespace HordeSimulator.War
             // attackers well out in the open country with room to form up and approach
             // the attackers out of a catapult's reach of the walls (80 cells), so the town has time to get ready
             PlaceArmyIn(1, bestCountry, open, 120, 180, best.Center);
-            PlaceArmyIn(0, bestTown, open, 8, 70, best.Center);
+            PlaceArmyIn(0, bestTown, open, 8, 160, best.Center);
             SetupDefensePlan(best, inside);
             return true;
         }
@@ -508,74 +508,65 @@ namespace HordeSimulator.War
         /// </summary>
         private void PlaceArmyIn(int team, List<(int cell, int steps)> side, int[] open, int minSteps, int maxSteps, float2 gate)
         {
-            // the attackers bring a battering ram (it goes nearest the gate)
-            bool ram = team == 1;
-            int need = ram ? 10 : 7;
-            var cand = side.FindAll(e => e.steps >= minSteps && e.steps <= maxSteps);
-            cand.Sort((p, q) => open[q.cell].CompareTo(open[p.cell]));
+            var army = ArmyOf(team, true);
+            // open ground in the step band, the roomiest first, each regiment its own room around it (tighter
+            // and nearer if this side has not got that much room)
             var spots = new List<(float2 at, int steps)>();
-            foreach (var (c, d) in cand)
+            for (float squeeze = 1f; squeeze >= 0.4f && spots.Count < army.Count; squeeze -= 0.2f)
             {
-                var at = new float2(c % _w + 0.5f, c / _w + 0.5f);
-                bool clear = true;
-                foreach (var sp in spots) if (math.distancesq(sp.at, at) < 12f * 12f) { clear = false; break; }
-                if (!clear) continue;
-                spots.Add((at, d));
-                if (spots.Count == need) break;
+                spots.Clear();
+                var cand = side.FindAll(e => e.steps >= minSteps && e.steps <= maxSteps);
+                cand.Sort((p, q) => open[q.cell].CompareTo(open[p.cell]));
+                float room = 0f;
+                foreach (var r in army) room = math.max(room, SpotRoom(r));
+                room *= squeeze;
+                foreach (var (c, d) in cand)
+                {
+                    var at = new float2(c % _w + 0.5f, c / _w + 0.5f);
+                    bool clear = true;
+                    foreach (var sp in spots) if (math.distancesq(sp.at, at) < room * room) { clear = false; break; }
+                    if (!clear) continue;
+                    spots.Add((at, d));
+                    if (spots.Count == army.Count) break;
+                }
             }
-            if (spots.Count < need && minSteps > 45)
+            if (spots.Count < army.Count && minSteps > 45)
             {
                 // the country is not that deep here: a little nearer
                 PlaceArmyIn(team, side, open, minSteps - 25, maxSteps, gate);
                 return;
             }
-            if (spots.Count < need)
+            if (spots.Count < army.Count)
             {
-                // not enough room on this side: fall back to the old line around the roomiest spot
+                // not enough room on this side: rows around the roomiest spot
                 float2 c0 = spots.Count > 0 ? spots[0].at : PickOpen(side, open, minSteps, maxSteps);
-                PlaceArmy(team, c0, math.normalizesafe(gate - c0));
+                PlaceArmy(team, c0, math.normalizesafe(gate - c0), true);
                 return;
             }
-            spots.Sort((p, q) => p.steps.CompareTo(q.steps));
-            var types = new List<UnitType> { UnitType.Spear, UnitType.Shield, UnitType.Shield, UnitType.Spear, UnitType.Archer, UnitType.Archer, UnitType.Cavalry };
-            var counts = new List<int> { 140, 160, 160, 140, 100, 100, 60 };
-            var files = new List<int> { 24, 24, 24, 24, 20, 20, 12 };
-            if (ram)
-            {
-                // the ram nearest the gate, the tower behind the foot, the catapult at the very back
-                types.Insert(0, UnitType.Ram);
-                counts.Insert(0, 12);
-                files.Insert(0, 2);
-                types.Insert(5, UnitType.SiegeTower);
-                counts.Insert(5, 16);
-                files.Insert(5, 4);
-                types.Add(UnitType.Catapult);
-                counts.Add(10);
-                files.Add(5);
-            }
-            for (int k = 0; k < need; k++)
+            spots.Sort((p, q) => p.steps.CompareTo(q.steps)); // the first in the order nearest the gate
+            for (int k = 0; k < army.Count; k++)
             {
                 var at = _simSnap(spots[k].at);
-                _sim.AddRegiment(team, types[k], counts[k], at, math.normalizesafe(gate - at, new float2(0, 1)), files[k]);
+                _sim.AddRegiment(team, army[k].Type, army[k].Men, at, math.normalizesafe(gate - at, new float2(0, 1)), army[k].Files);
             }
         }
 
-        private void PlaceArmy(int team, float2 c, float2 face)
+        /// <summary>The army in rows facing `face`: foot in front, then archers and engines, horse behind; centred on c.</summary>
+        private void PlaceArmy(int team, float2 c, float2 face, bool siege = false)
         {
+            var army = ArmyOf(team, siege);
             var right = new float2(face.y, -face.x);
-            // front line: spear, shield, shield, spear
-            var front = new[] { UnitType.Spear, UnitType.Shield, UnitType.Shield, UnitType.Spear };
-            int[] counts = { 140, 160, 160, 140 };
-            const float slot = 12f; // a 24-file regiment is ~10 cells (25 m) wide
-            float lineW = 4 * slot;
-            for (int k = 0; k < 4; k++)
+            const int perRow = 6;
+            float slot = 0f;
+            foreach (var r in army) slot = math.max(slot, SpotRoom(r));
+            for (int k = 0; k < army.Count; k++)
             {
-                float x = -lineW * 0.5f + (k + 0.5f) * slot;
-                _sim.AddRegiment(team, front[k], counts[k], _simSnap(c + right * x), face, 24);
+                int row = k / perRow, col = k % perRow;
+                int inRow = math.min(perRow, army.Count - row * perRow);
+                float x = (col - (inRow - 1) * 0.5f) * slot;
+                var at = _simSnap(c + right * x - face * row * slot * 0.8f);
+                _sim.AddRegiment(team, army[k].Type, army[k].Men, at, face, army[k].Files);
             }
-            _sim.AddRegiment(team, UnitType.Archer, 100, _simSnap(c - face * 8f - right * 7f), face, 20);
-            _sim.AddRegiment(team, UnitType.Archer, 100, _simSnap(c - face * 8f + right * 7f), face, 20);
-            _sim.AddRegiment(team, UnitType.Cavalry, 60, _simSnap(c + right * (lineW * 0.5f + 7f) - face * 4f), face, 12);
         }
 
         private float2 _simSnap(float2 p)

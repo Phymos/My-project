@@ -407,7 +407,7 @@ namespace HordeSimulator.War
         // ============================================================ jobs (Burst)
 
         /// <summary>Breadth-first distance (steps) from several cells at once.</summary>
-        [BurstCompile]
+        [BurstCompile(DisableSafetyChecks = true)] // hot loops, tested headless: no bounds checks even in the editor
         private struct MultiFieldJob : IJob
         {
             [ReadOnly] public NativeArray<byte> Walk;
@@ -452,7 +452,7 @@ namespace HordeSimulator.War
         /// Each civilian in the street: down the field to the shelter or the job; out of the soldiers' way and out of
         /// each other's; running when an enemy is near; killed (maybe) by an enemy blade in reach.
         /// </summary>
-        [BurstCompile]
+        [BurstCompile(DisableSafetyChecks = true)] // hot loops, tested headless: no bounds checks even in the editor
         private struct CivMoveJob : IJobParallelFor
         {
             [ReadOnly] public NativeArray<float2> Pos;
