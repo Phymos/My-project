@@ -20,6 +20,7 @@ namespace HordeSimulator.War
             for (int i = 0; i < inside.Length; i++)
                 if (inside[i] && _sim.Walkable(i % _w, i / _w)) { c += new float2(i % _w + 0.5f, i / _w + 0.5f); n++; }
             if (n == 0) return;
+            _sim.TownSide = inside;
             _sim.DefensePlans[0] = new DefensePlan
             {
                 TownCenter = c / n,
@@ -27,6 +28,44 @@ namespace HordeSimulator.War
                 FollowThreat = true,
                 Sorties = true
             };
+        }
+
+        /// <summary>Right click on your own siege tower with foot selected: they board it (onto the wall once its bridge is down).</summary>
+        private bool BoardTowerAt(System.Collections.Generic.List<Regiment> sel, float2 p)
+        {
+            Regiment tower = null;
+            foreach (var r in _sim.Regiments)
+                if (r.Team == _player && r.Type == UnitType.SiegeTower && r.Alive > 0 && math.distance(r.Anchor, p) < 3f) { tower = r; break; }
+            if (tower == null) return false;
+            int n = 0;
+            foreach (var r in sel) if (_sim.OrderBoardTower(r, tower)) n++;
+            if (n == 0) return false;
+            Toast(tower.Docked ? "Kuleye biniyorlar: köprüden sura" : "Kulenin arkasında bekliyorlar; köprü inince sura çıkacaklar");
+            return true;
+        }
+
+        /// <summary>Right click on an enemy wall with foot: up its stairs from the town side (only once inside).</summary>
+        private bool ClimbEnemyWall(System.Collections.Generic.List<Regiment> sel, WarSim.Structure wall, float2 p)
+        {
+            bool foot = false, any = false;
+            foreach (var r in sel)
+            {
+                if (UnitStats.IsEngine(r.Type)) continue;
+                foot = true;
+                any |= _sim.OrderGarrison(r, wall, p);
+            }
+            if (!foot) return false; // engines: the catapult / tower orders below
+            if (!any) Toast("Merdivene ulaşılamıyor: önce içeri gir, ya da kuşatma kulesine bin (kuleye sağ tık)");
+            sel.RemoveAll(r => !UnitStats.IsEngine(r.Type)); // the engines selected with them still get their orders
+            return sel.Count == 0;
+        }
+
+        /// <summary>The attackers' wait at the start (counting down in the panel).</summary>
+        private string HoldText()
+        {
+            if (_sim == null || _sim.Time >= _sim.AttackHold) return null;
+            int s = Mathf.CeilToInt(_sim.AttackHold - _sim.Time);
+            return $"<color=#ffd060>Saldırı {s / 60}:{s % 60:00} sonra başlıyor — sura adam çıkar, hazırlan</color>";
         }
 
         private string SideName(int team)

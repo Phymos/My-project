@@ -182,6 +182,7 @@ namespace HordeSimulator.War
             Deploy(walk);
             if (forts && _sim.Structures.Count > 0) SetupCivilians(walk);
             _sim.Build();
+            if (_sim.Structures.Count > 0) _sim.AttackHold = DefenseRules.AttackHold;
             _player = 0;
             _aiOn = true;
             _sim.AiTeam[1] = true;
@@ -314,7 +315,7 @@ namespace HordeSimulator.War
                 GateSides(st, walk, inside, out var inSeeds, out var outSeeds);
                 if (inSeeds.Count == 0 || outSeeds.Count == 0) continue;
                 // room for both armies: the open country before the gate and the town's streets behind it
-                var country = Region(outSeeds, walk, 90);
+                var country = Region(outSeeds, walk, 200);
                 country.RemoveAll(e => inside[e.cell]);
                 var town = Region(inSeeds, walk, 70);
                 town.RemoveAll(e => !inside[e.cell]);
@@ -328,7 +329,8 @@ namespace HordeSimulator.War
             if (best == null || bestScore < 1500) return false;
             // each army stays on its own side of the wall: the defenders in the streets behind the gate, the
             // attackers well out in the open country with room to form up and approach
-            PlaceArmyIn(1, bestCountry, open, 45, 90, best.Center);
+            // the attackers out of a catapult's reach of the walls (80 cells), so the town has time to get ready
+            PlaceArmyIn(1, bestCountry, open, 120, 180, best.Center);
             PlaceArmyIn(0, bestTown, open, 8, 70, best.Center);
             SetupDefensePlan(best, inside);
             return true;
@@ -518,6 +520,12 @@ namespace HordeSimulator.War
                 if (!clear) continue;
                 spots.Add((at, d));
                 if (spots.Count == need) break;
+            }
+            if (spots.Count < need && minSteps > 45)
+            {
+                // the country is not that deep here: a little nearer
+                PlaceArmyIn(team, side, open, minSteps - 25, maxSteps, gate);
+                return;
             }
             if (spots.Count < need)
             {
@@ -972,6 +980,8 @@ namespace HordeSimulator.War
             if (sel.Count == 0) return;
             int cell = (int)math.floor(p.y) * _w + (int)math.floor(p.x);
             var structure = p.x >= 0 && p.y >= 0 && p.x < _w && p.y < _w ? _sim.StructureAt(cell) : null;
+            if (BoardTowerAt(sel, p)) return;
+            if (structure != null && structure.Team != _player && structure.Kind != Fortification.Gate && ClimbEnemyWall(sel, structure, p)) return;
             if (structure != null && structure.Team == _player && structure.Kind != Fortification.Gate)
             {
                 // up on the wall / tower: one regiment per stretch, the others take the neighbouring ones
@@ -1656,12 +1666,14 @@ namespace HordeSimulator.War
             GUILayout.Label("SAVAŞ DENEMESİ", _big);
             GUILayout.Label($"{(_paused ? "<b>DURAKLADI</b> (Boşluk)" : $"Hız ×{Speeds[_speedIndex]:0}")}   Süre {Mathf.FloorToInt(_sim.Time / 60f)}:{Mathf.FloorToInt(_sim.Time % 60f):00}", _label);
             GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
+            var hold = HoldText();
+            if (hold != null) GUILayout.Label(hold, _label);
             GUILayout.BeginHorizontal();
             GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>{SideName(_player)}{(_aiOn ? "" : "   (rakip YZ kapalı)")}", _label);
             if (GUILayout.Button(_sim.Structures.Count > 0 ? (_player == 0 ? "Saldır" : "Savun") : "Taraf değiştir", GUILayout.Width(110f))) SwitchSide();
             GUILayout.EndHorizontal();
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // news (a commander fell, a new one named)

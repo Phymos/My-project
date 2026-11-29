@@ -277,6 +277,7 @@ namespace HordeSimulator.War
         public void OrderMove(Regiment r, float2 target, float2 facing, int files = -1, bool exact = false)
         {
             LeaveWall(r);
+            r.BoardTower = -1;
             if (files > 0) r.Files = math.clamp(files, 2, 80);
             r.Order = RegimentOrder.Move;
             r.RamGate = -1;
@@ -710,6 +711,7 @@ namespace HordeSimulator.War
             LeaveWall(r);
             var e = enemyRegiment >= 0 ? Regiments[enemyRegiment] : NearestEnemy(r);
             if (e == null || e.Alive == 0) return;
+            r.BoardTower = -1;
             r.Order = RegimentOrder.Charge;
             r.ChargeTarget = e.Id;
             r.Target = e.Centroid;
@@ -719,6 +721,7 @@ namespace HordeSimulator.War
         public void OrderRetreat(Regiment r)
         {
             LeaveWall(r);
+            r.BoardTower = -1;
             r.Waypoints.Clear();
             r.Order = RegimentOrder.Retreat;
             r.Target = SnapWalkable(r.Home);
@@ -826,6 +829,7 @@ namespace HordeSimulator.War
                 if (st.Hp <= 0f) BreakGate(st);
             }
             StepGates(dt);
+            StepBoarding(dt);
             HackBarricades(dt);
             Batter(dt);
             SiegeEngines(dt);
@@ -1338,6 +1342,7 @@ namespace HordeSimulator.War
             for (int team = 0; team < 2; team++)
                 if (AiTeam[team])
                 {
+                    if (DefensePlans[team] == null && Time < AttackHold) continue; // the attackers wait: the town gets ready
                     if (DefensePlans[team] != null) RunDefenseAi(team);
                     else RunAiTeam(team);
                 }

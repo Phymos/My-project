@@ -144,5 +144,55 @@ namespace HordeSimulator.Tests
             Assert.IsFalse(gate.Open, "back in, the gate shut");
             Assert.IsFalse(sim.Walkable(InGate));
         }
+    
+        private static bool[] TownSide()
+        {
+            var t = new bool[100 * 100];
+            for (int c = 0; c < t.Length; c++) t[c] = c / 100 > 50;
+            return t;
+        }
+
+        private static int UpOnTheWall(WarSim sim, Regiment r)
+        {
+            int up = 0;
+            foreach (int i in r.Members) if (sim.Alive[i] == 1 && sim.OnWall[i] == 1) up++;
+            return up;
+        }
+
+        [Test]
+        public void Attackers_ClimbTheEnemyWall_OnlyFromInside()
+        {
+            using var sim = WalledField(out _, out var wall);
+            sim.AddRegiment(1, UnitType.Shield, 20, new float2(30, 20), new float2(0, 1), 10);  // outside
+            sim.AddRegiment(1, UnitType.Shield, 20, new float2(30, 70), new float2(0, -1), 10); // got in
+            sim.AddRegiment(0, UnitType.Shield, 10, new float2(90, 90), new float2(0, -1), 5);
+            sim.Build();
+            sim.TownSide = TownSide();
+            Assert.IsFalse(sim.OrderGarrison(sim.Regiments[0], wall, new float2(30.5f, 50.5f)), "no stairs on the country side");
+            Assert.IsTrue(sim.OrderGarrison(sim.Regiments[1], wall, new float2(30.5f, 50.5f)), "up the stairs from the town side");
+            Run(sim, 30f);
+            Assert.Greater(UpOnTheWall(sim, sim.Regiments[1]), 15);
+        }
+
+        [Test]
+        public void Foot_BoardTheSiegeTower_AndLineTheWall()
+        {
+            using var sim = WalledField(out _, out var wall);
+            sim.AddRegiment(1, UnitType.SiegeTower, 16, new float2(30, 25), new float2(0, 1), 4);
+            sim.AddRegiment(1, UnitType.Shield, 40, new float2(30, 12), new float2(0, 1), 10);
+            sim.AddRegiment(0, UnitType.Shield, 10, new float2(90, 90), new float2(0, -1), 5);
+            sim.Build();
+            sim.TownSide = TownSide();
+            var tower = sim.Regiments[0];
+            var foot = sim.Regiments[1];
+            Assert.IsTrue(sim.OrderSiegeTower(tower, wall, new float2(30.5f, 50.5f)));
+            Assert.IsTrue(sim.OrderBoardTower(foot, tower));
+            float t = 0f;
+            while (!tower.Docked && t < 120f) { sim.Step(Dt); t += Dt; }
+            Assert.IsTrue(tower.Docked, "the tower docked");
+            Assert.AreEqual(0, UpOnTheWall(sim, foot), "nobody up before the bridge is down");
+            Run(sim, 40f);
+            Assert.Greater(UpOnTheWall(sim, foot), 25, "over the bridge onto the wall walk");
+        }
     }
 }

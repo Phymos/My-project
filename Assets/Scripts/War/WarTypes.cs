@@ -92,13 +92,15 @@ namespace HordeSimulator.War
         public const float TowerWallsArrows = 0.15f;
 
         /// <summary>A stone: damage to men at the point of impact (less further out) and to wall cells.</summary>
-        public const float StoneManDamage = 150f, StoneSplash = 1.4f, StoneWallDamage = 120f;
+        /// (A siege engine for walls: it wounds the men it lands on rather than killing a crowd; one or two stones
+        /// bring a wall cell down.)
+        public const float StoneManDamage = 60f, StoneSplash = 1.0f, StoneWallDamage = 200f;
 
         /// <summary>Hit points of one cell of wall / tower against stones.</summary>
         public const float WallCellHp = 220f, TowerCellHp = 360f;
 
         /// <summary>A stone landing at a gate: damage to the gate.</summary>
-        public const float StoneGateDamage = 160f;
+        public const float StoneGateDamage = 220f;
 
         /// <summary>Gate damage per second of a fully crewed ram at the door (an oak gate of ~1600 lasts ~35 s).</summary>
         public const float RamDamagePerSecond = 45f;
@@ -166,6 +168,7 @@ namespace HordeSimulator.War
         public float SinceShot = 99f;    // seconds since the last stone (the arm's swing)
         // siege towers
         public int SiegeOn = -1;         // the wall / tower it is ordered against
+        public int BoardTower = -1;      // foot: the siege tower it is boarding (over its bridge onto the wall)
         public float2 SiegeAccess;       // where it docks
         public bool Docked;              // against the wall, bridge down
         public readonly System.Collections.Generic.List<int> Bridge = new System.Collections.Generic.List<int>();

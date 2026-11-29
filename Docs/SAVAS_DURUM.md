@@ -120,6 +120,13 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
     - Hedef ölünce, 60 sn dolunca, adamlarının %40'ı ölünce ya da etrafındaki düşman ondan kalabalıklaşınca geri çağrılıyor.
     - Son adam içeri girince kapı kapanıyor. Bir sonraki çıkış en erken 30 sn sonra.
 - [x] **Kapı açma / kapama** (`WarSim.Gates.cs`): açmak da kapamak da 4,5 sn sürüyor. Geçit yalnızca tam açıkken yürünebilir. İçinde adam varken kapanmıyor. Açık kapıdan düşman da geçer. Oyuncu O tuşuyla imlecin altındaki kendi kapısını açıp kapatıyor; kapı kanadı kemere doğru kalkıyor.
+- [x] **Sura çıkış ve kuşatma kulesine binme** (`WarSim.Boarding.cs`)
+  - Merdivenine yürüyebilen her bölük her sura çıkabiliyor; düşmanın surunda merdiven yalnızca şehrin içinde (`TownSide`). İçeri giren saldıran düşman suruna sağ tıkla çıkıyor.
+  - Piyade seçiliyken kendi kulene sağ tık: kuleye bin. Kule yanaşana kadar arkasında bekliyorlar; köprü inince köprünün sura indiği yerin etrafına diziliyorlar (atlı binemez).
+- [x] **Kuşatma dengesi:**
+  - Saldıran kapıdan 120–180 adım uzakta başlıyor (yer yoksa 25'er adım yaklaşıyor); mancınık menzili 80.
+  - Saldıran YZ ilk 60 sn bekliyor (`DefenseRules.AttackHold`); panelde geri sayım var.
+  - Mancınık taşı: askere 150 → 60 hasar, yarıçap 1,4 → 1,0; sura 120 → 200, kapıya 160 → 220. Sur hücresi 1–2 taşta yıkılıyor.
 - [x] **Taraf seçimi:** sol paneldeki "Saldır / Savun" düğmesi (F9 ile aynı). Öbür tarafı YZ oynuyor.
 - [x] **Görünüm:**
   - Surlarda dişler artık dış (kır) kenarda, iç kenarda alçak korkuluk var; taşlar hücre hücre biraz farklı tonda, altta daha geniş bir taban.
@@ -153,6 +160,8 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | Kule seçili + düşman suruna sağ tık | Yanaş, köprü indir |
 | Mancınık seçili + düşmana / sura / kapıya sağ tık | Taş at |
 | O | İmlecin altındaki kendi kapını aç / kapat (4,5 sn) |
+| Piyade seçiliyken kendi kulene sağ tık | Kuleye bin: köprü inince sura çık |
+| İçerideyken düşman suruna sağ tık | Merdivenden sura çık |
 | N | İş modu (savunan): sağ sürükle barikat, sağ tık kapı/gedik onar ya da barikatı kaldır |
 | Sığınağa / etiketine tık | Sığınak paneli: Halkı silahlandır |
 | Düşman barikatına sağ tık | Barikata yüklen (kır) |
@@ -181,6 +190,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarTrial.Civilians.cs` | Sığınak seçimi, sivil ve barikat çizimi, iş modu girdisi, halk paneli |
 | `DefenseRules.cs` | Savunan YZ'nin ve kapı açma/kapamanın bütün sayıları |
 | `WarSim.Gates.cs` | Kapıyı bilerek açma / kapama |
+| `WarSim.Boarding.cs` | Kuleye binme, şehrin içi (`TownSide`), saldıranın başta beklemesi (`AttackHold`) |
 | `WarSim.DefenseAi.cs` | `DefensePlan` (senaryo) ve savunan YZ: sur, kapı safı, yedek, dışarı çıkış |
 | `WarTrial.Defense.cs` | Rothenburg'un savunma planı, kapı kanadı, O tuşu, taraf adı |
 | `WarTrial.Debris.cs` | Taş çarpınca düşen parçalar (yalnızca görüntü) |
@@ -188,7 +198,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (5) — **hepsi geçiyor** (tüm takım 184/184).
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (7) — **hepsi geçiyor** (savaş testleri 45/45).
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.

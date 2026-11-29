@@ -71,7 +71,7 @@ namespace HordeSimulator.War
         /// </summary>
         public bool OrderGarrison(Regiment r, Structure st, float2? at = null)
         {
-            if (st == null || st.Kind == Fortification.Gate || st.Team != r.Team || UnitStats.IsEngine(r.Type)) return false;
+            if (st == null || st.Kind == Fortification.Gate || UnitStats.IsEngine(r.Type)) return false; // any wall: the enemy's too, by its stairs on the town side
             var spot = at ?? st.Center;
             if (FreeSlotsNear(r.Team, spot, 30f) == 0) return false;
             LeaveWall(r);
@@ -88,7 +88,7 @@ namespace HordeSimulator.War
             int n = 0;
             foreach (var st in Structures)
             {
-                if (st.Team != team || st.Kind == Fortification.Gate) continue;
+                if (st.Kind == Fortification.Gate) continue;
                 for (int k = 0; k < st.Slots.Length; k++)
                     if (st.SlotOwner[k] < 0 && _wallWalk[CellOf(st.Slots[k])] == 1 && math.distancesq(st.Slots[k], at) < radius * radius) n++;
             }
@@ -119,6 +119,7 @@ namespace HordeSimulator.War
                     if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
                     int n = nz * W + nx;
                     if (_walk[n] == 0 || _bridgeCell[n] == 1) continue;
+                    if (st.Team != r.Team && TownSide != null && !TownSide[n]) continue; // the enemy's stairs are inside his walls
                     int f = _form[r.Id * W * H + n];
                     if (f == int.MaxValue) continue; // no way there (adding to it would overflow)
                     float score = f + math.abs(dx) + math.abs(dz) + toSpot * 2f;
@@ -140,7 +141,7 @@ namespace HordeSimulator.War
             var free = new List<(Structure s, int k, float d)>();
             foreach (var s in Structures)
             {
-                if (s.Team != r.Team || s.Kind == Fortification.Gate) continue;
+                if (s.Kind == Fortification.Gate) continue;
                 for (int k = 0; k < s.Slots.Length; k++)
                 {
                     if (s.SlotOwner[k] >= 0 || _wallWalk[CellOf(s.Slots[k])] == 0) continue;
