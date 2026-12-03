@@ -285,6 +285,32 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Watch_StandsOnTheWall_FromTheStart_TheAiLeavesIt_AndItFights()
+        {
+            using var sim = WalledField(out var gate, out var wall);
+            var places = new System.Collections.Generic.List<(int, int)>();
+            for (int k = 0; k < wall.Slots.Length; k += 4) places.Add((wall.Id, k));
+            sim.AddWatch(0, UnitType.Spear, places, new float2(30, 55), new float2(0, -1));
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(50, 70), new float2(0, -1), 12);
+            sim.AddRegiment(1, UnitType.Shield, 30, new float2(20, 70), new float2(0, -1), 10); // got in: it goes up the wall
+            sim.Build();
+            sim.TownSide = TownSide();
+            var watch = sim.Regiments[0];
+            Assert.IsTrue(watch.Watch);
+            Assert.AreEqual(places.Count, UpOnTheWall(sim, watch), "every watchman up on the wall at once");
+            sim.DefensePlans[0] = Plan(gate);
+            sim.AiTeam[0] = true;
+            Run(sim, 20f);
+            Assert.IsNull(sim.DefenseRoleOf(watch), "the AI gives it no role");
+            Assert.IsTrue(watch.Climbed && watch.GarrisonOn >= 0, "still up there");
+            // an enemy on the wall walk among them: the watch fights it
+            var enemy = sim.Regiments[2];
+            Assert.IsTrue(sim.OrderGarrison(enemy, wall, new float2(20.5f, 50.5f)));
+            Run(sim, 40f);
+            Assert.Less(enemy.Alive, 30, "the watch (and those below) fought the men who came up");
+        }
+
+        [Test]
         public void DefenseAi_StaysInside_WhenTheGateStandsOpen()
         {
             using var sim = WalledField(out var gate, out _);

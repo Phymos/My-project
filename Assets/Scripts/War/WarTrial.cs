@@ -183,6 +183,7 @@ namespace HordeSimulator.War
             if (forts) AddFortifications();
             Deploy(walk);
             if (forts && _sim.Structures.Count > 0) SetupCivilians(walk);
+            if (forts && _sim.DefensePlans[0] != null) SetupWatch();
             _sim.Build();
             if (_sim.Structures.Count > 0) _sim.AttackHold = DefenseRules.AttackHold;
             // the town's men take up their posts at once (archers to the walls, the gate manned, the reserve back)
@@ -1374,7 +1375,6 @@ namespace HordeSimulator.War
             float now = Time.time;
             var rp = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
             DrawSoldiers(rp, now); // one pass, only those in view (WarTrial.DrawFast)
-            DrawSentries(rp);      // the men along the walls where no regiment stands (WarTrial.Ambience)
             DrawCivilians(rp);
             DrawDebris(rp);
             // rams: the shed over the crew, the log swinging at the door
@@ -1577,6 +1577,7 @@ namespace HordeSimulator.War
                 foreach (var r in _sim.Regiments)
                 {
                     if (r.Alive == 0 || Root(r) != r) continue; // a detachment is shown with its regiment
+                    if (r.Watch && !r.Selected) continue;        // the town watch along the walls: no banner (there are many)
                     var s = cam.WorldToScreenPoint(_worldOff + new Vector3(r.Centroid.x, 3f, r.Centroid.y));
                     if (s.z <= 0f) continue;
                     int outside = 0;

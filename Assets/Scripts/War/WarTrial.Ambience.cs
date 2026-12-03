@@ -7,86 +7,74 @@ using UnityEngine.Rendering;
 namespace HordeSimulator.War
 {
     /// <summary>
-    /// What makes the siege look full (view only, none of it fights): sentries along every stretch of wall where no
-    /// regiment stands (gone when one takes the place or the wall falls), banners on the towers and gates, and the
-    /// attackers' camp behind their army: tents, fires, carts and standards. Numbers here.
+    /// What makes the siege look full. The town watch: real men along every stretch of wall from the start (a few
+    /// regiments, one per sector of the ring; WarSim.Watch). Banners on towers and gates (drawn with the walls). The
+    /// attackers' camp behind their army, view only: ridge tents, a round pavilion with standards, fires with a pot
+    /// on a tripod, carts, barrels and spear racks. Numbers here.
     /// </summary>
     public partial class WarTrial
     {
-        /// <summary>A sentry every this many wall places (three places a cell).</summary>
-        private const int SentryEvery = 4;
+        /// <summary>A watchman every this many wall places (three places a cell).</summary>
+        private const int WatchEvery = 4;
+        /// <summary>The ring of walls is watched by this many regiments (by direction from the town's middle).</summary>
+        private const int WatchSectors = 8;
         /// <summary>The camp: rows x tents a row, this far apart (cells), this far (cells) behind the attackers' army.</summary>
         private const int CampRows = 6, CampCols = 9;
         private const float CampSpacing = 7f, CampBehind = 38f;
 
-        private struct Sentry
-        {
-            public WarSim.Structure St;
-            public int Slot, Cell;
-            public Matrix4x4 M;
-        }
-
-        private readonly List<Sentry> _sentries = new List<Sentry>();
-        private readonly List<Matrix4x4> _sentryBatch = new List<Matrix4x4>(1023);
         private GameObject _campGo;
         private Mesh _campMesh;
 
         private static readonly Color Canvas = new Color(0.86f, 0.82f, 0.72f);
-        private static readonly Color CanvasDark = new Color(0.7f, 0.65f, 0.55f);
+        private static readonly Color CanvasDark = new Color(0.74f, 0.69f, 0.58f);
         private static readonly Color Ember = new Color(1f, 0.55f, 0.15f);
         private static readonly Color Ash = new Color(0.32f, 0.3f, 0.28f);
         private static readonly Color Pole = new Color(0.36f, 0.26f, 0.17f);
+        private static readonly Color Iron = new Color(0.22f, 0.22f, 0.24f);
 
-        private void CreateAmbience()
+        // ================================================================== the watch
+
+        /// <summary>
+        /// Before Build: every few places along the defenders' walls and towers, grouped by direction from the town's
+        /// middle into a few regiments of spearmen, each facing out over its stretch.
+        /// </summary>
+        private void SetupWatch()
         {
-            BuildSentries();
-            BuildCamp();
+            var plan = _sim.DefensePlans[0];
+            var sectors = new List<(int st, int slot)>[WatchSectors];
+            var sums = new float2[WatchSectors];
+            for (int k = 0; k < WatchSectors; k++) sectors[k] = new List<(int, int)>();
+            foreach (var st in _sim.Structures)
+            {
+                if (st.Team != 0 || st.Kind == Fortification.Gate || st.Slots == null) continue;
+                for (int k = 0; k < st.Slots.Length; k += WatchEvery)
+                {
+                    var d = st.Slots[k] - plan.TownCenter;
+                    float a = math.atan2(d.y, d.x) + math.PI;
+                    int sec = math.clamp((int)(a / (2f * math.PI) * WatchSectors), 0, WatchSectors - 1);
+                    sectors[sec].Add((st.Id, k));
+                    sums[sec] += st.Slots[k];
+                }
+            }
+            for (int s = 0; s < WatchSectors; s++)
+            {
+                if (sectors[s].Count == 0) continue;
+                var mid = sums[s] / sectors[s].Count;
+                var inward = math.normalizesafe(plan.TownCenter - mid, new float2(0f, 1f));
+                var anchor = _sim.SnapWalkable(mid + inward * 6f);
+                _sim.AddWatch(0, UnitType.Spear, sectors[s], anchor, -inward);
+            }
         }
+
+        // ================================================================== the camp
+
+        private void CreateAmbience() => BuildCamp();
 
         private void DestroyAmbience()
         {
-            _sentries.Clear();
             if (_campMesh != null) Destroy(_campMesh);
             _campMesh = null;
             _campGo = null; // under the root, destroyed with it
-        }
-
-        /// <summary>Every few places along the defenders' walls and towers, facing out of the town.</summary>
-        private void BuildSentries()
-        {
-            _sentries.Clear();
-            var plan = _sim.DefensePlans[0];
-            foreach (var st in _sim.Structures)
-            {
-                if (st.Kind == Fortification.Gate || st.Slots == null) continue;
-                for (int k = 0; k < st.Slots.Length; k += SentryEvery)
-                {
-                    var p = st.Slots[k];
-                    var away = plan != null ? math.normalizesafe(p - plan.TownCenter, new float2(0f, 1f)) : new float2(0f, 1f);
-                    int cell = (int)math.floor(p.y) * _w + (int)math.floor(p.x);
-                    var at = new Vector3(p.x + _worldOff.x, st.Height, p.y + _worldOff.z);
-                    _sentries.Add(new Sentry { St = st, Slot = k, Cell = cell, M = Matrix4x4.TRS(at, Quaternion.LookRotation(new Vector3(away.x, 0f, away.y)), Vector3.one) });
-                }
-            }
-        }
-
-        /// <summary>The sentries still at their places (a regiment there, or the wall down: not drawn), in view.</summary>
-        private void DrawSentries(RenderParams rp)
-        {
-            if (_sentries.Count == 0) return;
-            ViewRect(out var lo, out var hi);
-            _sentryBatch.Clear();
-            int team = -1;
-            foreach (var s in _sentries)
-            {
-                if (s.St.SlotOwner == null || s.St.SlotOwner[s.Slot] >= 0 || _sim.IsBreached(s.Cell)) continue;
-                var p = s.St.Slots[s.Slot];
-                if (p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y) continue;
-                team = s.St.Team;
-                _sentryBatch.Add(s.M);
-                if (_sentryBatch.Count == 1023) { Graphics.RenderMeshInstanced(rp, _soldierMesh[team, (int)SoldierMeshes.Look.SpearUp], 0, _sentryBatch); _sentryBatch.Clear(); }
-            }
-            if (_sentryBatch.Count > 0) Graphics.RenderMeshInstanced(rp, _soldierMesh[team, (int)SoldierMeshes.Look.SpearUp], 0, _sentryBatch);
         }
 
         /// <summary>A pole and a cloth of the side's colour (towers, gates, the camp's standards).</summary>
@@ -94,11 +82,13 @@ namespace HordeSimulator.War
         {
             b.Box(foot + Vector3.up * height * 0.5f, new Vector3(0.07f, height, 0.07f), Vector3.zero, Pole);
             b.Box(foot + new Vector3(0.36f * size, height - 0.3f * size, 0f), new Vector3(0.7f * size, 0.45f * size, 0.04f), Vector3.zero, colour);
+            b.Box(foot + new Vector3(0.72f * size, height - 0.42f * size, 0f), new Vector3(0.16f * size, 0.2f * size, 0.04f), new Vector3(0f, 0f, 20f), colour); // the tail
         }
 
         /// <summary>
         /// The attackers' camp, behind their army on the side away from the gate: rows of tents with a stripe of
-        /// their colour, fires between them, carts, a great tent with standards. Only on open ground outside the walls.
+        /// their colour, fires between them, carts and stores, the commander's pavilion in the middle. Only on
+        /// open ground outside the walls.
         /// </summary>
         private void BuildCamp()
         {
@@ -122,13 +112,21 @@ namespace HordeSimulator.War
                 int h = row * 7919 + col * 104729;
                 var p = mid + back * (row * CampSpacing) + side * ((col - (CampCols - 1) * 0.5f) * CampSpacing)
                         + new float2((h % 7 - 3) * 0.3f, (h % 5 - 2) * 0.3f);
-                if (!OpenOutside(p, 2)) continue;
-                var at = new Vector3(p.x, 0f, p.y);
                 bool great = row == CampRows / 2 && col == CampCols / 2;
-                if (great) GreatTent(b, at, yaw, stripe);
-                else if ((row + col) % 4 == 3) Fire(b, at);
+                if (!OpenOutside(p, great ? 4 : 2)) continue;
+                var at = new Vector3(p.x, 0f, p.y);
+                float y = yaw + (h % 3 - 1) * 8f;
+                if (great) Pavilion(b, at, yaw, stripe);
+                else if ((row + col) % 4 == 3) Fire(b, at, h);
                 else if ((row * 3 + col) % 11 == 5) Cart(b, at, yaw + h % 40 - 20);
-                else Tent(b, at, yaw + (h % 3 - 1) * 8f, stripe, 1f + (h % 4) * 0.08f);
+                else
+                {
+                    Tent(b, at, y, stripe, 1f + (h % 4) * 0.08f);
+                    // what stands about the tents: barrels, a rack of spears
+                    var rot = Quaternion.Euler(0f, y, 0f);
+                    if (h % 5 == 1) Barrels(b, at + rot * new Vector3(1.4f, 0f, 0.6f), h);
+                    else if (h % 5 == 3) SpearRack(b, at + rot * new Vector3(-1.5f, 0f, -0.4f), y + 90f);
+                }
                 placed++;
             }
             if (placed == 0) return;
@@ -155,51 +153,166 @@ namespace HordeSimulator.War
             return true;
         }
 
-        /// <summary>A ridge tent: two sloping sheets of canvas, a coloured stripe along the ridge, a dark doorway.</summary>
+        /// <summary>
+        /// A ridge tent: two sheets of canvas leaning in to the ridge (an A, not a V), triangular ends stepped in
+        /// three, the ridge pole out past them with a stripe of the side's colour, an open door, guy ropes and pegs.
+        /// </summary>
         private static void Tent(SoldierMeshes.Builder b, Vector3 at, float yaw, Color stripe, float scale)
         {
             var rot = Quaternion.Euler(0f, yaw, 0f);
-            var right = rot * Vector3.right;
-            float w = 0.75f * scale, len = 2.4f * scale, hgt = 1.05f * scale;
-            b.Box(at + right * w * 0.5f + Vector3.up * hgt * 0.5f, new Vector3(0.06f, hgt * 1.25f, len), new Vector3(0f, yaw, -35f), Canvas);
-            b.Box(at - right * w * 0.5f + Vector3.up * hgt * 0.5f, new Vector3(0.06f, hgt * 1.25f, len), new Vector3(0f, yaw, 35f), CanvasDark);
-            b.Box(at + Vector3.up * (hgt + 0.02f), new Vector3(0.14f, 0.08f, len * 1.02f), new Vector3(0f, yaw, 0f), stripe);
-            b.Box(at + rot * new Vector3(0f, 0.35f * scale, len * 0.5f), new Vector3(0.35f * scale, 0.7f * scale, 0.03f), new Vector3(0f, yaw, 0f), Ash);
-        }
-
-        /// <summary>The commander's great tent, square and tall, standards at its corners.</summary>
-        private void GreatTent(SoldierMeshes.Builder b, Vector3 at, float yaw, Color stripe)
-        {
-            b.Box(at + Vector3.up * 1.0f, new Vector3(3.2f, 2.0f, 3.2f), new Vector3(0f, yaw, 0f), Canvas);
-            b.Box(at + Vector3.up * 2.25f, new Vector3(2.6f, 0.5f, 2.6f), new Vector3(0f, yaw + 45f, 0f), stripe);
-            b.Box(at + Vector3.up * 2.65f, new Vector3(1.4f, 0.35f, 1.4f), new Vector3(0f, yaw, 0f), Canvas);
-            var rot = Quaternion.Euler(0f, yaw, 0f);
-            foreach (var corner in new[] { new Vector3(2f, 0f, 2f), new Vector3(-2f, 0f, 2f), new Vector3(2f, 0f, -2f), new Vector3(-2f, 0f, -2f) })
-                Flag(b, at + rot * corner, 3.6f, TeamColor[1], 1.3f);
-        }
-
-        /// <summary>A camp fire: a ring of stones, logs, the embers glowing.</summary>
-        private static void Fire(SoldierMeshes.Builder b, Vector3 at)
-        {
-            for (int k = 0; k < 6; k++)
+            const float lean = 35f;
+            float sheet = 1.3f * scale, len = 2.4f * scale;
+            float half = Mathf.Sin(lean * Mathf.Deg2Rad) * sheet * 0.5f;  // how far out each sheet's middle sits
+            float ridge = Mathf.Cos(lean * Mathf.Deg2Rad) * sheet;        // the ridge's height
+            // a sheet's top leans towards the middle: the right one turns +z, the left one -z
+            b.Box(at + rot * new Vector3(half, ridge * 0.5f, 0f), new Vector3(0.05f, sheet, len), new Vector3(0f, yaw, lean), Canvas);
+            b.Box(at + rot * new Vector3(-half, ridge * 0.5f, 0f), new Vector3(0.05f, sheet, len), new Vector3(0f, yaw, -lean), CanvasDark);
+            // the ends: a triangle in thin steps each (the front one has the door open in it)
+            const int steps = 8;
+            for (int e = -1; e <= 1; e += 2)
+            for (int k = 0; k < steps; k++)
             {
-                float a = k * Mathf.PI / 3f;
-                b.Box(at + new Vector3(Mathf.Cos(a) * 0.5f, 0.08f, Mathf.Sin(a) * 0.5f), new Vector3(0.22f, 0.16f, 0.22f), new Vector3(0f, k * 30f, 0f), Ash);
+                float hgt = ridge * (k + 0.5f) / steps;
+                float wid = 2f * half * 2f * (1f - (k + 0.5f) / steps);
+                var col = e > 0 && k < 3 ? Ash : CanvasDark; // the dark doorway at the bottom of the front
+                b.Box(at + rot * new Vector3(0f, hgt, e * len * 0.5f), new Vector3(wid, ridge / steps + 0.01f, 0.04f), new Vector3(0f, yaw, 0f), col);
             }
-            b.Box(at + Vector3.up * 0.12f, new Vector3(0.7f, 0.1f, 0.12f), new Vector3(0f, 30f, 0f), Pole);
-            b.Box(at + Vector3.up * 0.12f, new Vector3(0.7f, 0.1f, 0.12f), new Vector3(0f, -40f, 0f), Pole);
-            b.Box(at + Vector3.up * 0.22f, new Vector3(0.38f, 0.22f, 0.38f), new Vector3(0f, 20f, 0f), Ember);
+            b.Box(at + rot * new Vector3(0f, ridge + 0.03f, 0f), new Vector3(0.07f, 0.07f, len + 0.4f * scale), new Vector3(0f, yaw, 0f), Pole);
+            b.Box(at + rot * new Vector3(0f, ridge + 0.05f, 0f), new Vector3(0.16f, 0.05f, len * 0.98f), new Vector3(0f, yaw, 0f), stripe);
+            // guy ropes from the ridge's ends down to pegs, and the pegs
+            for (int e = -1; e <= 1; e += 2)
+            {
+                var top = new Vector3(0f, ridge, e * (len * 0.5f + 0.2f * scale));
+                var peg = new Vector3(0f, 0.05f, e * (len * 0.5f + 1.0f * scale));
+                var mid = (top + peg) * 0.5f;
+                float l = (top - peg).magnitude;
+                float tilt = Mathf.Atan2(top.y - peg.y, Mathf.Abs(top.z - peg.z)) * Mathf.Rad2Deg;
+                b.Box(at + rot * mid, new Vector3(0.02f, 0.02f, l), new Vector3(e * tilt, yaw, 0f), Pole);
+                b.Box(at + rot * peg, new Vector3(0.08f, 0.14f, 0.08f), new Vector3(0f, yaw, 0f), Pole);
+            }
         }
 
-        /// <summary>A supply cart: a bed of planks, two wheels, sacks on it.</summary>
+        /// <summary>
+        /// The commander's pavilion: a round wall of panels in canvas and the side's colour by turns, a cone of a
+        /// roof stepped up in rings, a scalloped valance at the eaves, the pole through the top with a banner, and
+        /// two great standards before the door.
+        /// </summary>
+        private static void Pavilion(SoldierMeshes.Builder b, Vector3 at, float yaw, Color stripe)
+        {
+            const int panels = 14;
+            const float radius = 2.2f, wall = 2.0f;
+            for (int k = 0; k < panels; k++)
+            {
+                float a = (k + 0.5f) / panels * 360f;
+                var dir = Quaternion.Euler(0f, a + yaw, 0f);
+                var col = k % 2 == 0 ? Canvas : stripe;
+                if (k == 0) col = Ash; // the door
+                b.Box(at + dir * new Vector3(0f, wall * 0.5f, radius), new Vector3(2f * Mathf.PI * radius / panels + 0.04f, wall, 0.06f), new Vector3(0f, a + yaw, 0f), col);
+                // the valance: a little scallop under the eave on every panel
+                b.Box(at + dir * new Vector3(0f, wall - 0.05f, radius + 0.06f), new Vector3(0.55f, 0.22f, 0.04f), new Vector3(0f, a + yaw, 0f), TeamColor[1]);
+            }
+            // the roof: a cone of thin octagon rings, each a little smaller and higher (eaves out past the wall)
+            const int rings = 14;
+            for (int k = 0; k < rings; k++)
+            {
+                float f = 1.05f - k / (float)rings;
+                float y = wall + 0.08f + k * 0.13f;
+                var col = k == 0 ? TeamColor[1] : Canvas;
+                for (int q = 0; q < 2; q++)
+                    b.Box(at + Vector3.up * y, new Vector3(radius * 2.2f * f, 0.15f, radius * 2.2f * f * 0.42f), new Vector3(0f, yaw + q * 90f, 0f), col);
+                for (int q = 0; q < 2; q++)
+                    b.Box(at + Vector3.up * y, new Vector3(radius * 2.2f * f, 0.15f, radius * 2.2f * f * 0.42f), new Vector3(0f, yaw + 45f + q * 90f, 0f), col);
+            }
+            Flag(b, at + Vector3.up * (wall + 0.08f + rings * 0.13f - 0.1f), 1.6f, TeamColor[1], 1.1f);
+            var rot = Quaternion.Euler(0f, yaw, 0f);
+            Flag(b, at + rot * new Vector3(1.4f, 0f, radius + 1.4f), 4.2f, TeamColor[1], 1.5f);
+            Flag(b, at + rot * new Vector3(-1.4f, 0f, radius + 1.4f), 4.2f, TeamColor[1], 1.5f);
+        }
+
+        /// <summary>A camp fire: logs leaning together over the embers in a ring of stones, a pot hung from a tripod, logs to sit on.</summary>
+        private static void Fire(SoldierMeshes.Builder b, Vector3 at, int h)
+        {
+            for (int k = 0; k < 8; k++)
+            {
+                float a = k * Mathf.PI / 4f;
+                b.Box(at + new Vector3(Mathf.Cos(a) * 0.55f, 0.07f, Mathf.Sin(a) * 0.55f), new Vector3(0.2f, 0.14f, 0.2f), new Vector3(0f, k * 37f, 0f), Ash);
+            }
+            b.Box(at + Vector3.up * 0.1f, new Vector3(0.6f, 0.12f, 0.6f), new Vector3(0f, 20f, 0f), Ember);
+            for (int k = 0; k < 4; k++)
+            {
+                // a log leaning in to the middle: its top over the fire
+                float a = k * 90f + 20f;
+                var dir = Quaternion.Euler(0f, a, 0f) * Vector3.forward;
+                var lean = Quaternion.AngleAxis(-28f, Vector3.Cross(Vector3.up, dir)) * Quaternion.Euler(0f, a, 0f);
+                b.Box(at + dir * 0.18f + Vector3.up * 0.3f, new Vector3(0.09f, 0.7f, 0.09f), lean.eulerAngles, Pole);
+            }
+            // the tripod and the pot
+            for (int k = 0; k < 3; k++)
+            {
+                float a = k * 120f;
+                var dir = Quaternion.Euler(0f, a, 0f) * Vector3.forward;
+                var lean = Quaternion.AngleAxis(-18f, Vector3.Cross(Vector3.up, dir)) * Quaternion.Euler(0f, a, 0f);
+                b.Box(at + dir * 0.35f + Vector3.up * 0.6f, new Vector3(0.05f, 1.25f, 0.05f), lean.eulerAngles, Pole);
+            }
+            b.Box(at + Vector3.up * 0.62f, new Vector3(0.3f, 0.24f, 0.3f), new Vector3(0f, 45f, 0f), Iron);
+            // logs to sit on, two of them
+            float s = h % 90;
+            b.Box(at + Quaternion.Euler(0f, s, 0f) * new Vector3(1.3f, 0.12f, 0f), new Vector3(0.25f, 0.24f, 1.1f), new Vector3(0f, s, 0f), Pole);
+            b.Box(at + Quaternion.Euler(0f, s + 140f, 0f) * new Vector3(1.3f, 0.12f, 0f), new Vector3(0.25f, 0.24f, 1.1f), new Vector3(0f, s + 140f, 0f), Pole);
+        }
+
+        /// <summary>A supply cart: a bed with side boards, two spoked wheels on an axle, shafts, barrels and sacks on it.</summary>
         private static void Cart(SoldierMeshes.Builder b, Vector3 at, float yaw)
         {
             var rot = Quaternion.Euler(0f, yaw, 0f);
-            b.Box(at + Vector3.up * 0.55f, new Vector3(1.1f, 0.12f, 2.0f), new Vector3(0f, yaw, 0f), OldWood);
-            b.Box(at + rot * new Vector3(0.6f, 0.4f, 0f), new Vector3(0.08f, 0.8f, 0.8f), new Vector3(0f, yaw, 0f), Pole);
-            b.Box(at + rot * new Vector3(-0.6f, 0.4f, 0f), new Vector3(0.08f, 0.8f, 0.8f), new Vector3(0f, yaw, 0f), Pole);
-            b.Box(at + rot * new Vector3(0f, 0.8f, 0.3f), new Vector3(0.8f, 0.4f, 0.6f), new Vector3(0f, yaw, 0f), Cloth);
-            b.Box(at + rot * new Vector3(0f, 0.3f, 1.5f), new Vector3(0.06f, 0.06f, 1.2f), new Vector3(0f, yaw, 0f), Pole); // the shafts
+            b.Box(at + rot * new Vector3(0f, 0.6f, 0f), new Vector3(1.1f, 0.1f, 2.0f), new Vector3(0f, yaw, 0f), OldWood);
+            b.Box(at + rot * new Vector3(0.55f, 0.78f, 0f), new Vector3(0.05f, 0.3f, 2.0f), new Vector3(0f, yaw, 0f), FreshWood);
+            b.Box(at + rot * new Vector3(-0.55f, 0.78f, 0f), new Vector3(0.05f, 0.3f, 2.0f), new Vector3(0f, yaw, 0f), FreshWood);
+            b.Box(at + rot * new Vector3(0f, 0.42f, -0.2f), new Vector3(1.5f, 0.07f, 0.07f), new Vector3(0f, yaw, 0f), Pole); // the axle
+            for (int e = -1; e <= 1; e += 2)
+            {
+                var hub = at + rot * new Vector3(e * 0.68f, 0.42f, -0.2f);
+                for (int k = 0; k < 4; k++) // spokes and the rim, a cross of boards turned about the axle
+                    b.Box(hub, new Vector3(0.05f, 0.84f, 0.1f), new Vector3(k * 45f, yaw, 0f), k % 2 == 0 ? OldWood : Pole);
+                b.Box(hub, new Vector3(0.09f, 0.14f, 0.14f), new Vector3(0f, yaw, 0f), Iron);
+            }
+            b.Box(at + rot * new Vector3(0.25f, 0.34f, 1.6f), new Vector3(0.06f, 0.06f, 1.4f), new Vector3(-12f, yaw, 0f), Pole); // the shafts
+            b.Box(at + rot * new Vector3(-0.25f, 0.34f, 1.6f), new Vector3(0.06f, 0.06f, 1.4f), new Vector3(-12f, yaw, 0f), Pole);
+            Barrel(b, at + rot * new Vector3(0.25f, 0.65f, -0.5f), 0.55f);
+            Barrel(b, at + rot * new Vector3(-0.25f, 0.65f, -0.5f), 0.55f);
+            b.Box(at + rot * new Vector3(0f, 0.82f, 0.45f), new Vector3(0.8f, 0.36f, 0.7f), new Vector3(0f, yaw + 8f, 0f), Cloth);
+        }
+
+        /// <summary>A barrel standing: a few turned boards make it round, iron hoops.</summary>
+        private static void Barrel(SoldierMeshes.Builder b, Vector3 foot, float height)
+        {
+            for (int k = 0; k < 3; k++)
+                b.Box(foot + Vector3.up * height * 0.5f, new Vector3(0.36f, height, 0.36f), new Vector3(0f, k * 30f, 0f), k == 1 ? FreshWood : OldWood);
+            b.Box(foot + Vector3.up * height * 0.25f, new Vector3(0.4f, 0.04f, 0.4f), new Vector3(0f, 15f, 0f), Iron);
+            b.Box(foot + Vector3.up * height * 0.75f, new Vector3(0.4f, 0.04f, 0.4f), new Vector3(0f, 15f, 0f), Iron);
+        }
+
+        private static void Barrels(SoldierMeshes.Builder b, Vector3 at, int h)
+        {
+            Barrel(b, at, 0.6f);
+            Barrel(b, at + new Vector3(0.42f, 0f, 0.1f), 0.6f);
+            Barrel(b, at + new Vector3(0.2f, 0f, -0.38f), 0.6f);
+            if (h % 2 == 0) Barrel(b, at + new Vector3(0.2f, 0.6f, -0.1f), 0.6f);
+        }
+
+        /// <summary>A rack of spears: two trestles, a bar, the spears leaning on it.</summary>
+        private static void SpearRack(SoldierMeshes.Builder b, Vector3 at, float yaw)
+        {
+            var rot = Quaternion.Euler(0f, yaw, 0f);
+            b.Box(at + rot * new Vector3(-0.8f, 0.45f, 0f), new Vector3(0.07f, 0.9f, 0.07f), new Vector3(0f, yaw, 0f), Pole);
+            b.Box(at + rot * new Vector3(0.8f, 0.45f, 0f), new Vector3(0.07f, 0.9f, 0.07f), new Vector3(0f, yaw, 0f), Pole);
+            b.Box(at + rot * new Vector3(0f, 0.88f, 0f), new Vector3(1.7f, 0.06f, 0.06f), new Vector3(0f, yaw, 0f), Pole);
+            for (int k = 0; k < 6; k++)
+            {
+                var foot = new Vector3(-0.7f + k * 0.28f, 0.95f, 0.28f);
+                b.Box(at + rot * foot, new Vector3(0.035f, 1.9f, 0.035f), new Vector3(-14f, yaw, 0f), Pole);
+                b.Box(at + rot * (foot + new Vector3(0f, 0.95f, -0.23f)), new Vector3(0.06f, 0.16f, 0.03f), new Vector3(-14f, yaw, 0f), Iron); // the head
+            }
         }
     }
 }

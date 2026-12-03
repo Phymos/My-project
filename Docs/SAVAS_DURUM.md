@@ -205,7 +205,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (12) ve `DefenseAiTests.cs` (11) — **hepsi geçiyor** (savaş testleri 50/50).
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (12) ve `DefenseAiTests.cs` (12) — **hepsi geçiyor** (savaş testleri 51/51).
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.
@@ -247,9 +247,9 @@ Temel ölçüler:
   - İki taraf da YZ iken kararlar 0,75 sn arayla sırayla veriliyor (her taraf yine 1,5 sn'de bir), takılma ikiye bölünüyor. Bölük sıralaması anahtarlarla (karşılaştırmada tekrar tekrar konum okumadan).
 - **Doluluk / atmosfer** (asker sayısı yerine şehrin kalabalık görünmesi; çoğu yalnızca görüntü):
   - Siviller: en çok 8000 (8 açık hücreye 1). Saldırıdan önce sokaklarda ağır ağır dolaşıyorlar, sığınaklara 45 sn'ye yayılarak gidiyorlar (tehlike görürlerse hemen). Sığınak, binasının hücre başına 3 kişi alıyor; dolunca kalanlar kapısında yığılıyor (görünür kalıyorlar). Ayarlar `CivilianRules` (`StartDelayMax`, `WanderMul`, `ShelterPerCell`).
-  - Sur nöbetçileri (`WarTrial.Ambience.cs`): her 4 sur yerinde bir, şehirden dışa bakan bir mızraklı. Yalnızca görüntü: bir bölük o yeri alınca ya da sur yıkılınca kayboluyor, dövüşmüyor.
+  - Sur nöbeti (`WarSim.Watch.cs`, kurulumu `WarTrial.Ambience.cs`): her 4 sur yerinde bir gerçek mızraklı, savaşın başından surda. Sur halkası şehrin ortasından yöne göre 8 parçaya bölünüyor, her parça bir nöbet bölüğü (`Regiment.Watch`). Dövüşüyor, ölüyor, kayıplara sayılıyor; savunan YZ onları yerinden oynatmıyor; etiketleri gizli (seçilince görünüyor). Sayılar: `WatchEvery`, `WatchSectors`.
   - Bayraklar: her kulenin tepesinde ve her kapının üstünde tarafın renginde sancak.
-  - Saldıranın ordugâhı: ordusunun 38 hücre gerisinde 6×9'luk düzende çadırlar (çatı çizgisi tarafın renginde), ateşler, arabalar, ortada sancaklı büyük çadır; yalnızca surların dışındaki açık zeminde. Yalnızca görüntü (askerler içinden geçebilir).
+  - Saldıranın ordugâhı: ordusunun 38 hücre gerisinde 6×9'luk düzende A biçimli çadırlar (gergi ipleri, kapı, sırt çizgisi tarafın renginde), sehpalı kazanlı ateşler, tekerlekli arabalar, fıçı yığınları, mızrak sehpaları; ortada konik çatılı, çizgili yuvarlak köşk ve sancaklar. Yalnızca surların dışındaki açık zeminde. Yalnızca görüntü (askerler içinden geçebilir).
 - **Savunan YZ elle denenmedi:** yalnızca başsız testler var (düz duvar + kapı). Rothenburg'da sur seçimi, çıkış ve görünüm (diş, çatı, parçalar) oyunda görülmedi.
 - **Savunan YZ yalnızca askerleri yönetiyor:** barikat, onarım ve milis kullanmıyor (istendiği gibi, şimdilik). Tek kapıya odaklanıyor; aynı anda iki kapıdan saldırıda ikinciyi yalnızca yedek karşılıyor.
 - **Parçalar** çatıya değil yere düşüyor (bina üstüne düşen parça binanın içinde kalıp görünmüyor).

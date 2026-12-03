@@ -260,6 +260,7 @@ namespace HordeSimulator.War
             ReserveMilitia(reserveAt);
             _built = true;
             BuildWallState();
+            PlaceWatches();
             BuildSiegeState();
             BuildPeople();
             BuildCivilians();
