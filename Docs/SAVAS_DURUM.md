@@ -205,7 +205,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (11) ve `DefenseAiTests.cs` (11) — **hepsi geçiyor** (savaş testleri 49/49).
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (12) ve `DefenseAiTests.cs` (11) — **hepsi geçiyor** (savaş testleri 50/50).
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.
@@ -238,13 +238,18 @@ Temel ölçüler:
 
 ## 6. Bilinen sınırlar ve açık konular
 
-- **Büyük ordular** (`WarTrial.Armies.cs`): taraf başına 10000 asker (`ArmyMen`), ~500 kişilik bölükler (`RegimentMen`), %30 mızraklı, %30 kalkanlı, %25 okçu, %15 atlı; saldıranın 1 koçbaşı, 2 kulesi, 2 mancınığı var. Bölük yeri bulunamazsa aralıklar daralıyor, yine olmazsa sıra sıra diziliş.
+- **Büyük ordular** (`WarTrial.Armies.cs`): taraf başına 5000 asker (`ArmyMen`; 10000 ile denendi, editörde ağır), ~400 kişilik bölükler (`RegimentMen`), %30 mızraklı, %30 kalkanlı, %25 okçu, %15 atlı; saldıranın 1 koçbaşı, 2 kulesi, 2 mancınığı var. Bölük yeri bulunamazsa aralıklar daralıyor, yine olmazsa sıra sıra diziliş.
   - Performans (640×640, 20000 asker, editörde): adım ortalama ~22 ms (önceden ~148 ms). Burst işlerinde güvenlik denetimi kapalı (`DisableSafetyChecks`); hareket ve saldırıdaki yol haritaları adım sonunda tüm çekirdeklerde birlikte hesaplanıyor (`WarSim.Fields.cs`); saldırı hedefi 2 hücreden az kıpırdadıysa harita yenilenmiyor.
   - Hâlâ 1,5 sn'de bir YZ turunda ~170 ms takılma var: yürüme emirleri yolu hemen planladığı için haritayı sırayla hesaplıyor. Gerekirse sonraki iş.
   - Bölük başına iki tam harita tutuluyor: ~60 bölükte ~200 MB bellek.
   - Çizim (`WarTrial.DrawFast.cs`): askerler tek turda görünüme göre kovalara ayrılıyor (eskiden 16 tur); yalnızca kameranın yerde gördüğü alan (+8 hücre) çiziliyor; görünürde 4000'den çok asker varsa gölge düşürmüyorlar; cesetlerin konumu bir kez hesaplanıp saklanıyor.
   - Bir karede en çok 3 simülasyon adımı (`MaxStepsPerFrame`): yük ağırsa savaş yavaşlıyor, kare hızı çökmüyor.
   - İki taraf da YZ iken kararlar 0,75 sn arayla sırayla veriliyor (her taraf yine 1,5 sn'de bir), takılma ikiye bölünüyor. Bölük sıralaması anahtarlarla (karşılaştırmada tekrar tekrar konum okumadan).
+- **Doluluk / atmosfer** (asker sayısı yerine şehrin kalabalık görünmesi; çoğu yalnızca görüntü):
+  - Siviller: en çok 8000 (8 açık hücreye 1). Saldırıdan önce sokaklarda ağır ağır dolaşıyorlar, sığınaklara 45 sn'ye yayılarak gidiyorlar (tehlike görürlerse hemen). Sığınak, binasının hücre başına 3 kişi alıyor; dolunca kalanlar kapısında yığılıyor (görünür kalıyorlar). Ayarlar `CivilianRules` (`StartDelayMax`, `WanderMul`, `ShelterPerCell`).
+  - Sur nöbetçileri (`WarTrial.Ambience.cs`): her 4 sur yerinde bir, şehirden dışa bakan bir mızraklı. Yalnızca görüntü: bir bölük o yeri alınca ya da sur yıkılınca kayboluyor, dövüşmüyor.
+  - Bayraklar: her kulenin tepesinde ve her kapının üstünde tarafın renginde sancak.
+  - Saldıranın ordugâhı: ordusunun 38 hücre gerisinde 6×9'luk düzende çadırlar (çatı çizgisi tarafın renginde), ateşler, arabalar, ortada sancaklı büyük çadır; yalnızca surların dışındaki açık zeminde. Yalnızca görüntü (askerler içinden geçebilir).
 - **Savunan YZ elle denenmedi:** yalnızca başsız testler var (düz duvar + kapı). Rothenburg'da sur seçimi, çıkış ve görünüm (diş, çatı, parçalar) oyunda görülmedi.
 - **Savunan YZ yalnızca askerleri yönetiyor:** barikat, onarım ve milis kullanmıyor (istendiği gibi, şimdilik). Tek kapıya odaklanıyor; aynı anda iki kapıdan saldırıda ikinciyi yalnızca yedek karşılıyor.
 - **Parçalar** çatıya değil yere düşüyor (bina üstüne düşen parça binanın içinde kalıp görünmüyor).

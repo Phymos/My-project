@@ -12,7 +12,13 @@ namespace HordeSimulator.War
         /// <summary>Running from danger: pace multiplier.</summary>
         public const float RunMul = 1.7f;
         /// <summary>They set off for the shelters this long after the battle starts (a random delay up to it).</summary>
-        public const float StartDelayMax = 6f;
+        public const float StartDelayMax = 45f;
+        /// <summary>Before they set off: they mill about the streets at this share of their pace ...</summary>
+        public const float WanderMul = 0.35f;
+        /// <summary>... turning to a new way this often (s).</summary>
+        public const float WanderTurn = 4f;
+        /// <summary>A shelter holds this many people per cell of its building; when full, the rest crowd at its doors.</summary>
+        public const int ShelterPerCell = 3;
         /// <summary>An enemy this close (cells) and they run for it (workers drop their work).</summary>
         public const float PanicRadius = 12f;
         /// <summary>No shelter left to reach: they panic and run from the enemy. The run-away map is redrawn this often (s).</summary>

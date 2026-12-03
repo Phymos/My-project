@@ -16,7 +16,9 @@ namespace HordeSimulator.War
     public partial class WarTrial
     {
         /// <summary>Most townsfolk a town gets (performance); fewer in a small one (a civilian per 25 open cells).</summary>
-        private const int MaxCivilians = 1500;
+        private const int MaxCivilians = 8000;
+        /// <summary>One townsman per this many open cells inside the walls (fewer in a small town).</summary>
+        private const int CellsPerCivilian = 8;
         private const int MaxShelters = 8;
 
         private bool _workMode;
@@ -86,9 +88,9 @@ namespace HordeSimulator.War
                 }
                 if (n == 0 || doors.Count == 0) continue;
                 string name = !string.IsNullOrEmpty(info.Name) ? info.Name : info.Kind == BuildingKind.Religious ? "Kilise" : "Taş yapı";
-                _sim.AddShelter(name, center / n, new List<int>(doors));
+                _sim.AddShelter(name, center / n, new List<int>(doors), n * CivilianRules.ShelterPerCell);
             }
-            _sim.AddCivilians(0, cells, Mathf.Min(MaxCivilians, cells.Count / 25));
+            _sim.AddCivilians(0, cells, Mathf.Min(MaxCivilians, cells.Count / CellsPerCivilian));
         }
 
         // ================================================================== drawing
@@ -122,10 +124,12 @@ namespace HordeSimulator.War
             float now = Time.time;
             _batch.Clear();
             var mesh = _soldierMesh[team, (int)SoldierMeshes.Look.Civilian];
+            ViewRect(out var lo, out var hi);
             for (int i = 0; i < _sim.CivCount; i++)
             {
                 if (!_sim.IsVisibleCivilian(i)) { _civLast[i] = _sim.CivPos[i]; continue; }
                 var p = _sim.CivPos[i];
+                if (p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y) { _civLast[i] = p; continue; } // off screen
                 var d = p - _civLast[i];
                 bool walking = math.lengthsq(d) > 1e-6f;
                 if (walking) _civFace[i] = math.normalize(d);

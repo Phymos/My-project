@@ -65,9 +65,32 @@ namespace HordeSimulator.Tests
             sim.AddCivilians(0, Cells(w, 30, 30, 55, 55, walk), 60);
             sim.Build();
             Assert.AreEqual(60, sim.CivAlive);
-            Run(sim, 40f);
+            Run(sim, 70f); // they set off over the first 45 s (milling about the streets till then)
             Assert.Greater(sim.CivSheltered, 50, "nearly everyone made it inside");
             Assert.AreEqual(sim.CivSheltered, sim.Shelters[0].Inside);
+        }
+
+        [Test]
+        public void Shelter_WhenFull_TheRestCrowdAtItsDoors()
+        {
+            int w = 80;
+            var walk = WithBlock(Open(w, w), w, 40, 40);
+            using var sim = new WarSim(walk, w, w);
+            sim.AddRegiment(0, UnitType.Shield, 10, new float2(10, 10), new float2(0, 1), 5);
+            sim.AddRegiment(1, UnitType.Shield, 10, new float2(70, 70), new float2(0, -1), 5);
+            var doors = new List<int>();
+            for (int dz = -1; dz <= 4; dz++)
+            for (int dx = -1; dx <= 4; dx++)
+                if (!(dx >= 0 && dx < 4 && dz >= 0 && dz < 4)) doors.Add((40 + dz) * w + 40 + dx);
+            sim.AddShelter("Kilise", new float2(42f, 42f), doors, 20);
+            sim.AddCivilians(0, Cells(w, 30, 30, 55, 55, walk), 60);
+            sim.Build();
+            Run(sim, 70f);
+            Assert.AreEqual(20, sim.Shelters[0].Inside, "it holds 20");
+            int atDoors = 0;
+            for (int i = 0; i < sim.CivCount; i++)
+                if (sim.IsVisibleCivilian(i) && math.distance(sim.CivPos[i], new float2(42f, 42f)) < 8f) atDoors++;
+            Assert.Greater(atDoors, 30, "the others stand in a crowd at its doors, in sight");
         }
 
         [Test]

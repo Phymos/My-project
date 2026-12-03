@@ -37,6 +37,7 @@ namespace HordeSimulator.War
             public int[] Doors;       // walkable cells next to the building
             public int Inside;        // civilians in it now
             public int AbleInside;    // of them, able-bodied men (unarmed)
+            public int Capacity = int.MaxValue; // how many it holds; the rest crowd at its doors
             public bool Fallen;       // the enemy took its doors: nobody goes in any more
         }
 
@@ -85,10 +86,10 @@ namespace HordeSimulator.War
         }
 
         /// <summary>A shelter (before Build): a building, its centre and the walkable cells at its doors.</summary>
-        public Shelter AddShelter(string name, float2 center, IList<int> doors)
+        public Shelter AddShelter(string name, float2 center, IList<int> doors, int capacity = int.MaxValue)
         {
             if (_built) throw new System.InvalidOperationException("AddShelter after Build");
-            var s = new Shelter { Id = Shelters.Count, Name = name, Center = center, Doors = new List<int>(doors).ToArray() };
+            var s = new Shelter { Id = Shelters.Count, Name = name, Center = center, Doors = new List<int>(doors).ToArray(), Capacity = capacity };
             Shelters.Add(s);
             return s;
         }
@@ -232,6 +233,7 @@ namespace HordeSimulator.War
                 SPos = Pos, STeam = Team, SAlive = Alive, SOnWall = OnWall, SHead = _head, SNext = _next,
                 Walk = _walk, ShelterField = _shelterField, FleeField = _fleeField, JobFields = _jobFields, Danger = _danger,
                 DangerW = _dangerW, DangerH = _dangerH, Team = (byte)CivilianTeam, W = W, H = H, Dt = dt,
+                WanderTick = (uint)(Time / CivilianRules.WanderTurn),
                 Seed = (uint)(Time * 1000f) * 2246822519u + 7u, NewPos = _civNewPos, Flags = _civFlags
             }.Schedule(CivCount, 64).Complete();
             CivPos.CopyFrom(_civNewPos);
@@ -298,6 +300,7 @@ namespace HordeSimulator.War
             if (sid < 0 || Shelters[sid].Fallen) sid = NearestShelter(CivPos[i]);
             if (sid < 0) return;
             var s = Shelters[sid];
+            if (s.Inside >= s.Capacity) return; // full: he stays in the crowd at the door
             CivStates[i] = (byte)CivState.Sheltered;
             CivShelter[i] = sid;
             s.Inside++;
@@ -468,7 +471,7 @@ namespace HordeSimulator.War
             public int DangerW, DangerH, W, H;
             public byte Team;
             public float Dt;
-            public uint Seed;
+            public uint Seed, WanderTick;
             public NativeArray<float2> NewPos;
             public NativeArray<byte> Flags;
 
@@ -555,6 +558,13 @@ namespace HordeSimulator.War
                     else if (v != int.MaxValue) want = FieldDir(baseIdx, pos, cx, cz);
                 }
                 if (s == CivState.Fleeing) want = FleeDir(pos, cx, cz);
+                if (s == CivState.Waiting)
+                {
+                    // not yet off to a shelter: milling about the streets, a new way every few seconds
+                    var wr = new Random(((uint)i * 9781u + WanderTick * 6271u) | 1u);
+                    float a = wr.NextFloat(0f, 6.2831853f);
+                    want = new float2(math.cos(a), math.sin(a)) * (wr.NextFloat() < 0.35f ? 0f : CivilianRules.WanderMul);
+                }
                 float spd = Speed[i] * (s == CivState.Fleeing ? CivilianRules.FleeMul : (flags & 2) != 0 ? CivilianRules.RunMul : 1f);
                 float pl = math.length(push);
                 if (pl > 0.1f) push *= 0.1f / pl;

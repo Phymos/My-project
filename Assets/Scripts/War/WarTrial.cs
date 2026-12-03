@@ -243,6 +243,7 @@ namespace HordeSimulator.War
             if (_stoneMesh != null) Destroy(_stoneMesh);
             if (_starMesh != null) Destroy(_starMesh);
             DestroyCivilianVisuals();
+            DestroyAmbience();
             _followCommander = false;
             _toast = null;
             _commanderSeen = -1;
@@ -1139,6 +1140,7 @@ namespace HordeSimulator.War
             _selMat = Instanced(MaterialFactory.Unlit(new Color(1f, 0.85f, 0.2f)));
             BuildFortMeshes();
             CreateCivilianVisuals();
+            CreateAmbience();
             _dragLine = NewLine("FrontLine", new Color(1f, 0.85f, 0.2f), 0.5f);
             _dragLine.enabled = false;
             _pathLine = NewLine("Route", new Color(1f, 0.85f, 0.2f), 0.3f);
@@ -1202,6 +1204,8 @@ namespace HordeSimulator.War
                     FortCell(stone, st, c, x, z);
                 }
                 if (st.Kind == Fortification.Tower) TowerRoof(stone, st);
+                if (st.Kind == Fortification.Gate && !st.Broken)
+                    Flag(stone, new Vector3(st.Center.x, 3.2f + 0.6f, st.Center.y), 1.8f, TeamColor[st.Team], 1.2f); // over the gate
             }
             var old = _fortMesh;
             _fortMesh = stone.Build("Fortifications");
@@ -1295,6 +1299,7 @@ namespace HordeSimulator.War
                 y += 0.44f;
             }
             stone.Box(new Vector3(mid.x, y + 0.2f, mid.z), new Vector3(0.06f, 0.4f, 0.06f), Vector3.zero, StoneDark); // finial
+            Flag(stone, new Vector3(mid.x, y + 0.3f, mid.z), 1.6f, TeamColor[st.Team]); // its banner
         }
 
         /// <summary>Stones landing: dust and a jolt; a wall cell knocked down: the wall is drawn again.</summary>
@@ -1369,6 +1374,7 @@ namespace HordeSimulator.War
             float now = Time.time;
             var rp = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
             DrawSoldiers(rp, now); // one pass, only those in view (WarTrial.DrawFast)
+            DrawSentries(rp);      // the men along the walls where no regiment stands (WarTrial.Ambience)
             DrawCivilians(rp);
             DrawDebris(rp);
             // rams: the shed over the crew, the log swinging at the door
