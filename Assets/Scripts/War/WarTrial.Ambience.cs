@@ -68,12 +68,17 @@ namespace HordeSimulator.War
 
         // ================================================================== the camp
 
-        private void CreateAmbience() => BuildCamp();
+        private void CreateAmbience()
+        {
+            BuildCamp();
+            BuildScenery(); // the country around (WarTrial.Scenery), kept clear of the camp
+        }
 
         private void DestroyAmbience()
         {
             if (_campMesh != null) Destroy(_campMesh);
             _campMesh = null;
+            DestroyScenery();
             _campGo = null; // under the root, destroyed with it
         }
 
@@ -113,6 +118,7 @@ namespace HordeSimulator.War
                 if (room > bestRoom) { bestRoom = room; mid = cand; }
             }
             float yaw = math.degrees(math.atan2(back.x, back.y));
+            _campMid = mid + back * (CampRows - 1) * CampSpacing * 0.5f; // the scenery keeps off it
             var stripe = Color.Lerp(TeamColor[1], Canvas, 0.25f);
             var b = new SoldierMeshes.Builder();
             int placed = 0;

@@ -262,6 +262,8 @@ Temel ölçüler:
   - Bir kapı cephesine en çok 4 bölük (kule 2, gedik 3); fazlası geride hazırda.
   - Nöbet her 8 sur yerinde bir (~1250 kişi).
 - **Sur dışı kır** (`WarTrial.Countryside.cs`): savaşta surların dışındaki modern binalar kaldırılıyor, yerleri açık arazi; surlara 18 hücre yakın küçük evler (60 hücreden küçük) kalıyor. Tarihi harita yapmanın ilk adımı. Saldıranın düzeni sıkı (bölükler kendi genişliğinde, 3 hücre arayla) ve sura sığdığı en yakın yerde (85 hücreden başlayarak).
+- **Kır manzarası** (`WarTrial.Scenery.cs`, yalnızca görüntü): yumuşak gürültüye göre korular, tek tük ağaçlar, çalılar; 14 hücrelik bloklarda yamalı tarlalar (buğday ve saman yığınları, yeşil ekin, sürülmüş toprak) ve çitler. Yollardan, sudan, surların 7 hücre yakınından, bölüklerden, ordunun kapıya giden yolundan ve ordugâhtan uzak. Rothenburg'da ~430 bin köşelik tek bir mesh.
+- Savaş denemesi açıkken ana oyunun sivilleri (`CivilianView`, turuncu yuvarlaklar) çizilmiyor.
 - **Ölçek denemesi (uygulanmadı):** `CityMapService.MetersPerCell` 2,5 → 3,25 ile şehir ~%23 küçülüyor, ordu şehre göre belirgin büyük görünüyor (Rothenburg: 118 sur parçası, 3093 sivil). Bütün oyunu etkilediği için geri alındı; karar bekliyor. Sokaklar daralır, bölüklerin sokak davranışı yeniden denenmeli.
 - **Bilinen:** Rothenburg'da birkaç savunan bölüğü (kuzeyde) hâlâ ana kapıya ulaşamıyor (başka bir kapalı geçit olabilir). Banliyö olan yanlarda bölükler binaların arasına sıkışabiliyor.
 - **Savunan YZ elle denenmedi:** yalnızca başsız testler var (düz duvar + kapı). Rothenburg'da sur seçimi, çıkış ve görünüm (diş, çatı, parçalar) oyunda görülmedi.

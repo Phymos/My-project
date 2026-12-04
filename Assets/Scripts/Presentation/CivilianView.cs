@@ -34,6 +34,7 @@ namespace HordeSimulator.Presentation
         private void LateUpdate()
         {
             if (_mesh == null || !HordeBridge.IsReady) return;
+            if (HordeSimulator.War.WarTrial.Active) return; // the battle draws its own townsfolk
             HordeBridge.Sync();
             if (HordeBridge.Game.HasCivilians == 0) return;
 
