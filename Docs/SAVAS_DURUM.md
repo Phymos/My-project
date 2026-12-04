@@ -250,6 +250,16 @@ Temel ölçüler:
   - Sur nöbeti (`WarSim.Watch.cs`, kurulumu `WarTrial.Ambience.cs`): her 4 sur yerinde bir gerçek mızraklı, savaşın başından surda. Sur halkası şehrin ortasından yöne göre 8 parçaya bölünüyor, her parça bir nöbet bölüğü (`Regiment.Watch`). Dövüşüyor, ölüyor, kayıplara sayılıyor; savunan YZ onları yerinden oynatmıyor; etiketleri gizli (seçilince görünüyor). Sayılar: `WatchEvery`, `WatchSectors`.
   - Bayraklar: her kulenin tepesinde ve her kapının üstünde tarafın renginde sancak.
   - Saldıranın ordugâhı: ordusunun 38 hücre gerisinde 6×9'luk düzende A biçimli çadırlar (gergi ipleri, kapı, sırt çizgisi tarafın renginde), sehpalı kazanlı ateşler, tekerlekli arabalar, fıçı yığınları, mızrak sehpaları; ortada konik çatılı, çizgili yuvarlak köşk ve sancaklar. Yalnızca surların dışındaki açık zeminde. Yalnızca görüntü (askerler içinden geçebilir).
+- **Otomatik deneme ve görüntü** (`WarTrial.Dev.cs`, yalnızca editör): oynatma modunda `WarTrial.DevRun("rothenburg", aiBoth, speed, maximize)` hazır haritayı yükleyip kuşatmayı başlatıyor (iki taraf da YZ olabilir); `DevShot(yol, odak, uzaklık, eğim, yön)` panelsiz ekran görüntüsü alıyor; `DevDump()` bölüklerin durumunu yazıyor. unity-mcp ile kullanılıyor.
+- **FPS ve editör:** düşük FPS'in büyük kısmı editörden: Game penceresi küçük ve Scene penceresi açıkken 14 FPS, Game penceresi büyütülünce (Play Maximized) aynı sahnede 49 FPS. Oynarken Game penceresini büyüt. 8000+8000 asker, nöbet ve 5000 sivil ile büyütülmüş Game penceresinde ×1'de ~25, ×4'te ~17 FPS.
+- **Epik görünüm (2026-12-04 oturumu):**
+  - Asker ve siviller çizimde 1,8 kat büyük (`FigureScale`, yalnızca görüntü); taraf başına 8000 asker, 500'er kişilik bölükler.
+  - Saldıran tek savaş düzeninde: kapının dışa baktığı eksende, 85–150 hücre ileride, bütün sıralar harita içinde ve açık tarlada (`ArrayPlace`). Saldırılacak kapı, önünde böyle açık arazi olan kapılardan seçiliyor (Rothenburg'da güney kapısı).
+  - Ordugâh ordunun arkasına sığmazsa yanına kuruluyor.
+  - İç kapılar açık: iki yanı da şehrin içinde olan kapılar (Rothenburg'un iç sur halkası) savaş başında açılıyor (`Structure.Inner`); savunanın cephesi ya da saldıranın hedefi sayılmıyor. Önceden savunanın kuzeydeki bölükleri güney kapısına hiç ulaşamıyor, okçular sura çıkamıyordu.
+  - Bir kapı cephesine en çok 4 bölük (kule 2, gedik 3); fazlası geride hazırda.
+  - Nöbet her 8 sur yerinde bir (~1250 kişi).
+- **Bilinen:** Rothenburg'da birkaç savunan bölüğü (kuzeyde) hâlâ ana kapıya ulaşamıyor (başka bir kapalı geçit olabilir). Banliyö olan yanlarda bölükler binaların arasına sıkışabiliyor.
 - **Savunan YZ elle denenmedi:** yalnızca başsız testler var (düz duvar + kapı). Rothenburg'da sur seçimi, çıkış ve görünüm (diş, çatı, parçalar) oyunda görülmedi.
 - **Savunan YZ yalnızca askerleri yönetiyor:** barikat, onarım ve milis kullanmıyor (istendiği gibi, şimdilik). Tek kapıya odaklanıyor; aynı anda iki kapıdan saldırıda ikinciyi yalnızca yedek karşılıyor.
 - **Parçalar** çatıya değil yere düşüyor (bina üstüne düşen parça binanın içinde kalıp görünmüyor).
