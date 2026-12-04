@@ -253,7 +253,9 @@ Temel ölçüler:
 - **Otomatik deneme ve görüntü** (`WarTrial.Dev.cs`, yalnızca editör): oynatma modunda `WarTrial.DevRun("rothenburg", aiBoth, speed, maximize)` hazır haritayı yükleyip kuşatmayı başlatıyor (iki taraf da YZ olabilir); `DevShot(yol, odak, uzaklık, eğim, yön)` panelsiz ekran görüntüsü alıyor; `DevDump()` bölüklerin durumunu yazıyor. unity-mcp ile kullanılıyor.
 - **FPS ve editör:** düşük FPS'in büyük kısmı editörden: Game penceresi küçük ve Scene penceresi açıkken 14 FPS, Game penceresi büyütülünce (Play Maximized) aynı sahnede 49 FPS. Oynarken Game penceresini büyüt. 8000+8000 asker, nöbet ve 5000 sivil ile büyütülmüş Game penceresinde ×1'de ~25, ×4'te ~17 FPS.
 - **Epik görünüm (2026-12-04 oturumu):**
-  - Asker ve siviller çizimde 1,8 kat büyük (`FigureScale`, yalnızca görüntü); taraf başına 8000 asker, 500'er kişilik bölükler.
+  - Asker ve siviller çizimde 2,0 kat büyük (`FigureScale`, yalnızca görüntü); taraf başına 8000 asker, 500'er kişilik bölükler.
+  - Saflar %20 açık (`UnitStats.Spacing`: kalkanlı/mızraklı 0,50, okçu 0,60, milis 0,65, atlı 0,95): aynı bölük ~%44 daha geniş alan kaplıyor, kalabalık daha dolu görünüyor. Savaş düzeni yer seçerken bölüğün bütün genişliğine bakıyor; ordugâh bölüklerin 18 hücre yakınına kurulmuyor.
+  - Düzeltildi: kılıçla kapıya vurma her adımda tek tek üst sınıra kırpılıyordu (asker azaldıkça kapı neredeyse hiç kırılmıyordu); artık vuruşlar biriktiriliyor, sınır gerçekten saniyede 8.
   - Saldıran tek savaş düzeninde: kapının dışa baktığı eksende, 85–150 hücre ileride, bütün sıralar harita içinde ve açık tarlada (`ArrayPlace`). Saldırılacak kapı, önünde böyle açık arazi olan kapılardan seçiliyor (Rothenburg'da güney kapısı).
   - Ordugâh ordunun arkasına sığmazsa yanına kuruluyor.
   - İç kapılar açık: iki yanı da şehrin içinde olan kapılar (Rothenburg'un iç sur halkası) savaş başında açılıyor (`Structure.Inner`); savunanın cephesi ya da saldıranın hedefi sayılmıyor. Önceden savunanın kuzeydeki bölükleri güney kapısına hiç ulaşamıyor, okçular sura çıkamıyordu.

@@ -649,10 +649,11 @@ namespace HordeSimulator.War
                 var c = gate + outward * d + side * lat;
                 var spots = ArrayLayout(army, c, -outward);
                 float ok = 0f;
-                foreach (var p in spots)
+                for (int k = 0; k < spots.Count; k++)
                 {
+                    var p = spots[k];
                     if (p.x < 8f || p.y < 8f || p.x > _w - 8f || p.y > _w - 8f) { ok = -1f; break; }
-                    if (_sim.Walkable(p) && OpenRoom(p)) ok += 1f;
+                    if (_sim.Walkable(p) && OpenRoom(p, SpotRoom(army[k]) * 0.5f)) ok += 1f; // its whole width, not its middle
                 }
                 if (ok < 0f) continue;
                 float score = ok / spots.Count;
@@ -663,13 +664,15 @@ namespace HordeSimulator.War
             return best;
         }
 
-        /// <summary>Open ground around p, enough for a regiment to stand (not a lane between houses).</summary>
-        private bool OpenRoom(float2 p)
+        /// <summary>Open ground within `radius` of p, enough for a regiment to stand (not a lane between houses).</summary>
+        private bool OpenRoom(float2 p, float radius = 8f)
         {
             int n = 0, open = 0;
-            for (int dz = -8; dz <= 8; dz += 2)
-            for (int dx = -8; dx <= 8; dx += 2)
+            int r = (int)math.ceil(radius);
+            for (int dz = -r; dz <= r; dz += 2)
+            for (int dx = -r; dx <= r; dx += 2)
             {
+                if (dx * dx + dz * dz > r * r) continue;
                 n++;
                 if (_sim.Walkable(p + new float2(dx, dz))) open++;
             }

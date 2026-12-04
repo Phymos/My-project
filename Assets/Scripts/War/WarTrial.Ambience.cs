@@ -149,9 +149,11 @@ namespace HordeSimulator.War
             mr.shadowCastingMode = ShadowCastingMode.On;
         }
 
-        /// <summary>Open ground outside the walls around p (radius in cells).</summary>
+        /// <summary>Open ground outside the walls around p (radius in cells), and no regiment standing there.</summary>
         private bool OpenOutside(float2 p, int r)
         {
+            foreach (var reg in _sim.Regiments)
+                if (reg.Alive > 0 && math.distancesq(reg.Anchor, p) < 18f * 18f) return false;
             for (int dz = -r; dz <= r; dz++)
             for (int dx = -r; dx <= r; dx++)
             {
