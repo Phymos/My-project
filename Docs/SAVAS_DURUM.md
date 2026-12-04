@@ -140,6 +140,11 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
   - Binaların üstünde ayrı renkli çatı katmanı: evler kiremit, kiliseler arduvaz, atölyeler katran. Bu `CityView`'da, yani ana oyunda da görünüyor.
   - Taş çarpınca düşen parçalar (`WarTrial.Debris.cs`): taş sur, kule ya da binaya çarparsa çarptığı her hücreden 2–4 parça (binadan sıva ve kiremit) düşüyor, bir sekip olduğu yerde kalıyor. Yıkılan sur hücresi 9 parça döküyor. Kimseye hasar vermiyor. 700 parçayı geçince en eskiler siliniyor.
 
+- [x] **Harita düzenleyici (F2)** (`WarTrial.MapEditor.cs`, `WarTrial.MapDecor.cs`): savaş denemesinde F2 açar, savaş durur, kamera çalışır.
+  - Araçlar: Ağaç / Çalı (sol sürükle boya; fırça 1–25 hücre, sıklık), Tarla (sürükle dikdörtgen; buğday, yeşil ekin, sürülmüş), Bina (tıkla kaldır / geri getir; yeri **Yeniden**'de açık arazi olur), Silgi.
+  - "Kaydet": `StreamingAssets/Maps/<harita>.decor.json` (Rothenburg için `rothenburg.decor.json`). Dosya varsa otomatik ağaçlar yerine o kullanılır; binalar OSM id ile tutulur ve kırın otomatik temizliğinden önce gelir.
+  - "Otomatik doldur" üretilmiş ağaç/çalı ekler, "Ağaç ve tarlaları temizle" hepsini siler. Otomatik tarlalar kaldırıldı (çirkindi), tarlalar elle çiziliyor.
+
 ### Sonra
 - [ ] Moral (kaçma, toplanma noktası; R geri gelir; Cesur/Ürkek özellikleri burada anlam kazanır).
 - [ ] İkmal.
@@ -174,6 +179,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | H / B / G | Dur / ayır-böl / birleştir |
 | K / C | Seçili askeri komutan yap / komutanı takip et |
 | Boşluk | Duraklat |
+| F2 | Harita düzenleyici |
 | F9 / F10 | (geliştirici) Taraf değiştir / rakip YZ aç-kapat |
 | WASD, Q/E, tekerlek, orta tuş, F | Kamera |
 
@@ -200,6 +206,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarSim.AttackAi.cs` | Saldıran YZ: kuleye binen bölük, içeriden sur temizleme, sur yolunda ilerleme |
 | `WarSim.DefenseAi.cs` | `DefensePlan` (senaryo) ve savunan YZ: sur, kapı safı, yedek, dışarı çıkış |
 | `WarTrial.Defense.cs` | Rothenburg'un savunma planı, kapı kanadı, O tuşu, taraf adı |
+| `WarTrial.MapEditor.cs` / `WarTrial.MapDecor.cs` | Harita düzenleyici (F2) ve elle yapılan süsün kaydı (`.decor.json`) |
 | `WarTrial.Debris.cs` | Taş çarpınca düşen parçalar (yalnızca görüntü) |
 | `SoldierMeshes.cs` | Kutulardan modeller: askerler, koç, kule, köprü, mancınık, taş, yıldız |
 

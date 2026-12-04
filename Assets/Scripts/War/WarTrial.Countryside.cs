@@ -68,7 +68,11 @@ namespace HordeSimulator.War
             for (int b = 0; b < count; b++)
             {
                 var info = _city.Buildings[b];
-                if (info.Fortification != Fortification.None || anyInside[b] || cells[b] == 0) continue;
+                if (info.Fortification != Fortification.None || cells[b] == 0) continue;
+                var say = DecorHides(b); // the map's hand-made decor has the last word
+                if (say == false) continue;
+                if (say == true) { gone.Add(b); CityView.Hidden.Add(b); continue; }
+                if (anyInside[b]) continue;
                 bool suburb = nearest[b] <= SuburbReach && cells[b] <= SuburbMaxCells;
                 if (suburb) continue;
                 gone.Add(b);

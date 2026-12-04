@@ -7,10 +7,10 @@ using UnityEngine.Rendering;
 namespace HordeSimulator.War
 {
     /// <summary>
-    /// The country around a walled town, view only: woods and lone trees and bushes (where a smooth noise says),
-    /// fields in strips of crop (wheat with haystacks, green barley, ploughed earth) with a hedge on a side or two.
-    /// Kept off the roads and water, away from the walls, the armies, the way from the army to the gate and the
-    /// camp. One static mesh. Numbers here.
+    /// The country around a walled town, view only: the map's hand-made decor (trees, bushes, fields; the map
+    /// editor, WarTrial.MapEditor) or, without one, generated woods, lone trees and bushes (where a smooth noise
+    /// says), off the roads and water, away from the walls, the armies, the army's way to the gate and the camp.
+    /// One mesh, rebuilt when the decor changes. Numbers here.
     /// </summary>
     public partial class WarTrial
     {
@@ -18,9 +18,6 @@ namespace HordeSimulator.War
         private const float SceneryScale = 46f;
         /// <summary>Noise above this: wood; a tree on this share of the spots there.</summary>
         private const float WoodLevel = 0.64f, WoodFill = 0.5f;
-        /// <summary>Noise below this: fields (in blocks of FieldSize cells).</summary>
-        private const float FieldLevel = 0.42f;
-        private const int FieldSize = 14;
         /// <summary>Elsewhere in the open: a lone tree / a bush on this share of the spots.</summary>
         private const float LoneTree = 0.025f, Bush = 0.03f;
         /// <summary>Kept clear: this near (cells) the walls, the regiments, the army's way to the gate, the camp.</summary>
@@ -41,9 +38,52 @@ namespace HordeSimulator.War
         private static readonly Color EarthDark = new Color(0.47f, 0.36f, 0.26f);
         private static readonly Color Hay = new Color(0.82f, 0.7f, 0.42f);
 
+        /// <summary>The country: the map's hand-made decor if it has one, else generated trees and bushes.</summary>
         private void BuildScenery()
         {
             if (_sim.TownSide == null || _city == null) return;
+            if (_decor == null) _sceneryAuto = GenerateProps();
+            RebuildSceneryMesh();
+        }
+
+        private List<DecorProp> _sceneryAuto;
+
+        /// <summary>Draws the props and fields (the decor's, or the generated ones) as one mesh, replacing the old one.</summary>
+        private void RebuildSceneryMesh()
+        {
+            var props = _decor != null ? _decor.props : _sceneryAuto;
+            var fields = _decor != null ? _decor.fields : null;
+            var b = new SoldierMeshes.Builder();
+            if (fields != null) foreach (var f in fields) Field(b, f);
+            if (props != null)
+                foreach (var pr in props)
+                {
+                    var at = new Vector3(pr.x, 0f, pr.z);
+                    if (pr.kind == 0) Tree(b, at, pr.scale, pr.yaw);
+                    else Shrub(b, at, pr.scale, pr.yaw);
+                }
+            if (_sceneryMesh != null) Destroy(_sceneryMesh);
+            _sceneryMesh = b.V.Count > 0 ? b.Build("Scenery") : null;
+            if (_sceneryGo == null)
+            {
+                _sceneryGo = new GameObject("Scenery");
+                _sceneryGo.transform.SetParent(_root.transform, false);
+                _sceneryGo.AddComponent<MeshFilter>();
+                var mr = _sceneryGo.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _fortMat;
+                mr.shadowCastingMode = ShadowCastingMode.On;
+            }
+            _sceneryGo.GetComponent<MeshFilter>().sharedMesh = _sceneryMesh;
+        }
+
+        /// <summary>
+        /// Generated country: woods where a smooth noise is high, lone trees and bushes elsewhere, off the roads and
+        /// water, away from the walls, the armies, the army's way to the gate and the camp.
+        /// </summary>
+        private List<DecorProp> GenerateProps()
+        {
+            var list = new List<DecorProp>();
+            if (_sim.TownSide == null) return list;
             var wallDist = WallDistance((int)ClearOfWalls + 1);
             float2 army = 0f;
             int n = 0;
@@ -68,42 +108,21 @@ namespace HordeSimulator.War
                 return true;
             }
 
-            var b = new SoldierMeshes.Builder();
             var rng = new Unity.Mathematics.Random(0x5EEDu);
-            // fields first (in blocks), then trees and bushes on what is left
-            var taken = new HashSet<int>();
-            for (int bz = 0; bz < _w / FieldSize; bz++)
-            for (int bx = 0; bx < _w / FieldSize; bx++)
-            {
-                var mid = new float2((bx + 0.5f) * FieldSize, (bz + 0.5f) * FieldSize);
-                if (Noise(mid) > FieldLevel) continue;
-                float h = FieldSize * 0.42f;
-                if (!Free(mid) || !Free(mid + new float2(h, h)) || !Free(mid - new float2(h, h)) || !Free(mid + new float2(h, -h)) || !Free(mid + new float2(-h, h))) continue;
-                Field(b, mid, ref rng);
-                taken.Add(bz * 10000 + bx);
-            }
             for (int z = 0; z < _w; z += 3)
             for (int x = 0; x < _w; x += 3)
             {
                 var p = new float2(x + rng.NextFloat(0f, 3f), z + rng.NextFloat(0f, 3f));
-                if (taken.Contains((z / FieldSize) * 10000 + x / FieldSize)) continue;
                 float noise = Noise(p);
                 float roll = rng.NextFloat();
                 if (noise > WoodLevel ? roll < WoodFill : roll < LoneTree)
                 {
-                    if (Free(p)) Tree(b, new Vector3(p.x, 0f, p.y), rng.NextFloat(0.85f, 1.45f), rng.NextFloat(0f, 90f), ref rng);
+                    if (Free(p)) list.Add(new DecorProp { kind = 0, x = p.x, z = p.y, yaw = rng.NextFloat(0f, 90f), scale = rng.NextFloat(0.85f, 1.45f) });
                 }
                 else if (roll < LoneTree + Bush && Free(p))
-                    Shrub(b, new Vector3(p.x, 0f, p.y), rng.NextFloat(0.7f, 1.2f), rng.NextFloat(0f, 90f));
+                    list.Add(new DecorProp { kind = 1, x = p.x, z = p.y, yaw = rng.NextFloat(0f, 90f), scale = rng.NextFloat(0.7f, 1.2f) });
             }
-            if (b.V.Count == 0) return;
-            _sceneryMesh = b.Build("Scenery");
-            _sceneryGo = new GameObject("Scenery");
-            _sceneryGo.transform.SetParent(_root.transform, false);
-            _sceneryGo.AddComponent<MeshFilter>().sharedMesh = _sceneryMesh;
-            var mr = _sceneryGo.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = _fortMat;
-            mr.shadowCastingMode = ShadowCastingMode.On;
+            return list;
         }
 
         private void DestroyScenery()
@@ -166,11 +185,11 @@ namespace HordeSimulator.War
             }
         }
 
-        /// <summary>A broadleaf tree: a trunk, a crown of three turned blocks in two greens.</summary>
-        private static void Tree(SoldierMeshes.Builder b, Vector3 at, float s, float yaw, ref Unity.Mathematics.Random rng)
+        /// <summary>A broadleaf tree: a trunk, a crown of three turned blocks in two greens (which, by its place).</summary>
+        private static void Tree(SoldierMeshes.Builder b, Vector3 at, float s, float yaw)
         {
             b.Box(at + Vector3.up * 0.55f * s, new Vector3(0.22f, 1.1f, 0.22f) * s, new Vector3(0f, yaw, 0f), Bark);
-            var crown = rng.NextFloat() < 0.5f ? Leaf : LeafDark;
+            var crown = ((int)(at.x * 7f + at.z * 13f) & 1) == 0 ? Leaf : LeafDark;
             b.Box(at + Vector3.up * 1.45f * s, new Vector3(1.5f, 1.0f, 1.5f) * s, new Vector3(0f, yaw, 0f), crown);
             b.Box(at + Vector3.up * 1.55f * s, new Vector3(1.25f, 1.05f, 1.25f) * s, new Vector3(0f, yaw + 45f, 0f), crown == Leaf ? LeafDark : Leaf);
             b.Box(at + Vector3.up * 2.15f * s, new Vector3(0.9f, 0.6f, 0.9f) * s, new Vector3(0f, yaw + 20f, 0f), LeafLight);
@@ -183,37 +202,38 @@ namespace HordeSimulator.War
             b.Box(at + Vector3.up * 0.4f * s, new Vector3(0.6f, 0.35f, 0.6f) * s, new Vector3(0f, yaw + 40f, 0f), Leaf);
         }
 
-        /// <summary>A field: strips of one crop across a block (turned a little), haystacks on wheat, a hedge on a side or two.</summary>
-        private static void Field(SoldierMeshes.Builder b, float2 mid, ref Unity.Mathematics.Random rng)
+        /// <summary>
+        /// A field as drawn: a flat bed of the crop over the whole rectangle, strips (furrows) along its longer side
+        /// a shade darker, a few haystacks on wheat. Straight, no gaps: fields side by side make a patchwork.
+        /// </summary>
+        private static void Field(SoldierMeshes.Builder b, DecorField f)
         {
-            float yaw = rng.NextFloat(-25f, 25f);
-            var rot = Quaternion.Euler(0f, yaw, 0f);
-            float size = FieldSize * 0.97f; // the next field almost touching: a patchwork
-            int kind = rng.NextInt(3); // 0 wheat, 1 barley, 2 ploughed
-            var a = kind == 0 ? Wheat : kind == 1 ? Barley : Earth;
-            var c = kind == 0 ? WheatDark : kind == 1 ? Color.Lerp(Barley, LeafDark, 0.35f) : EarthDark;
-            var at = new Vector3(mid.x, 0f, mid.y);
-            const int strips = 8;
-            for (int k = 0; k < strips; k++)
+            float x0 = math.min(f.x0, f.x1), x1 = math.max(f.x0, f.x1), z0 = math.min(f.z0, f.z1), z1 = math.max(f.z0, f.z1);
+            float w = x1 - x0, d = z1 - z0;
+            if (w < 1f || d < 1f) return;
+            var a = f.crop == 0 ? Wheat : f.crop == 1 ? Barley : Earth;
+            var c = f.crop == 0 ? WheatDark : f.crop == 1 ? Color.Lerp(Barley, LeafDark, 0.35f) : EarthDark;
+            var mid = new Vector3((x0 + x1) * 0.5f, 0f, (z0 + z1) * 0.5f);
+            b.Box(mid + Vector3.up * 0.03f, new Vector3(w, 0.06f, d), Vector3.zero, a);
+            bool alongX = w >= d;
+            float across = alongX ? d : w;
+            int strips = math.max(2, (int)(across / 1.2f));
+            for (int k = 0; k < strips; k += 2)
             {
-                float off = (k - (strips - 1) * 0.5f) * size / strips;
-                float hgt = kind == 2 ? 0.04f : 0.12f;
-                b.Box(at + rot * new Vector3(off, hgt * 0.5f, 0f), new Vector3(size / strips * 0.92f, hgt, size), new Vector3(0f, yaw, 0f), k % 2 == 0 ? a : c);
+                float off = (k + 0.5f) / strips * across - across * 0.5f;
+                var at = mid + (alongX ? new Vector3(0f, 0.07f, off) : new Vector3(off, 0.07f, 0f));
+                b.Box(at, alongX ? new Vector3(w, 0.02f, across / strips) : new Vector3(across / strips, 0.02f, d), Vector3.zero, c);
             }
-            if (kind == 0)
-                for (int k = 0; k < 3; k++)
-                {
-                    var p = at + rot * new Vector3(rng.NextFloat(-size * 0.35f, size * 0.35f), 0f, rng.NextFloat(-size * 0.35f, size * 0.35f));
-                    b.Box(p + Vector3.up * 0.35f, new Vector3(0.75f, 0.7f, 0.75f), new Vector3(0f, rng.NextFloat(0f, 90f), 0f), Hay);
-                    b.Box(p + Vector3.up * 0.8f, new Vector3(0.45f, 0.35f, 0.45f), new Vector3(0f, rng.NextFloat(0f, 90f), 0f), Hay);
-                }
-            // a hedge along one side, sometimes two
-            int sides = rng.NextInt(1, 3);
-            for (int k = 0; k < sides; k++)
+            if (f.crop == 0)
             {
-                var dir = k == 0 ? new Vector3(size * 0.5f + 0.4f, 0f, 0f) : new Vector3(0f, 0f, size * 0.5f + 0.4f);
-                var len = k == 0 ? new Vector3(0.5f, 0.55f, size) : new Vector3(size, 0.55f, 0.5f);
-                b.Box(at + rot * dir + Vector3.up * 0.27f, len, new Vector3(0f, yaw, 0f), LeafDark);
+                int stacks = math.clamp((int)(w * d / 60f), 1, 6);
+                for (int k = 0; k < stacks; k++)
+                {
+                    uint h = (uint)(k * 2654435761u + (uint)(x0 * 73f) + (uint)(z0 * 151f));
+                    var p = new Vector3(x0 + (h % 1000) / 1000f * w, 0f, z0 + ((h / 1000) % 1000) / 1000f * d);
+                    b.Box(p + Vector3.up * 0.4f, new Vector3(0.9f, 0.8f, 0.9f), new Vector3(0f, h % 90, 0f), Hay);
+                    b.Box(p + Vector3.up * 0.95f, new Vector3(0.55f, 0.4f, 0.55f), new Vector3(0f, (h / 7) % 90, 0f), Hay);
+                }
             }
         }
     }

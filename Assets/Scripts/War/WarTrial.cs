@@ -173,6 +173,7 @@ namespace HordeSimulator.War
             for (int b = 0; b < _city.Buildings.Count; b++)
                 if (_city.Buildings[b].Fortification != Fortification.None) CityView.Hidden.Add(b);
             // a walled town: the modern buildings out in the country go, their ground open fields (WarTrial.Countryside)
+            LoadDecor();
             var cleared = ClearCountryside();
             CityView.HiddenVersion++; // redraw the plain city (no safe-zone colours)
             StrategyCameraController.RightButtonPans = false;
@@ -758,6 +759,7 @@ namespace HordeSimulator.War
 
         private void HandleInput()
         {
+            if (EditorInput()) return; // the map editor (F2) has the mouse (WarTrial.MapEditor)
             var kb = Keyboard.current;
             bool blocked = StrategyCameraController.HotkeysBlocked();
             if (kb != null && !blocked)
@@ -1740,6 +1742,7 @@ namespace HordeSimulator.War
 
             CivilianLabels(cam);
             CivilianPanel(sw);
+            EditorPanel(sw);
 
             // left panel
             var panel = new Rect(12f, 12f, 380f, 318f);
@@ -1756,7 +1759,7 @@ namespace HordeSimulator.War
             if (GUILayout.Button(_sim.Structures.Count > 0 ? (_player == 0 ? "Saldır" : "Savun") : "Taraf değiştir", GUILayout.Width(110f))) SwitchSide();
             GUILayout.EndHorizontal();
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · F2: harita düzenleyici · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // news (a commander fell, a new one named)
