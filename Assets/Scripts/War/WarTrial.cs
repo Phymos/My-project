@@ -172,13 +172,15 @@ namespace HordeSimulator.War
             CityView.Hidden.Clear();
             for (int b = 0; b < _city.Buildings.Count; b++)
                 if (_city.Buildings[b].Fortification != Fortification.None) CityView.Hidden.Add(b);
+            // a walled town: the modern buildings out in the country go, their ground open fields (WarTrial.Countryside)
+            var cleared = ClearCountryside();
             CityView.HiddenVersion++; // redraw the plain city (no safe-zone colours)
             StrategyCameraController.RightButtonPans = false;
 
             var walk = new bool[_w * _w];
             bool forts = _city.Fort != null;
             for (int i = 0; i < walk.Length; i++)
-                walk[i] = CellTypes.IsWalkable((CellType)_city.Cells[i]) && (!forts || _city.Fort[i] == 0);
+                walk[i] = (CellTypes.IsWalkable((CellType)_city.Cells[i]) || (cleared != null && cleared[i])) && (!forts || _city.Fort[i] == 0);
             _sim = new WarSim(walk, _w, _w);
             if (forts) AddFortifications();
             Deploy(walk);
@@ -614,23 +616,40 @@ namespace HordeSimulator.War
                 _sim.AddRegiment(team, army[k].Type, army[k].Men, _simSnap(spots[k]), face, army[k].Files);
         }
 
-        /// <summary>Where each regiment of an army in rows stands (six abreast, the rows going back from c).</summary>
+        /// <summary>
+        /// Where each regiment of an army in rows stands: six abreast, each as wide as it is (a few cells between),
+        /// the rows going back from c each as deep as its deepest regiment: one close-packed battle line.
+        /// </summary>
         private static List<float2> ArrayLayout(List<RegimentSpec> army, float2 c, float2 face)
         {
             var right = new float2(face.y, -face.x);
             const int perRow = 6;
-            float slot = 0f;
-            foreach (var r in army) slot = math.max(slot, SpotRoom(r));
+            const float gap = 3f, rowGap = 6f;
             var l = new List<float2>(army.Count);
-            for (int k = 0; k < army.Count; k++)
+            float back = 0f;
+            for (int start = 0; start < army.Count; start += perRow)
             {
-                int row = k / perRow, col = k % perRow;
-                int inRow = math.min(perRow, army.Count - row * perRow);
-                float x = (col - (inRow - 1) * 0.5f) * slot;
-                l.Add(c + right * x - face * row * slot * 0.8f);
+                int end = math.min(army.Count, start + perRow);
+                float rowWidth = 0f, depth = 0f;
+                for (int k = start; k < end; k++)
+                {
+                    rowWidth += Width(army[k]) + (k > start ? gap : 0f);
+                    depth = math.max(depth, Depth(army[k]));
+                }
+                float x = -rowWidth * 0.5f;
+                for (int k = start; k < end; k++)
+                {
+                    float w = Width(army[k]);
+                    l.Add(c + right * (x + w * 0.5f) - face * back);
+                    x += w + gap;
+                }
+                back += depth + rowGap;
             }
             return l;
         }
+
+        private static float Width(RegimentSpec r) => UnitStats.IsEngine(r.Type) ? 6f : r.Files * UnitStats.For(r.Type).Spacing;
+        private static float Depth(RegimentSpec r) => UnitStats.IsEngine(r.Type) ? 6f : math.ceil(r.Men / (float)math.max(1, r.Files)) * UnitStats.For(r.Type).Spacing;
 
         /// <summary>
         /// Where the attackers' array goes: out from the gate along the way it faces, as far as it fits (at most
@@ -643,7 +662,7 @@ namespace HordeSimulator.War
             float2 best = gate + outward * near;
             float bestScore = -1f;
             fit = 0f;
-            for (float d = far; d >= near; d -= 5f)
+            for (float d = near; d <= far; d += 5f) // as near the walls as fits (out of a catapult's reach)
             foreach (float lat in new[] { 0f, 20f, -20f, 40f, -40f, 60f, -60f })
             {
                 var c = gate + outward * d + side * lat;
