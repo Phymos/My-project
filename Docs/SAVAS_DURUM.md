@@ -261,6 +261,8 @@ Temel ölçüler:
   - İç kapılar açık: iki yanı da şehrin içinde olan kapılar (Rothenburg'un iç sur halkası) savaş başında açılıyor (`Structure.Inner`); savunanın cephesi ya da saldıranın hedefi sayılmıyor. Önceden savunanın kuzeydeki bölükleri güney kapısına hiç ulaşamıyor, okçular sura çıkamıyordu.
   - Bir kapı cephesine en çok 4 bölük (kule 2, gedik 3); fazlası geride hazırda.
   - Nöbet her 8 sur yerinde bir (~1250 kişi).
+- **Sur dışı kır** (`WarTrial.Countryside.cs`): savaşta surların dışındaki modern binalar kaldırılıyor, yerleri açık arazi; surlara 18 hücre yakın küçük evler (60 hücreden küçük) kalıyor. Tarihi harita yapmanın ilk adımı. Saldıranın düzeni sıkı (bölükler kendi genişliğinde, 3 hücre arayla) ve sura sığdığı en yakın yerde (85 hücreden başlayarak).
+- **Ölçek denemesi (uygulanmadı):** `CityMapService.MetersPerCell` 2,5 → 3,25 ile şehir ~%23 küçülüyor, ordu şehre göre belirgin büyük görünüyor (Rothenburg: 118 sur parçası, 3093 sivil). Bütün oyunu etkilediği için geri alındı; karar bekliyor. Sokaklar daralır, bölüklerin sokak davranışı yeniden denenmeli.
 - **Bilinen:** Rothenburg'da birkaç savunan bölüğü (kuzeyde) hâlâ ana kapıya ulaşamıyor (başka bir kapalı geçit olabilir). Banliyö olan yanlarda bölükler binaların arasına sıkışabiliyor.
 - **Savunan YZ elle denenmedi:** yalnızca başsız testler var (düz duvar + kapı). Rothenburg'da sur seçimi, çıkış ve görünüm (diş, çatı, parçalar) oyunda görülmedi.
 - **Savunan YZ yalnızca askerleri yönetiyor:** barikat, onarım ve milis kullanmıyor (istendiği gibi, şimdilik). Tek kapıya odaklanıyor; aynı anda iki kapıdan saldırıda ikinciyi yalnızca yedek karşılıyor.
