@@ -28,6 +28,8 @@ namespace HordeSimulator.War
         public const float NeedGate = 0.8f, NeedTower = 0.9f, NeedBreach = 1.0f;
         /// <summary>The front most threatened (the main gate) always keeps at least this share of the foot.</summary>
         public const float MainGateShare = 0.25f;
+        /// <summary>Most regiments a front takes (the room behind a gate, on a wall by a tower, in a breach); the rest wait back.</summary>
+        public const int MaxGateRegiments = 4, MaxTowerRegiments = 2, MaxBreachRegiments = 3;
         /// <summary>A front gives men back only when it has this much more than it needs (no running to and fro).</summary>
         public const float ReleaseSlack = 1.15f;
         /// <summary>An enemy siege tower this near (cells) its dock on our wall is a front of its own (men go up to meet it).</summary>

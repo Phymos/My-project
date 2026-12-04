@@ -226,7 +226,7 @@ namespace HordeSimulator.War
         {
             var l = new List<Front>();
             foreach (var st in Structures)
-                if (st.Kind == Fortification.Gate && st.Team == team)
+                if (st.Kind == Fortification.Gate && st.Team == team && !st.Inner)
                     l.Add(new Front { Key = st.Id, Kind = FrontKind.Gate, Gate = st, Point = st.Center, In = InDir(plan, st) });
             bool towerFront = false;
             foreach (var t in Regiments)
@@ -378,6 +378,7 @@ namespace HordeSimulator.War
                 {
                     var s = f.Men[0];
                     bool spare = f.Need <= 0.5f ? f != main : f.Have - s.Alive >= f.Need * DefenseRules.ReleaseSlack;
+                    if (f.Men.Count > MaxRegiments(f)) spare = true; // no room for more there
                     if (!spare) break;
                     f.Men.RemoveAt(0);
                     f.Have -= s.Alive;
@@ -389,7 +390,7 @@ namespace HordeSimulator.War
                 Front worst = null;
                 float gap = 0f;
                 foreach (var f in fronts)
-                    if (f.Need - f.Have > gap) { gap = f.Need - f.Have; worst = f; }
+                    if (f.Need - f.Have > gap && f.Men.Count < MaxRegiments(f)) { gap = f.Need - f.Have; worst = f; }
                 if (worst == null) break;
                 Regiment pick = null;
                 float bd = float.MaxValue;
@@ -412,6 +413,9 @@ namespace HordeSimulator.War
             }
             return free;
         }
+
+        private static int MaxRegiments(Front f) =>
+            f.Kind == FrontKind.Gate ? DefenseRules.MaxGateRegiments : f.Kind == FrontKind.Tower ? DefenseRules.MaxTowerRegiments : DefenseRules.MaxBreachRegiments;
 
         private Front FrontOf(int team, Regiment r, List<Front> fronts)
         {

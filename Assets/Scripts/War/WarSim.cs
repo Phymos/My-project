@@ -69,6 +69,7 @@ namespace HordeSimulator.War
             public float Hp, MaxHp;       // gates
             public bool Broken;
             public bool Open;             // gates: standing open on purpose (walkable), see WarSim.Gates
+            public bool Inner;            // gates: of an inner ring of walls (town on both sides): no front, no target
             public bool WantOpen;         // gates: being opened (true) or shut (false)
             public float OpenFrac;        // gates: 0 shut .. 1 open
             public int Garrison = -1;     // regiment standing on it
@@ -1628,7 +1629,7 @@ namespace HordeSimulator.War
             float bd = float.MaxValue;
             foreach (var st in Structures)
             {
-                if (st.Kind != HordeSimulator.Map.Fortification.Gate || st.Broken || st.Team == team) continue;
+                if (st.Kind != HordeSimulator.Map.Fortification.Gate || st.Broken || st.Inner || st.Team == team) continue;
                 float d = math.distancesq(st.Center, c);
                 if (d < bd) { bd = d; best = st; }
             }

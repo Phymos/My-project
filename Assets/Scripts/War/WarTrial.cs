@@ -186,6 +186,7 @@ namespace HordeSimulator.War
             if (forts && _sim.DefensePlans[0] != null) SetupWatch();
             _sim.Build();
             if (_sim.Structures.Count > 0) _sim.AttackHold = DefenseRules.AttackHold;
+            OpenInnerGates(walk);
             // the town's men take up their posts at once (archers to the walls, the gate manned, the reserve back)
             if (_sim.ArrangeDefense(0)) Toast("Savunma dizildi: okçular sura, kapıya yetecek kadar adam, yedek geride");
             _player = 0;
@@ -312,8 +313,14 @@ namespace HordeSimulator.War
 
             // a town gate: open ground inside the ring on one side of its door, open country on the other. The
             // outer gate of a double gate leads into the walled yard between the two (inside, but small)
+            float2 townMid = 0f;
+            int townN = 0;
+            for (int c = 0; c < inside.Length; c++) if (inside[c] && walk[c]) { townMid += new float2(c % _w + 0.5f, c / _w + 0.5f); townN++; }
+            townMid = townN > 0 ? townMid / townN : new float2(_w * 0.5f);
+            var attackers = ArmyOf(1, true);
             WarSim.Structure best = null;
-            int bestScore = 0;
+            float bestScore = 0f;
+            float2 bestArray = 0f, bestOut = 0f;
             List<(int cell, int steps)> bestCountry = null, bestTown = null;
             foreach (var st in _sim.Structures)
             {
@@ -325,24 +332,26 @@ namespace HordeSimulator.War
                 country.RemoveAll(e => inside[e.cell]);
                 var town = Region(inSeeds, walk, 160);
                 town.RemoveAll(e => !inside[e.cell]);
-                int score = math.min(country.Count, town.Count * 2);
+                int room = math.min(country.Count, town.Count * 2);
+                if (room < 1500) continue;
+                // the gate whose country has open fields for the attackers' array counts most (not suburbs)
+                var outDir = math.normalizesafe(st.Center - townMid, new float2(0f, -1f));
+                var at = ArrayPlace(attackers, st.Center, outDir, 85f, 150f, out float fit);
+                float score = room * (0.25f + fit * fit);
                 if (score <= bestScore) continue;
                 bestScore = score;
                 best = st;
                 bestCountry = country;
                 bestTown = town;
+                bestArray = at;
+                bestOut = outDir;
             }
-            if (best == null || bestScore < 1500) return false;
+            if (best == null) return false;
             // each army stays on its own side of the wall: the defenders in the streets behind the gate, the
             // attackers well out in the open country with room to form up and approach
             // the attackers out of a catapult's reach of the walls (80 cells), so the town has time to get ready:
             // one battle array in rows before the gate, out along the way it faces
-            float2 townMid = 0f;
-            int townN = 0;
-            for (int c = 0; c < inside.Length; c++) if (inside[c] && walk[c]) { townMid += new float2(c % _w + 0.5f, c / _w + 0.5f); townN++; }
-            var outward = townN > 0 ? math.normalizesafe(best.Center - townMid / townN, new float2(0f, -1f)) : new float2(0f, -1f);
-            var arrayAt = ArrayPlace(ArmyOf(1, true), best.Center, outward, 85f, 150f);
-            PlaceArmy(1, arrayAt, -outward, true);
+            PlaceArmy(1, bestArray, -bestOut, true);
             PlaceArmyIn(0, bestTown, open, 8, 160, best.Center);
             SetupDefensePlan(best, inside);
             return true;
@@ -425,6 +434,24 @@ namespace HordeSimulator.War
         }
 
         /// <summary>The open cells touching the gate (edge neighbours), split into the town side and the country side.</summary>
+        /// <summary>
+        /// The gates of an inner ring of walls (town on both sides) stand open: the defenders must be able to cross
+        /// their own town. Only the gates out to the country stay shut. (They can still be shut with O.)
+        /// </summary>
+        private void OpenInnerGates(bool[] walk)
+        {
+            var inside = _sim.TownSide;
+            if (inside == null) return;
+            foreach (var st in _sim.Structures)
+            {
+                if (st.Kind != Fortification.Gate) continue;
+                GateSides(st, walk, inside, out var ins, out var outs);
+                if (ins.Count == 0 || outs.Count > 0) continue;
+                st.Inner = true;
+                _sim.OrderGate(st, true);
+            }
+        }
+
         private void GateSides(WarSim.Structure gate, bool[] walk, bool[] inside, out List<int> inSeeds, out List<int> outSeeds)
         {
             var ins = new List<int>();
@@ -610,11 +637,12 @@ namespace HordeSimulator.War
         /// `far` cells, not nearer than `near`), with every regiment's place inside the map and on open ground
         /// (a little to either side if straight out does not fit). The first that fits from the far end in.
         /// </summary>
-        private float2 ArrayPlace(List<RegimentSpec> army, float2 gate, float2 outward, float near, float far)
+        private float2 ArrayPlace(List<RegimentSpec> army, float2 gate, float2 outward, float near, float far, out float fit)
         {
             var side = new float2(-outward.y, outward.x);
             float2 best = gate + outward * near;
             float bestScore = -1f;
+            fit = 0f;
             for (float d = far; d >= near; d -= 5f)
             foreach (float lat in new[] { 0f, 20f, -20f, 40f, -40f, 60f, -60f })
             {
@@ -628,9 +656,10 @@ namespace HordeSimulator.War
                 }
                 if (ok < 0f) continue;
                 float score = ok / spots.Count;
-                if (score >= 0.85f) return c;
+                if (score >= 0.9f) { fit = score; return c; }
                 if (score > bestScore) { bestScore = score; best = c; }
             }
+            fit = math.max(0f, bestScore);
             return best;
         }
 
@@ -638,13 +667,13 @@ namespace HordeSimulator.War
         private bool OpenRoom(float2 p)
         {
             int n = 0, open = 0;
-            for (int dz = -4; dz <= 4; dz += 2)
-            for (int dx = -4; dx <= 4; dx += 2)
+            for (int dz = -8; dz <= 8; dz += 2)
+            for (int dx = -8; dx <= 8; dx += 2)
             {
                 n++;
                 if (_sim.Walkable(p + new float2(dx, dz))) open++;
             }
-            return open >= n * 0.7f;
+            return open >= n * 0.92f; // a field, not yards between houses
         }
 
         private float2 _simSnap(float2 p)
