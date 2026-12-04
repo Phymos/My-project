@@ -37,17 +37,17 @@ namespace HordeSimulator.War
             UnitType.Shield => new UnitStats
             {
                 Health = 100f, Attack = 9f, AttackCooldown = 1.1f, Reach = 0.55f, Speed = 1.3f, Mass = 1.4f,
-                FrontBlock = 0.65f, Spacing = 0.42f, VsCavalry = 1f, ChargeBonus = 1f
+                FrontBlock = 0.65f, Spacing = 0.50f, VsCavalry = 1f, ChargeBonus = 1f
             },
             UnitType.Spear => new UnitStats
             {
                 Health = 90f, Attack = 11f, AttackCooldown = 1.2f, Reach = 0.85f, Speed = 1.35f, Mass = 1.1f,
-                FrontBlock = 0.2f, Spacing = 0.42f, VsCavalry = 2.5f, ChargeBonus = 1f
+                FrontBlock = 0.2f, Spacing = 0.50f, VsCavalry = 2.5f, ChargeBonus = 1f
             },
             UnitType.Archer => new UnitStats
             {
                 Health = 70f, Attack = 5f, AttackCooldown = 1.4f, Reach = 0.5f, Speed = 1.4f, Mass = 0.9f,
-                FrontBlock = 0f, Spacing = 0.5f, Range = 24f, ShootCooldown = 3.5f, ArrowDamage = 14f,
+                FrontBlock = 0f, Spacing = 0.6f, Range = 24f, ShootCooldown = 3.5f, ArrowDamage = 14f,
                 VsCavalry = 1f, ChargeBonus = 1f
             },
             // a battering ram: a roofed wagon with an iron-headed log, pushed by its crew (the crew are the
@@ -73,12 +73,12 @@ namespace HordeSimulator.War
             UnitType.Militia => new UnitStats
             {
                 Health = 50f, Attack = 4.5f, AttackCooldown = 1.2f, Reach = 0.55f, Speed = 1.3f, Mass = 0.9f,
-                FrontBlock = 0f, Spacing = 0.55f, VsCavalry = 1f, ChargeBonus = 1f
+                FrontBlock = 0f, Spacing = 0.65f, VsCavalry = 1f, ChargeBonus = 1f
             },
             _ => new UnitStats
             {
                 Health = 160f, Attack = 14f, AttackCooldown = 1.0f, Reach = 0.65f, Speed = 3.6f, Mass = 3.5f,
-                FrontBlock = 0.1f, Spacing = 0.8f, ChargeBonus = 3f, VsCavalry = 1f
+                FrontBlock = 0.1f, Spacing = 0.95f, ChargeBonus = 3f, VsCavalry = 1f
             }
         };
 

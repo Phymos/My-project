@@ -21,7 +21,7 @@ namespace HordeSimulator.War
         /// <summary>Most simulation steps a frame; past it the battle slows down instead of the frame rate collapsing.</summary>
         private const int MaxStepsPerFrame = 3;
         /// <summary>Soldiers and townsfolk are drawn this much larger than life (the simulation is not): a crowd reads as a crowd.</summary>
-        private const float FigureScale = 1.8f;
+        private const float FigureScale = 2.0f;
 
         private Matrix4x4[][] _bucket;
         private int[] _bucketCount;

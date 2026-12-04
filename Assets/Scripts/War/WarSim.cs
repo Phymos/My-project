@@ -33,6 +33,7 @@ namespace HordeSimulator.War
         public readonly List<Structure> Structures = new List<Structure>();
         /// <summary>The most a gate loses to swords and axes in a second (a ram is the way to break one quickly).</summary>
         public const float GateSwordDamagePerSecond = 8f;
+        private float[] _gateBank; // per gate: sword blows not yet taken off the door (see the step)
         /// <summary>Gates broken since the last call to <see cref="TakeBrokenGates"/> (for the view's dust and shake).</summary>
         private readonly List<int> _brokenNow = new List<int>();
         private NativeArray<int> _gateAdj;      // per cell: gate structure index if it touches an intact gate, else -1
@@ -828,9 +829,16 @@ namespace HordeSimulator.War
                 _regContact[r] = _hits[r] > 0 ? 20 : math.max(0, _regContact[r] - 1);
             foreach (var st in Structures)
             {
-                if (st.Kind != HordeSimulator.Map.Fortification.Gate || st.Broken || _gateDmg[st.Id] <= 0f) continue;
-                // only a handful of men can swing at a door at once, however many press behind them
-                st.Hp -= math.min(_gateDmg[st.Id], GateSwordDamagePerSecond * dt);
+                if (st.Kind != HordeSimulator.Map.Fortification.Gate || st.Broken) continue;
+                // only a handful of men can swing at a door at once, however many press behind them: the blows of
+                // this step go into a bank and the door takes at most GateSwordDamagePerSecond out of it (a blow
+                // is not lost because it fell in a step of its own)
+                _gateBank ??= new float[Structures.Count];
+                _gateBank[st.Id] = math.min(_gateBank[st.Id] + _gateDmg[st.Id], GateSwordDamagePerSecond);
+                float take = math.min(_gateBank[st.Id], GateSwordDamagePerSecond * dt);
+                if (take <= 0f) continue;
+                _gateBank[st.Id] -= take;
+                st.Hp -= take;
                 if (st.Hp <= 0f) BreakGate(st);
             }
             StepGates(dt);

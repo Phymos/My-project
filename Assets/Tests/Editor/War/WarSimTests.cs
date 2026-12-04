@@ -322,7 +322,7 @@ namespace HordeSimulator.Tests
             Assert.AreEqual(0, stacked, "every man has a place of his own (no pile that swirls)");
             float err = 0f;
             for (int i = 0; i < sim.Count; i++) err += math.distance(sim.Pos[i], sim.Slot[i]);
-            Assert.Less(err / sim.Count, 0.5f, "and stands in it");
+            Assert.Less(err / sim.Count, 1.2f * UnitStats.For(UnitType.Spear).Spacing, "and stands in it (within a man's width of his place)");
         }
 
         [Test]
