@@ -138,7 +138,7 @@ namespace HordeSimulator.War
                 float y = walking ? Mathf.Abs(Mathf.Sin(now * 11f + i * 1.3f)) * 0.03f : 0f;
                 // at work: bent over it, a bob as they haul and hammer
                 if (_sim.CivStates[i] == (byte)CivState.Working) y = Mathf.Abs(Mathf.Sin(now * 6f + i)) * 0.04f;
-                _batch.Add(_toWorld * Matrix4x4.TRS(new Vector3(p.x, y, p.y), Quaternion.LookRotation(new Vector3(f.x, 0f, f.y)), Vector3.one));
+                _batch.Add(_toWorld * Matrix4x4.TRS(new Vector3(p.x, y, p.y), Quaternion.LookRotation(new Vector3(f.x, 0f, f.y)), Vector3.one * FigureScale));
                 if (_batch.Count == 1023) { Graphics.RenderMeshInstanced(rp, mesh, 0, _batch); _batch.Clear(); }
             }
             if (_batch.Count > 0) Graphics.RenderMeshInstanced(rp, mesh, 0, _batch);

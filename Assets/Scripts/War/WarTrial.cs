@@ -335,8 +335,14 @@ namespace HordeSimulator.War
             if (best == null || bestScore < 1500) return false;
             // each army stays on its own side of the wall: the defenders in the streets behind the gate, the
             // attackers well out in the open country with room to form up and approach
-            // the attackers out of a catapult's reach of the walls (80 cells), so the town has time to get ready
-            PlaceArmyIn(1, bestCountry, open, 120, 180, best.Center);
+            // the attackers out of a catapult's reach of the walls (80 cells), so the town has time to get ready:
+            // one battle array in rows before the gate, out along the way it faces
+            float2 townMid = 0f;
+            int townN = 0;
+            for (int c = 0; c < inside.Length; c++) if (inside[c] && walk[c]) { townMid += new float2(c % _w + 0.5f, c / _w + 0.5f); townN++; }
+            var outward = townN > 0 ? math.normalizesafe(best.Center - townMid / townN, new float2(0f, -1f)) : new float2(0f, -1f);
+            var arrayAt = ArrayPlace(ArmyOf(1, true), best.Center, outward, 85f, 150f);
+            PlaceArmy(1, arrayAt, -outward, true);
             PlaceArmyIn(0, bestTown, open, 8, 160, best.Center);
             SetupDefensePlan(best, inside);
             return true;
@@ -484,6 +490,23 @@ namespace HordeSimulator.War
             return at;
         }
 
+        /// <summary>The roomiest open ground in the step band, out in front of the gate (the nearer the way it faces, the better).</summary>
+        private float2 PickOpenToward(List<(int cell, int steps)> side, int[] open, int minSteps, int maxSteps, float2 gate, float2 outward)
+        {
+            float best = -1f;
+            float2 at = 0f;
+            foreach (var (c, d) in side)
+            {
+                if (d < minSteps || d > maxSteps) continue;
+                var p = new float2(c % _w + 0.5f, c / _w + 0.5f);
+                float along = math.dot(math.normalizesafe(p - gate), outward);
+                if (along <= 0.3f) continue;
+                float score = open[c] * along * along;
+                if (score > best) { best = score; at = p; }
+            }
+            return best < 0f ? PickOpen(side, open, minSteps, maxSteps) : at;
+        }
+
         private int OpenAt(int[] open, float2 p)
         {
             int x = math.clamp((int)p.x, 0, _w - 1), z = math.clamp((int)p.y, 0, _w - 1);
@@ -559,18 +582,69 @@ namespace HordeSimulator.War
         private void PlaceArmy(int team, float2 c, float2 face, bool siege = false)
         {
             var army = ArmyOf(team, siege);
+            var spots = ArrayLayout(army, c, face);
+            for (int k = 0; k < army.Count; k++)
+                _sim.AddRegiment(team, army[k].Type, army[k].Men, _simSnap(spots[k]), face, army[k].Files);
+        }
+
+        /// <summary>Where each regiment of an army in rows stands (six abreast, the rows going back from c).</summary>
+        private static List<float2> ArrayLayout(List<RegimentSpec> army, float2 c, float2 face)
+        {
             var right = new float2(face.y, -face.x);
             const int perRow = 6;
             float slot = 0f;
             foreach (var r in army) slot = math.max(slot, SpotRoom(r));
+            var l = new List<float2>(army.Count);
             for (int k = 0; k < army.Count; k++)
             {
                 int row = k / perRow, col = k % perRow;
                 int inRow = math.min(perRow, army.Count - row * perRow);
                 float x = (col - (inRow - 1) * 0.5f) * slot;
-                var at = _simSnap(c + right * x - face * row * slot * 0.8f);
-                _sim.AddRegiment(team, army[k].Type, army[k].Men, at, face, army[k].Files);
+                l.Add(c + right * x - face * row * slot * 0.8f);
             }
+            return l;
+        }
+
+        /// <summary>
+        /// Where the attackers' array goes: out from the gate along the way it faces, as far as it fits (at most
+        /// `far` cells, not nearer than `near`), with every regiment's place inside the map and on open ground
+        /// (a little to either side if straight out does not fit). The first that fits from the far end in.
+        /// </summary>
+        private float2 ArrayPlace(List<RegimentSpec> army, float2 gate, float2 outward, float near, float far)
+        {
+            var side = new float2(-outward.y, outward.x);
+            float2 best = gate + outward * near;
+            float bestScore = -1f;
+            for (float d = far; d >= near; d -= 5f)
+            foreach (float lat in new[] { 0f, 20f, -20f, 40f, -40f, 60f, -60f })
+            {
+                var c = gate + outward * d + side * lat;
+                var spots = ArrayLayout(army, c, -outward);
+                float ok = 0f;
+                foreach (var p in spots)
+                {
+                    if (p.x < 8f || p.y < 8f || p.x > _w - 8f || p.y > _w - 8f) { ok = -1f; break; }
+                    if (_sim.Walkable(p) && OpenRoom(p)) ok += 1f;
+                }
+                if (ok < 0f) continue;
+                float score = ok / spots.Count;
+                if (score >= 0.85f) return c;
+                if (score > bestScore) { bestScore = score; best = c; }
+            }
+            return best;
+        }
+
+        /// <summary>Open ground around p, enough for a regiment to stand (not a lane between houses).</summary>
+        private bool OpenRoom(float2 p)
+        {
+            int n = 0, open = 0;
+            for (int dz = -4; dz <= 4; dz += 2)
+            for (int dx = -4; dx <= 4; dx += 2)
+            {
+                n++;
+                if (_sim.Walkable(p + new float2(dx, dz))) open++;
+            }
+            return open >= n * 0.7f;
         }
 
         private float2 _simSnap(float2 p)
@@ -1553,6 +1627,9 @@ namespace HordeSimulator.War
         private void OnGUI()
         {
             if (!HordeBridge.IsReady) return;
+#if UNITY_EDITOR
+            if (DevHideGui) return; // screenshots without the panels
+#endif
             GUI.depth = -10;
             EnsureStyles();
             _gui = Mathf.Max(0.75f, Screen.height / 1080f);

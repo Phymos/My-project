@@ -10,9 +10,9 @@ namespace HordeSimulator.War
     public partial class WarTrial
     {
         /// <summary>Soldiers per side (the engines' crews come on top).</summary>
-        private const int ArmyMen = 5000;
+        private const int ArmyMen = 8000;
         /// <summary>About this many men a regiment.</summary>
-        private const int RegimentMen = 400;
+        private const int RegimentMen = 500;
         /// <summary>Each side's mix: the share of its men of each kind.</summary>
         private static readonly (UnitType type, float share)[] ArmyMix =
         {

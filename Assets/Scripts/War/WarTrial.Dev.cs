@@ -19,11 +19,14 @@ namespace HordeSimulator.War
     public partial class WarTrial
     {
         public static string DevStatus = "idle";
+        /// <summary>No panels or banners on screen (for screenshots).</summary>
+        public static bool DevHideGui;
         private static WarDevDriver _dev;
 
         /// <summary>In play mode: load the bundled city `id`, start the trial; both sides AI if `aiBoth`; speed index 0..2.</summary>
-        public static void DevRun(string id = "rothenburg", bool aiBoth = true, int speed = 2)
+        public static void DevRun(string id = "rothenburg", bool aiBoth = true, int speed = 2, bool maximize = true)
         {
+            if (maximize) DevMaximize(true);
             if (_dev == null) _dev = new GameObject("WarDev").AddComponent<WarDevDriver>();
             _dev.Begin(id, aiBoth, speed);
         }
@@ -33,6 +36,13 @@ namespace HordeSimulator.War
         {
             if (_dev == null) _dev = new GameObject("WarDev").AddComponent<WarDevDriver>();
             _dev.Shots.Enqueue((path, focus, distance, pitch, yaw));
+        }
+
+        /// <summary>Maximise (or restore) the Game view: the editor's other windows, the Scene view above all, cost a lot of frame time.</summary>
+        public static void DevMaximize(bool on)
+        {
+            foreach (var w in Resources.FindObjectsOfTypeAll<UnityEditor.EditorWindow>())
+                if (w.GetType().Name == "GameView") w.maximized = on;
         }
 
         public static WarTrial DevTrial => FindAnyObjectByType<WarTrial>();
@@ -156,7 +166,9 @@ namespace HordeSimulator.War
                 return;
             }
             _shotFrame++;
-            if (_shotFrame == 6) ScreenCapture.CaptureScreenshot(_shot.path);
+            if (_shotFrame == 2) WarTrial.DevHideGui = true;
+            if (_shotFrame == 6) ScreenCapture.CaptureScreenshot(_shot.path, 2);
+            if (_shotFrame == 8) WarTrial.DevHideGui = false;
             if (_shotFrame >= 10)
             {
                 if (_saved.HasValue)

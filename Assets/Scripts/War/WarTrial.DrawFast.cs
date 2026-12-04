@@ -20,6 +20,8 @@ namespace HordeSimulator.War
         private const float ViewFar = 900f;
         /// <summary>Most simulation steps a frame; past it the battle slows down instead of the frame rate collapsing.</summary>
         private const int MaxStepsPerFrame = 3;
+        /// <summary>Soldiers and townsfolk are drawn this much larger than life (the simulation is not): a crowd reads as a crowd.</summary>
+        private const float FigureScale = 1.8f;
 
         private Matrix4x4[][] _bucket;
         private int[] _bucketCount;
@@ -110,7 +112,7 @@ namespace HordeSimulator.War
                 float lunge = fighting && attackCd[i] > UnitStats.For(type).AttackCooldown * 0.75f ? 0.07f : 0f;
                 var at = new Vector3(p.x + _worldOff.x, y, p.y + _worldOff.z) + fwd * lunge;
                 int b = teamOf[i] * looks + (int)look;
-                _bucket[b][_bucketCount[b]++] = Matrix4x4.TRS(at, Quaternion.LookRotation(fwd), Vector3.one);
+                _bucket[b][_bucketCount[b]++] = Matrix4x4.TRS(at, Quaternion.LookRotation(fwd), Vector3.one * FigureScale);
                 shown++;
             }
             var rpMen = rp;
@@ -137,7 +139,7 @@ namespace HordeSimulator.War
             {
                 var c = all[_corpseSeen];
                 float ang = (_corpseSeen * 137.5f) % 360f;
-                _corpseMat[c.team].Add(Matrix4x4.TRS(new Vector3(c.pos.x + _worldOff.x, 0f, c.pos.y + _worldOff.z), Quaternion.Euler(0f, ang, 0f), Vector3.one));
+                _corpseMat[c.team].Add(Matrix4x4.TRS(new Vector3(c.pos.x + _worldOff.x, 0f, c.pos.y + _worldOff.z), Quaternion.Euler(0f, ang, 0f), Vector3.one * FigureScale));
                 _corpsePos[c.team].Add(c.pos);
             }
             ViewRect(out var lo, out var hi);

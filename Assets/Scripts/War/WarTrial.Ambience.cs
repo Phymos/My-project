@@ -15,7 +15,7 @@ namespace HordeSimulator.War
     public partial class WarTrial
     {
         /// <summary>A watchman every this many wall places (three places a cell).</summary>
-        private const int WatchEvery = 4;
+        private const int WatchEvery = 8;
         /// <summary>The ring of walls is watched by this many regiments (by direction from the town's middle).</summary>
         private const int WatchSectors = 8;
         /// <summary>The camp: rows x tents a row, this far apart (cells), this far (cells) behind the attackers' army.</summary>
@@ -101,7 +101,17 @@ namespace HordeSimulator.War
             float2 gate = plan != null && plan.MainGate >= 0 && plan.MainGate < _sim.Structures.Count ? _sim.Structures[plan.MainGate].Center : new float2(_w * 0.5f);
             var back = math.normalizesafe(c - gate, new float2(0f, -1f));
             var side = new float2(-back.y, back.x);
+            // behind the army if there is room (not off the map), else beside it
             var mid = c + back * CampBehind;
+            int bestRoom = -1;
+            foreach (var cand in new[] { c + back * CampBehind, c + side * 90f, c - side * 90f, c + back * CampBehind * 0.5f + side * 60f, c + back * CampBehind * 0.5f - side * 60f })
+            {
+                int room = 0;
+                for (int row = 0; row < CampRows; row++)
+                for (int col = 0; col < CampCols; col++)
+                    if (OpenOutside(cand + back * (row * CampSpacing) + side * ((col - (CampCols - 1) * 0.5f) * CampSpacing), 2)) room++;
+                if (room > bestRoom) { bestRoom = room; mid = cand; }
+            }
             float yaw = math.degrees(math.atan2(back.x, back.y));
             var stripe = Color.Lerp(TeamColor[1], Canvas, 0.25f);
             var b = new SoldierMeshes.Builder();
