@@ -176,13 +176,16 @@ namespace HordeSimulator.War
             // a walled town: the modern buildings out in the country go, their ground open fields (WarTrial.Countryside)
             LoadDecor();
             var cleared = ClearCountryside();
-            CityView.HiddenVersion++; // redraw the plain city (no safe-zone colours)
             StrategyCameraController.RightButtonPans = false;
 
             var walk = new bool[_w * _w];
             bool forts = _city.Fort != null;
             for (int i = 0; i < walk.Length; i++)
                 walk[i] = (CellTypes.IsWalkable((CellType)_city.Cells[i]) || (cleared != null && cleared[i])) && (!forts || _city.Fort[i] == 0);
+            // the narrowest alleys a little wider (WarTrial.Alleys)
+            var widened = WidenAlleys(walk);
+            if (widened != null) for (int i = 0; i < walk.Length; i++) walk[i] |= widened[i];
+            CityView.HiddenVersion++; // redraw the plain city (no safe-zone colours, the cut houses)
             _sim = new WarSim(walk, _w, _w);
             if (forts) AddFortifications();
             Deploy(walk);
@@ -277,6 +280,7 @@ namespace HordeSimulator.War
             _wallsGo = null;
             if (_arrowMat != null) Destroy(_arrowMat);
             if (_selMat != null) Destroy(_selMat);
+            RestoreAlleys();
             CityView.Hidden.Clear();
             CityView.HiddenVersion++;
             if (HordeBridge.IsReady && HordeBridge.Game.Phase == GamePhase.Preparation)

@@ -173,6 +173,15 @@ Yavuz'un şikâyeti: dar sokakta kontrol zor, 2-3 bölük bir yerde sıkışıyo
 - Ölçüm (`roth_headless` deney düzeneği, Rothenburg sokakları, oyunsuz): 3 bölük merkeze, öncesi hiçbiri 150 sn'de varamıyordu, sonrası 97–128 sn'de hepsi vardı. Tek bölük: öncesi varamıyordu, sonrası 149 sn. Batıya 3 bölük: öncesi 0/3, sonrası 3/3. Oyunda (kapı önündeki yedekler merkeze): 3/3 vardı, hiçbir bölük surun dışında değil.
 - Açık: bekleyen savunma bölükleri dar doğu-batı sokaklarında 1-2 sıra derinlikte çok uzun hatlar halinde duruyor. Sokağa enine bakınca `FitFiles` hattı uzatıyor; sokak boyunca dönmeleri daha doğru olur.
 
+### Moral yumuşadı, bölük içi itme, geniş ara sokaklar (2026-12-05 akşam)
+Yavuz: moral bazen çok hızlı düşüyor; "şimdilik sadece çarpışırken yavaş yavaş azalsın, sonucu askerin gücünün düşmesi olsun". Sokaklar klostrofobik: seçenek 1 (küçük kasaba bölükleri + geniş ara sokaklar) denensin. Her adımdaki düzensizlik: bölük kendi askerlerini itiyor.
+- [x] **Moral v2** (`WarSim.Morale`): yalnızca göğüs göğüse çarpışırken düşüyor (`MeleeWear` 0,0055/sn: tamamen bitmesi ~3 dk çarpışma; surda ×0,6, savunanda ×0,8, milis ×1,3). Çarpışma dışında geri geliyor (0,01/sn, düşman 22 hücreden uzaksa 0,025/sn). Etkisi: `Might(r)` vuruş ve ok hasarını moral 0'da yarıya indiriyor (`_regMight` → `CombatJob`). Kaçma/toplanma ve kayıp/arkadan vurulma/sayıca ezilme şokları `RoutOn` (kapalı) arkasında duruyor. Saldıranın çekilmesi (`WithdrawIfBeaten`) kayba bağlı, aynen.
+- [x] **Bölük içi itme yumuşak** (`MoveJob`, `OwnRanksGive` 0,35): aynı bölükten iki asker çarpışma dışında birbirini %35 itiyor; yerini arayan bir asker bütün bloğu dalgalandırmıyor. Çarpışan ya da saf bozmuş (`Free`) askerde itme tam: çatışma hattındaki ezilme aynen.
+- [x] **Kasaba bölükleri 240 kişi** (`WarTrial.Armies`, `TownRegimentMen`): kuşatmada savunan aynı 8000 askeri 33 bölükte getiriyor (önceden 16 × 500). Saldıran 500'lük bölüklerle açık arazide.
+- [x] **Dar ara sokaklar genişledi** (`WarTrial.Alleys`): sur içinde 1–2 hücrelik sokaklar boyunca evlerin sokağa bakan bir sıra hücresi açılıyor; ev çizimi o hat boyunca düz kesiliyor (`ClipHalf`). Evin %40'tan azı kalacaksa ev kaldırılıyor. Rothenburg: 635 ev kırpıldı, 62 ev kalktı, 2726 hücre açıldı. Savaş bitince evlerin şekli geri konuyor (`RestoreAlleys`). Ana caddeler, meydanlar, sur dışı aynı.
+- Oyunda (Rothenburg, iki taraf YZ, 6 dk): hata yok; kayıplar savunan 91 / saldıran 2122, ortalama moral 0,99 / 0,91. Kaçan bölük yok. Denge yeniden bakılmalı (savunan çok rahat olabilir).
+- Testler: 62/62 (MoraleTests: eski kurallar `RoutOn = true` ile; yeni: çarpışmada yavaş düşüş, düşük moralde daha az öldürme).
+
 ### Sonra
 - [ ] Moral: komutan ölümü, Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.

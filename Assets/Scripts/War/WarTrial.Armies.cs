@@ -13,6 +13,9 @@ namespace HordeSimulator.War
         private const int ArmyMen = 8000;
         /// <summary>About this many men a regiment.</summary>
         private const int RegimentMen = 500;
+        /// <summary>The town's defenders in a siege fight in its streets: smaller regiments (about 240, a block of
+        /// ~22 m that fits an alley) - as many men, twice the regiments.</summary>
+        private const int TownRegimentMen = 240;
         /// <summary>Each side's mix: the share of its men of each kind.</summary>
         private static readonly (UnitType type, float share)[] ArmyMix =
         {
@@ -37,7 +40,8 @@ namespace HordeSimulator.War
             foreach (var (type, share) in ArmyMix)
             {
                 int men = (int)math.round(ArmyMen * share);
-                int n = math.max(1, (int)math.round(men / (float)RegimentMen));
+                int per = siege && team == 0 ? TownRegimentMen : RegimentMen;
+                int n = math.max(1, (int)math.round(men / (float)per));
                 var l = new List<RegimentSpec>();
                 for (int i = 0; i < n; i++)
                 {
