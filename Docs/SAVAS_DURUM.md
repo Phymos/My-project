@@ -194,6 +194,24 @@ Yavuz: bazı bölükler uzun ince hat, bazıları kare başlıyor; binanın içi
   - Testler: 66/66 (yeni `CommandTests`: aynı düşmana 4 bölük tek komut; 3 ayrı hedef 10 sn arayla sırayla; sınırsızken hepsi birden).
 - [x] **Asker boyu kameraya bağlı** (`WarTrial.DrawFast`, `FigureNear`/`FigureFar`): her yerde 1,5 kat (~2,9 m, Yavuz: "uzun") yerine yakında 1,1 kat (~2,1 m), evlerin alçaldığı aralıkta (kamera 40→110) 1,6 kata çıkıyor. Yakında sokak ve saflar doğal oranda, uzakta bölükler okunaklı.
 
+### Sur merdivenleri, boş surlar (2026-12-06)
+Yavuz: "surlardaki mızraklı ve okçuları sil, oyuncu kendi yerleştirmeli; surların yanlarına arada bir merdiven koy, askerler oradan çıksın, gerçek bir oyun gibi sura dizilsin. Şu an hem sura koymak zor hem ışınlanıyor gibi dümdüz diziliyorlar."
+- [x] **Merdivenler** (`WarSim.Stairs`): sur parçalarının (kule/kapı değil) şehir tarafında, 16 hücrede (~40 m) bir taş merdiven; sur boyunca 3 hücre uzanıyor, kapılara 8 hücreden yakın değil, dibi geniş yerler önce. Rothenburg: 58 merdiven. Çizim: `WarTrial.StairMeshes` (8 basamak + sahanlık, taş mesh'in içinde).
+- [x] **Tek tek çıkış**: sura gönderilen bölük en uygun merdivenin dibine yürüyor (yürüme + merdiven tepesinden hedefe uzaklık×2), adamlar 0,35 sn arayla (`StairGap`) 2 sn'de (`ClimbTime`) çıkıyor; önce çıkan en uzak yere gidiyor (arkadakilerin yerlerinden geçmesin). 250 kişilik okçu bölüğü ~90 sn'de tamamen yukarıda. Merdivendeki adam yükseklikle ve merdiven yönünde çiziliyor.
+- [x] **İniş de merdivenden**: suradaki bölüğe başka emir verilince her adam en yakın merdivene yürüyüp iniyor, sonra bölüğe katılıyor. Aynı sur hattında başka yere gönderilen bölük inmeden sur üstünden yürüyor.
+- [x] **Sur üstü yol** (`BuildWallGraph`, `MoveJob`): sur parçaları arasında komşuluk grafiği; adam yeri başka parçadaysa sıradaki parçayla birleşme noktasına yürüyor (kule köşesinde takılmıyor). İki yerden birleşen parçalarda (kapının iki yanı) düz gidiyor. Sur yıkılınca grafik yeniden kuruluyor.
+- [x] **Surlar başta boş**: oyuncu savunurken `ArrangeDefense(0, false)`: sura gidecek okçu/mızraklı bölükler merdiven dibinde, yerde bekliyor; nöbetçi hattı (`SetupWatch`) kaldırıldı. YZ savunurken de artık merdivenden çıkıyor (Rothenburg YZ-YZ, t=373: 415 savunan surda, hatasız).
+- [x] **Sura tıklamak kolay**: fare ışını önce sur tepesine çarpıyor (önceden zemine, surun ötesine düşüyordu; eğik kamerada 2–4 hücre kayma).
+- Testler: 67/67 (değişen: `Garrison_ClimbsTheWall_AndShootsFurther` tek tek çıkış/iniş; `Wall_TwoRegiments...` 80 sn; yeni `Wall_SentAlongIt_TheyWalkRoundTheTower`).
+- Açık: büyük bölük tek merdivenden yavaş çıkıyor (iki merdiven kullanmak düşünülebilir); merdivendeki adam vurulabiliyor ama yerdeki gibi itilmiyor; tırmanma sırasında savunanın kendi kuyruğu dar sokağı tıkayabilir.
+
+### Tasarım kararları (2026-12-06, Yavuz ile)
+Yavuz: "oyunun temeli tamam ama istediğim kadar eğlenceli değil; komut verip sadece izliyoruz." Anlaşılan sıra:
+1. **Kırılma geri gelecek ama yavaş**: yavaş erime bölüğü "sallanma"ya getirir (görünür işaret), kırılmayı bir olay tetikler (yandan/arkadan vurulma, sancak düşmesi, kapı/sur düşmesi, yanındakinin kaçması).
+2. **Komutan**: oyuncunun sahada doğrudan yönettiği bir komutan; yanındaki bölükleri tutar, sallananı toparlar, ölürse ordu sarsılır. "Nereye bakmalıyım?" sorusu.
+3. **Zamanlamalı hamleler**: kızgın yağ, okçulara "şimdi ateş", kapıdan çıkış, gedik barikatı gibi az sayıda, doğru anda kullanılan araçlar. "Ne zaman?" sorusu.
+4. Kriz anlarının görünmesi (ses, uyarı, kamera), denge ölçümü.
+
 ### Sonra
 - [ ] Moral: komutan ölümü, Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.
