@@ -253,6 +253,7 @@ namespace HordeSimulator.War
             _root = null;
             _orderLines.Clear();
             if (_soldierMat != null) Destroy(_soldierMat);
+            DestroyFarView();
             if (_fortMat != null) Destroy(_fortMat);
             if (_fortMesh != null) Destroy(_fortMesh);
             _gateDoors.Clear();
@@ -1522,6 +1523,7 @@ namespace HordeSimulator.War
             float now = Time.time;
             var rp = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
             DrawSoldiers(rp, now); // one pass, only those in view (WarTrial.DrawFast)
+            DrawFarView(); // zoomed out: a wash and a banner per regiment (WarTrial.FarView)
             DrawCivilians(rp);
             DrawDebris(rp);
             // rams: the shed over the crew, the log swinging at the door
