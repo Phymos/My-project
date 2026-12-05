@@ -20,8 +20,16 @@ namespace HordeSimulator.War
         private const float ViewFar = 900f;
         /// <summary>Most simulation steps a frame; past it the battle slows down instead of the frame rate collapsing.</summary>
         private const int MaxStepsPerFrame = 3;
-        /// <summary>Soldiers and townsfolk are drawn this much larger than life (the simulation is not): a crowd reads as a crowd.</summary>
-        private const float FigureScale = 1.5f;
+        /// <summary>
+        /// Soldiers and townsfolk are drawn larger than life (the simulation is not) so a crowd reads as a crowd from
+        /// afar: up close (camera at LowFrom) FigureNear, about 2.1 m, so a street and its houses look their size;
+        /// pulled back (LowFull) FigureFar, about 3 m, as the houses sink (2026-12-05, Yavuz: the men were too tall,
+        /// 1.5 everywhere).
+        /// </summary>
+        private const float FigureNear = 1.1f, FigureFar = 1.6f;
+
+        private float FigureScale => _farCam == null ? FigureNear
+            : math.lerp(FigureNear, FigureFar, math.saturate((_farCam.distance - LowFrom) / (LowFull - LowFrom)));
 
         private Matrix4x4[][] _bucket;
         private int[] _bucketCount;

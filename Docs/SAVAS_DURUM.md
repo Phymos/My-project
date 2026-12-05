@@ -189,6 +189,7 @@ Yavuz: bazı bölükler uzun ince hat, bazıları kare başlıyor; binanın içi
 - [x] **Binada asker yok**: başlangıçta askerin rastgele kaydırılması bina içine düşmüyor; ilk dizilişte yer bina içindeyse en yakın açık hücre. Oyunda ölçüm: 0 asker bina içinde.
 - [x] **Yerleşme** (`WarSim.Settle`): duran bölüğün %30'u yerindeyse bölük "yerleşiyor": yerindeki askerler orada kalıyor, yerine 0,5 sn'de yaklaşamayan (8 hücre içinde) asker olduğu yerde durup bölüğün yönüne bakıyor. Kim nerede duruyor yeniden sıralanmıyor; itilen asker itildiği yerde kalıyor. Bölük yürüyünce, dönünce, çarpışınca ya da %5 adam kaybedince yeniden diziliyor. Sur/kule/kuşatma işindeki bölükler hariç (tırmanan asker "takılmış" sayılmasın).
 - Testler: 63/63 (yeni: `Arrived_NextToAHouse_TheMenStandStill`).
+- [x] **Asker boyu kameraya bağlı** (`WarTrial.DrawFast`, `FigureNear`/`FigureFar`): her yerde 1,5 kat (~2,9 m, Yavuz: "uzun") yerine yakında 1,1 kat (~2,1 m), evlerin alçaldığı aralıkta (kamera 40→110) 1,6 kata çıkıyor. Yakında sokak ve saflar doğal oranda, uzakta bölükler okunaklı.
 
 ### Sonra
 - [ ] Moral: komutan ölümü, Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
