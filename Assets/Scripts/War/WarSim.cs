@@ -411,6 +411,89 @@ namespace HordeSimulator.War
             for (int k = 1; k < pts.Count; k++) r.Waypoints.Add(pts[k]);
         }
 
+        /// <summary>
+        /// Several regiments sent to one spot. Where there is room, side by side across the way they face (their
+        /// shape kept). In a street (the line would stand in the houses or spill into the next lanes) they queue
+        /// instead: the nearest takes the spot, each other one stops behind the one before it, on the way it
+        /// came, so the regiments do not each go round a different block and jam at one crossing.
+        /// </summary>
+        public void OrderGroupMove(List<Regiment> sel, float2 p, float2 face)
+        {
+            if (sel.Count == 0) return;
+            face = math.normalizesafe(face, sel[0].Facing);
+            var right = Right(face);
+            p = SnapWalkable(p);
+            float total = 0f;
+            foreach (var r in sel) total += r.Files * UnitStats.For(r.Type).Spacing + 2f;
+            float x0 = -total * 0.5f;
+            bool room = true;
+            foreach (var r in sel)
+            {
+                float wdt = r.Files * UnitStats.For(r.Type).Spacing + 2f;
+                var s = p + right * (x0 + wdt * 0.5f);
+                // its place in sight of the spot (not behind a house, in the next lane), both ends on open ground
+                var e0 = p + right * (x0 + 2f);
+                var e1 = p + right * (x0 + wdt - 2f);
+                if (!Walkable(s) || !ClearLine(p, s) || !Walkable(e0) || !Walkable(e1)) { room = false; break; }
+                x0 += wdt;
+            }
+            if (room || sel.Count == 1)
+            {
+                x0 = -total * 0.5f;
+                foreach (var r in sel)
+                {
+                    float wdt = r.Files * UnitStats.For(r.Type).Spacing + 2f;
+                    OrderMove(r, p + right * (x0 + wdt * 0.5f), face);
+                    x0 += wdt;
+                }
+                return;
+            }
+            // a queue: nearest along the streets first (not as the crow flies: the one further along the way would
+            // stand in the street the other has to pass through). The road map to the spot, in the first one's field
+            // (its own order rebuilds it)
+            var order = new List<Regiment>(sel);
+            SetFieldTo(order[0], p);
+            int fo = order[0].Id * W * H;
+            var steps = new Dictionary<Regiment, int>();
+            foreach (var r in order)
+            {
+                var a = SnapWalkable(r.Anchor);
+                int ax = math.clamp((int)math.floor(a.x), 0, W - 1), az = math.clamp((int)math.floor(a.y), 0, H - 1);
+                steps[r] = _fields[fo + az * W + ax];
+            }
+            order.Sort((a, b) => steps[a].CompareTo(steps[b]));
+            var lead = order[0];
+            OrderMove(lead, p, face);
+            // the lead's way back from the spot: Destination, the bends in reverse, its anchor
+            var back = new List<float2>();
+            for (int k = lead.Waypoints.Count - 1; k >= 0; k--) back.Add(lead.Waypoints[k]);
+            back.Add(lead.Target);
+            back.Add(lead.Anchor);
+            float along = 0f;
+            var prev = lead;
+            for (int q = 1; q < order.Count; q++)
+            {
+                var r = order[q];
+                // how deep the one in front stands here: as many abreast as the street holds
+                var pst = UnitStats.For(prev.Type);
+                int files = math.clamp(FitAcross(p, right, prev.Files * pst.Spacing * 0.5f, pst.Spacing), 2, math.max(2, prev.Files));
+                along += math.ceil(math.max(1, prev.Alive) / (float)files) * pst.Spacing + 3f;
+                // that far back along the way
+                float2 at = back[back.Count - 1], dir = face;
+                float left = along;
+                for (int k = 0; k + 1 < back.Count; k++)
+                {
+                    float seg = math.distance(back[k], back[k + 1]);
+                    if (seg < 1e-4f) continue;
+                    dir = (back[k] - back[k + 1]) / seg; // pointing on towards the spot
+                    if (left <= seg) { at = back[k] - dir * left; break; }
+                    left -= seg;
+                }
+                OrderMove(r, at, dir);
+                prev = r;
+            }
+        }
+
         /// <summary>March through the given points in order (the route the player drew), facing `facing` at the end.</summary>
         public void OrderPath(Regiment r, IList<float2> points, float2 facing, int files = -1)
         {
@@ -579,7 +662,10 @@ namespace HordeSimulator.War
             };
             // the new formation's front is in front of the group's centre
             int ranks = (moved.Count + files - 1) / files;
-            r.Anchor = SnapWalkable(c + from.Facing * (ranks * st.Spacing * 0.5f));
+            // (in the open from the group: not snapped onto the far side of a wall or house)
+            var mid = SnapWalkable(c);
+            var front = SnapWalkable(c + from.Facing * (ranks * st.Spacing * 0.5f));
+            r.Anchor = ClearLine(mid, front) ? front : mid;
             r.Target = r.Anchor;
             Regiments.Add(r);
             foreach (int i in moved)
@@ -623,7 +709,9 @@ namespace HordeSimulator.War
                 half.Files = half.FilesNow = r.Files;
                 var st = UnitStats.For(r.Type);
                 float w = r.Files * st.Spacing * 0.5f;
-                r.Anchor = r.Target = SnapWalkable(r.Anchor + right * w);
+                var aside = SnapWalkable(r.Anchor + right * w);
+                if (ClearLine(r.Anchor, aside)) r.Anchor = aside;
+                r.Target = r.Anchor;
                 half.Anchor = half.Target = SnapWalkable(half.Anchor - right * 0f);
                 SetFieldTo(r, r.Anchor);
                 BuildFormField(r);
@@ -963,7 +1051,7 @@ namespace HordeSimulator.War
                 if ((r.FieldAge -= dt) <= 0f)
                 {
                     r.FieldAge = 0.3f;
-                    FitFiles(r);
+                    FitFiles(r, 0.3f);
                 }
                 if ((_formTimer[r.Id] -= dt) <= 0f && AnchorCell(r) != _formCell[r.Id])
                 {
@@ -1026,17 +1114,20 @@ namespace HordeSimulator.War
                 }
                 return;
             }
-            // cohesion: wait for the ranks when they fall behind
+            // cohesion: the head waits for the front ranks (the men who stand first in the slot order). Not for
+            // stragglers further back: they follow the trail, and a man stuck at a corner at the rear must not
+            // hold the whole column to a crawl. Front ranks that cannot keep up (the way ahead blocked by
+            // another regiment) stop the head too, instead of it running on alone and dragging the slots after it
             float lag = 0f;
-            int n = 0;
-            foreach (int i in r.Members)
+            int n = 0, front = math.clamp(2 * math.max(1, r.FilesNow), 8, 40);
+            foreach (int i in _slotOrder[r.Id])
             {
-                if (Alive[i] == 0 || Free[i] == 1) continue;
+                if (Alive[i] == 0 || Free[i] == 1 || OnWall[i] == 1) continue;
                 lag += math.distance(Pos[i], Slot[i]);
-                if (++n >= 40) break;
+                if (++n >= front) break;
             }
             lag = n > 0 ? lag / n : 0f;
-            float speed = st.Speed * (r.Order == RegimentOrder.Retreat ? 0.95f : 0.82f) * math.clamp(1.4f - lag / 3f, 0.35f, 1f);
+            float speed = st.Speed * (r.Order == RegimentOrder.Retreat ? 0.95f : 0.82f) * math.clamp(1.6f - lag / 2.5f, 0.08f, 1f);
             bool straight = ClearLine(r.Anchor, goal);
             float2 dir = straight ? math.normalizesafe(goal - r.Anchor) : Steer(r);
             if (math.lengthsq(dir) < 1e-6f) dir = math.normalizesafe(goal - r.Anchor);
@@ -1151,7 +1242,8 @@ namespace HordeSimulator.War
             float pivot = math.min(HalfDepth(r), HalfWidth(r));
             var center = r.Anchor - r.Facing * pivot;
             var na = center + nf * pivot;
-            if (Walkable(na) && Walkable(center)) r.Anchor = na;
+            // only over open ground: a wheel must not carry the front through a house or over the town wall
+            if (Walkable(na) && Walkable(center) && ClearLine(r.Anchor, na)) r.Anchor = na;
             r.Facing = nf;
         }
 
@@ -1166,7 +1258,9 @@ namespace HordeSimulator.War
             {
                 float hd = HalfDepth(r);
                 var na = r.Anchor - r.Facing * hd + to * hd;
-                if (Walkable(na)) r.Anchor = na;
+                // the rear rank's place, if it is in the open behind the front (not past a corner, nor on the far
+                // side of the wall the regiment stands against: then the front stays where it is)
+                if (Walkable(na) && ClearLine(r.Anchor, na)) r.Anchor = na;
             }
             r.Facing = to;
             SeedTrail(r);
@@ -1207,7 +1301,7 @@ namespace HordeSimulator.War
         /// not fit behind the front (a line facing across a narrow street), the line grows longer instead of
         /// deeper, so nobody is left without a place.
         /// </summary>
-        private void FitFiles(Regiment r)
+        private void FitFiles(Regiment r, float dt = 0f)
         {
             var st = UnitStats.For(r.Type);
             var right = new float2(r.Facing.y, -r.Facing.x);
@@ -1223,23 +1317,53 @@ namespace HordeSimulator.War
             // for a line standing across a narrow street, not for a column walking down it)
             int want = r.Snake ? r.Files : math.max(r.Files, (math.max(1, r.Alive) + maxRanks - 1) / maxRanks);
             float half = want * st.Spacing * 0.5f;
+            int fit = FitAcross(r.Anchor, right, half, st.Spacing);
+            if (!r.Snake || r.Trail.Count < 4)
+            {
+                r.WiderFor = 0f;
+                r.FilesNow = math.clamp(fit, 2, want);
+                return;
+            }
+            // a column: the street is measured across the way the head came, at the head and a little behind it.
+            // One reading at a corner (the head turning, a house's edge) is not the street: it narrows only where
+            // all of them say so, and widens only once the street has stayed wider for a while, in one step, so
+            // the ranks are not reshuffled at every doorway and crossing (every change of files moves every man)
+            int narrowest = fit, widest = fit;
+            for (int k = 1; k <= 2; k++)
+            {
+                int at = math.min(r.Trail.Count - 2, k * 5); // TrailStep 0.3: 1.5 and 3 cells back
+                var fwd = math.normalizesafe(r.Trail[math.max(0, at - 3)] - r.Trail[at + 1], r.Facing);
+                int f = FitAcross(r.Trail[at], new float2(fwd.y, -fwd.x), half, st.Spacing);
+                narrowest = math.min(narrowest, f);
+                widest = math.max(widest, f);
+            }
+            int now = math.min(r.FilesNow, want);
+            if (widest < now) { r.FilesNow = math.clamp(widest, 2, want); r.WiderFor = 0f; return; }
+            if (narrowest > now)
+            {
+                r.WiderFor += dt;
+                if (r.WiderFor >= 1.5f) { r.FilesNow = math.clamp(narrowest, 2, want); r.WiderFor = 0f; }
+                return;
+            }
+            r.WiderFor = 0f;
+            r.FilesNow = math.max(2, now);
+        }
+
+        /// <summary>Soldiers abreast that fit across the street at p (open ground to either side, up to `half`).</summary>
+        private int FitAcross(float2 p, float2 right, float half, float spacing)
+        {
             float left = 0f, rightFree = 0f;
             for (float d = 0.5f; d <= half; d += 0.5f)
             {
-                if (!Walkable(r.Anchor - right * d)) break;
+                if (!Walkable(p - right * d)) break;
                 left = d;
             }
             for (float d = 0.5f; d <= half; d += 0.5f)
             {
-                if (!Walkable(r.Anchor + right * d)) break;
+                if (!Walkable(p + right * d)) break;
                 rightFree = d;
             }
-            int fit = (int)math.floor((left + rightFree + 0.5f) / st.Spacing);
-            int files = math.clamp(fit, 2, want);
-            // a column narrows at once where the street does, but widens again only slowly: a crossing or a gap
-            // between houses is not a reason to reshuffle every rank
-            if (r.Snake && files > r.FilesNow) files = math.min(files, r.FilesNow + 1);
-            r.FilesNow = files;
+            return (int)math.floor((left + rightFree + 0.5f) / spacing);
         }
 
         /// <summary>Slots in ranks behind the anchor; living soldiers fill them in order (the front stays full).</summary>
@@ -1990,6 +2114,9 @@ namespace HordeSimulator.War
                         if (dist2 >= r * r || dist2 < 1e-8f) continue;
                         float dist = math.sqrt(dist2);
                         float share = MassOf(j) / (myM + MassOf(j));
+                        // a man of another regiment of ours on his way through: the ranks let him pass (they
+                        // give way a little each, instead of standing like a wall that a column cannot get through)
+                        if (Team[j] == Team[i] && Reg[j] != Reg[i]) share *= 0.3f;
                         push += d / dist * (r - dist) * share;
                     }
                 }

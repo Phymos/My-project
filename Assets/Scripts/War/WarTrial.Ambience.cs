@@ -61,7 +61,9 @@ namespace HordeSimulator.War
                 if (sectors[s].Count == 0) continue;
                 var mid = sums[s] / sectors[s].Count;
                 var inward = math.normalizesafe(plan.TownCenter - mid, new float2(0f, 1f));
-                var anchor = _sim.SnapWalkable(mid + inward * 6f);
+                // on the town side of the wall (snapped to any open ground it could stand outside a gate, and its
+                // men would come down from the wall there, among the enemy)
+                var anchor = _sim.SnapInTown(mid + inward * 6f);
                 _sim.AddWatch(0, UnitType.Spear, sectors[s], anchor, -inward);
             }
         }

@@ -160,6 +160,18 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
   - Rothenburg (iki taraf YZ): hücum t≈300; saldıran ~%40 kayıpta kırılıp t≈420'de çekiliyor; savunandan birkaç bölük kısa süre kaçıp toparlanıyor. Kayıplar 1289 / 5875 (moralsiz: 3796 / 8044, saldıran son adama kadar ölüyordu).
   - Komutanın ölümü henüz moralde yok (komutan şimdilik tek asker; bölük komutanları gelince).
 
+### Sokakta yürüyüş ve sur (2026-12-05 öğleden sonra)
+Yavuz'un şikâyeti: dar sokakta kontrol zor, 2-3 bölük bir yerde sıkışıyor, gidemeyince daire çiziyorlar; kale içindekiler sebepsiz dışarıdan rota çiziyor; oyun başında bölükler kendi rotalarını çiziyor.
+- [x] **Saf genişliği oynamıyor** (`FitFiles`/`FitAcross`, `Regiment.WiderFor`): kol, sokağın genişliğini başta ve 1,5 / 3 hücre gerisinde ölçüyor. Yalnızca üçü de dar derse daralıyor, sokak 1,5 sn boyunca geniş kalırsa tek seferde genişliyor. Önceden köşedeki tek bir ölçüm saf genişliğini 14'ten 2'ye atıyordu; her değişimde 480 asker yeni yerine koşuyordu ("daire çizme" buydu).
+- [x] **Baş yalnızca ön saflara bakıyor** (`MarchAnchor`): hız, `_slotOrder`'daki ilk iki saftan hesaplanıyor (önceden rastgele 40 asker). Arkada köşeye takılan, bütün kolu sürüklemiyor. Ön saf tıkanırsa baş da duruyor (en düşük %8).
+- [x] **Çoklu seçim sokakta kuyruk oluyor** (`WarSim.OrderGroupMove`): yan yana dizilecek yer varsa eskisi gibi. Yoksa yol mesafesine göre sıralanıyorlar: en yakın hedefe gidiyor, diğerleri onun geldiği yol üzerinde birbirinin arkasında duruyor. Önceden 3 bölük 58 hücre genişliğe yayılıp evlerin arkasına ve başka sokaklara gidiyordu.
+- [x] **Dost bölükler birbirinin içinden geçebiliyor** (`MoveJob`): farklı bölükten dost askerler birbirini %30 itiyor. Kapı önündeki kalabalık artık yürüyen kolu hapsetmiyor.
+- [x] **Çapa duvarın ötesine atlamıyor** (`Wheel`, `FaceAbout`, `Detach`, `SplitHalf`): yeni yer yalnızca `ClearLine` ile açık yoldan ulaşılabiliyorsa. Sura sırtını dönmüş bir bölük geri dönerken çapası surun DIŞINA atlıyordu; bütün rotası da dışarıdan çiziliyordu ("kale içindekiler dışarıdan gidiyor" şikâyetinin ana sebebi).
+- [x] **Merdiven içeriden** (`TryStairs`): içerideki bölük kendi suruna da yalnızca şehir içindeki merdivenden çıkıyor. Sur dışından çıkılmış kendi surundan inen bölük içeri iniyor (`LeaveWall`). Nöbetçiler şehir içine yerleşiyor (`SnapInTown`; #38 önceden surun dışındaydı).
+- [x] **Savaş başında rota yok** (`DeployNow`, `ArrangeDefense` içinde): savunmanın ilk dizilişi anında yerine konuyor (sura çıkanlar sur üstünde). Oyuncu açılışta yürüyen kollar ve kendi çizmediği rota çizgileri görmüyor.
+- Ölçüm (`roth_headless` deney düzeneği, Rothenburg sokakları, oyunsuz): 3 bölük merkeze, öncesi hiçbiri 150 sn'de varamıyordu, sonrası 97–128 sn'de hepsi vardı. Tek bölük: öncesi varamıyordu, sonrası 149 sn. Batıya 3 bölük: öncesi 0/3, sonrası 3/3. Oyunda (kapı önündeki yedekler merkeze): 3/3 vardı, hiçbir bölük surun dışında değil.
+- Açık: bekleyen savunma bölükleri dar doğu-batı sokaklarında 1-2 sıra derinlikte çok uzun hatlar halinde duruyor. Sokağa enine bakınca `FitFiles` hattı uzatıyor; sokak boyunca dönmeleri daha doğru olur.
+
 ### Sonra
 - [ ] Moral: komutan ölümü, Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.
@@ -229,7 +241,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27), `CivilianTests.cs` (12), `DefenseAiTests.cs` (12), `MoraleTests.cs` (5) — **hepsi geçiyor** (savaş testleri 56/56). Filtre: `groupNames = { "^HordeSimulator\.Tests\.(WarSimTests|CivilianTests|DefenseAiTests|MoraleTests)" }` (`HordeSimulator.Tests.War` yalnızca WarSimTests'i çalıştırıyor).
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27), `CivilianTests.cs` (12), `DefenseAiTests.cs` (12), `MoraleTests.cs` (5), `MarchTests.cs` (3) — **hepsi geçiyor** (savaş testleri 59/59). Filtre: `groupNames = { "^HordeSimulator\.Tests\.(WarSimTests|CivilianTests|DefenseAiTests|MoraleTests|MarchTests)" }` (`HordeSimulator.Tests.War` yalnızca WarSimTests'i çalıştırıyor).
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.

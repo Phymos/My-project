@@ -106,6 +106,9 @@ namespace HordeSimulator.War
             float best = float.MaxValue;
             int bestSteps = int.MaxValue;
             const int R = 4;
+            // stairs inside the walls for the enemy's wall, and for our own when we are inside: the men of the
+            // town do not go out through a gate to climb their wall from the field side
+            bool insideOnly = TownSide != null && (st.Team != r.Team || InTown(r.Anchor));
             foreach (int c in st.Cells)
             {
                 int x = c % W, z = c / W;
@@ -119,7 +122,7 @@ namespace HordeSimulator.War
                     if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
                     int n = nz * W + nx;
                     if (_walk[n] == 0 || _bridgeCell[n] == 1) continue;
-                    if (st.Team != r.Team && TownSide != null && !TownSide[n]) continue; // the enemy's stairs are inside his walls
+                    if (insideOnly && !TownSide[n]) continue;
                     int f = _form[r.Id * W * H + n];
                     if (f == int.MaxValue) continue; // no way there (adding to it would overflow)
                     float score = f + math.abs(dx) + math.abs(dz) + toSpot * 2f;
@@ -200,8 +203,9 @@ namespace HordeSimulator.War
             if (r.Climbed)
             {
                 var access = r.Anchor; // they climbed from where the regiment stands
-                // up on the enemy's wall (off a tower's bridge, or up his stairs): down his stairs into the town
-                if (st.Team != r.Team && TownSide != null && TownStairs(r.WallAt, out var down))
+                // up on the enemy's wall (off a tower's bridge, or up his stairs): down his stairs into the town.
+                // Our own wall climbed from outside somehow (a watch posted over a gate): down on the town side too
+                if (TownSide != null && (st.Team != r.Team || !InTown(r.Anchor)) && TownStairs(r.WallAt, out var down))
                 {
                     access = down;
                     r.Anchor = down;
@@ -218,6 +222,40 @@ namespace HordeSimulator.War
             if (st.Garrison == r.Id) st.Garrison = -1;
             r.GarrisonOn = -1;
             r.Climbed = false;
+        }
+
+        /// <summary>Inside the town's walls (false without walls).</summary>
+        public bool InTown(float2 p)
+        {
+            if (TownSide == null) return false;
+            int x = (int)math.floor(p.x), z = (int)math.floor(p.y);
+            return x >= 0 && z >= 0 && x < W && z < H && TownSide[z * W + x];
+        }
+
+        /// <summary>The open ground inside the town nearest p (p itself if it is; SnapWalkable without walls).</summary>
+        public float2 SnapInTown(float2 p)
+        {
+            if (TownSide == null) return SnapWalkable(p);
+            if (Walkable(p) && InTown(p)) return p;
+            int cx = (int)math.floor(p.x), cz = (int)math.floor(p.y);
+            for (int rad = 1; rad <= 40; rad++)
+            {
+                float best = float.MaxValue;
+                float2 at = p;
+                for (int dz = -rad; dz <= rad; dz++)
+                for (int dx = -rad; dx <= rad; dx++)
+                {
+                    if (math.abs(dx) != rad && math.abs(dz) != rad) continue;
+                    int x = cx + dx, z = cz + dz;
+                    if (x < 0 || z < 0 || x >= W || z >= H) continue;
+                    // (Walkable, not _walk: this is used while setting up, before Build)
+                    if (!Walkable(x, z) || !TownSide[z * W + x]) continue;
+                    float d = dx * dx + dz * dz;
+                    if (d < best) { best = d; at = new float2(x + 0.5f, z + 0.5f); }
+                }
+                if (best < float.MaxValue) return at;
+            }
+            return SnapWalkable(p);
         }
 
         /// <summary>The open ground inside the town nearest a spot on the wall (the foot of its stairs there).</summary>

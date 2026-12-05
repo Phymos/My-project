@@ -103,7 +103,50 @@ namespace HordeSimulator.War
             foreach (var st in Structures) if (st.Kind == Fortification.Gate && st.Team == team) gate = true;
             if (!gate) return false;
             RunDefenseAi(team);
+            DeployNow(team);
             return true;
+        }
+
+        /// <summary>
+        /// The battle's starting positions: every regiment of the side that has just been sent somewhere stands
+        /// there already (its men in their places, up on the wall if it was sent to hold one), instead of opening
+        /// the battle with marching columns and route lines the player never drew.
+        /// </summary>
+        public void DeployNow(int team)
+        {
+            foreach (var r in Regiments)
+            {
+                if (r.Team != team || r.Alive == 0 || r.Order != RegimentOrder.Move || r.Routing) continue;
+                var dest = r.Destination;
+                r.Waypoints.Clear();
+                r.Target = r.Anchor = dest;
+                r.Facing = r.TargetFacing;
+                r.Snake = false;
+                r.Trail.Clear();
+                BuildFormField(r);
+                SetFieldTo(r, dest);
+                FitFiles(r);
+                ReorderSlots(r);
+                AssignSlots(r);
+                foreach (int i in r.Members)
+                {
+                    if (Alive[i] == 0 || OnWall[i] == 1) continue;
+                    Pos[i] = Slot[i];
+                    Vel[i] = 0f;
+                }
+                // arrived (as MarchAnchor does it)
+                var keep = r.TargetFacing;
+                int garrison = r.GarrisonOn;
+                if (garrison >= 0) r.GarrisonOn = -1;
+                HoldNow(r);
+                r.TargetFacing = keep;
+                if (garrison >= 0)
+                {
+                    r.GarrisonOn = garrison;
+                    Structures[garrison].Garrison = r.Id;
+                    Climb(r, Structures[garrison]);
+                }
+            }
         }
 
         private void RunDefenseAi(int team)

@@ -1176,17 +1176,9 @@ namespace HordeSimulator.War
             c /= sel.Count;
             var face = math.normalizesafe(p - c, sel[0].Facing);
             var right = new float2(face.y, -face.x);
-            float total = 0f;
-            foreach (var r in sel) total += r.Files * UnitStats.For(r.Type).Spacing + 2f;
-            // order the regiments left-to-right as they stand now
+            // order the regiments left-to-right as they stand now (in a street they queue instead: WarSim)
             sel.Sort((x, y) => math.dot(x.Centroid - c, right).CompareTo(math.dot(y.Centroid - c, right)));
-            float x0 = -total * 0.5f;
-            foreach (var r in sel)
-            {
-                float wdt = r.Files * UnitStats.For(r.Type).Spacing + 2f;
-                _sim.OrderMove(r, p + right * (x0 + wdt * 0.5f), face);
-                x0 += wdt;
-            }
+            _sim.OrderGroupMove(sel, p, face);
         }
 
         /// <summary>
