@@ -49,6 +49,8 @@ namespace HordeSimulator.Presentation
         /// <summary>Buildings not drawn (burnt or blown up in the fire trial); bump HiddenVersion after a change.</summary>
         public static readonly HashSet<int> Hidden = new HashSet<int>();
         public static int HiddenVersion;
+        /// <summary>How tall the houses are drawn (1 = as built). The battle lowers them when zoomed out so the walls and the men stand out.</summary>
+        public static float HeightScale = 1f;
         private int _seenHidden = -1;
 
         private void LateUpdate()
@@ -78,6 +80,8 @@ namespace HordeSimulator.Presentation
                 _root.transform.position = new Vector3(-map.WindowMin.x, 0f, -map.WindowMin.y);
             }
             _root.SetActive(true);
+            var sc = _root.transform.localScale;
+            if (Mathf.Abs(sc.y - HeightScale) > 1e-3f) _root.transform.localScale = new Vector3(1f, HeightScale, 1f);
         }
 
         /// <summary>Hides the prototype scene's ground plane while a city (with its own terrain) is shown.</summary>

@@ -115,7 +115,7 @@ namespace HordeSimulator.War
             int b = _city.BuildingByCell != null ? _city.BuildingByCell[c] : -1;
             var info = b >= 0 && b < _city.Buildings.Count ? _city.Buildings[b] : null;
             float mpc = _city.MetersPerCell > 0f ? _city.MetersPerCell : CityMapService.MetersPerCell;
-            top = CityView.HeightCells(info, mpc);
+            top = CityView.HeightCells(info, mpc) * CityView.HeightScale; // as drawn (lowered when zoomed out)
             kind = DebrisKind.Plaster;
             return true;
         }

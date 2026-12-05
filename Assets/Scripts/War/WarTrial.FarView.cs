@@ -17,6 +17,8 @@ namespace HordeSimulator.War
         private const float FarFrom = 80f, FarFull = 140f;
         /// <summary>The side of the coloured square under each man at full strength (cells; men stand ~0.5 apart).</summary>
         private const float FarTile = 0.95f;
+        /// <summary>Houses drawn lower when zoomed out: full height up to LowFrom, LowTo of it from LowFull.</summary>
+        private const float LowFrom = 40f, LowFull = 110f, LowTo = 0.3f;
 
         private Material[] _farWash;
         private Material[] _farFlag;
@@ -27,6 +29,9 @@ namespace HordeSimulator.War
         {
             if (_farCam == null) _farCam = FindAnyObjectByType<StrategyCameraController>();
             if (_farCam == null || _cube == null) return;
+            // the houses sink as the camera pulls back: from LowFrom to LowFull they go down to LowTo of their
+            // height, so the walls and the men stand out of the town (up close the street is as built)
+            CityView.HeightScale = math.lerp(1f, LowTo, math.saturate((_farCam.distance - LowFrom) / (LowFull - LowFrom)));
             float fade = math.saturate((_farCam.distance - FarFrom) / (FarFull - FarFrom));
             if (fade <= 0.01f) return;
             if (_farWash == null)
@@ -128,6 +133,7 @@ namespace HordeSimulator.War
 
         private void DestroyFarView()
         {
+            CityView.HeightScale = 1f;
             if (_farWash != null)
                 for (int t = 0; t < 2; t++)
                 {
