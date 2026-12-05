@@ -96,7 +96,9 @@ namespace HordeSimulator.War
         /// The defence laid out once by the plan, whoever commands the side (the battle's starting positions):
         /// archers up on the walls, the fronts manned by the threat, the reserve back. False if it has no plan or gate.
         /// </summary>
-        public bool ArrangeDefense(int team)
+        /// <param name="walls">False (the player's side): nobody starts up on the walls; the regiments meant for
+        /// them stand below, by their flights, and the player sends them up (2026-12-06, Yavuz).</param>
+        public bool ArrangeDefense(int team, bool walls = true)
         {
             if (DefensePlans[team] == null) return false;
             bool gate = false;
@@ -105,7 +107,7 @@ namespace HordeSimulator.War
             _cmdFree = true; // setting out before the battle costs no commands (WarSim.Command)
             RunDefenseAi(team);
             _cmdFree = false;
-            DeployNow(team);
+            DeployNow(team, walls);
             return true;
         }
 
@@ -114,7 +116,7 @@ namespace HordeSimulator.War
         /// there already (its men in their places, up on the wall if it was sent to hold one), instead of opening
         /// the battle with marching columns and route lines the player never drew.
         /// </summary>
-        public void DeployNow(int team)
+        public void DeployNow(int team, bool walls = true)
         {
             // the ground the regiments that stay put stand on is taken (WarSim.Stance)
             _taken = new HashSet<int>();
@@ -126,6 +128,13 @@ namespace HordeSimulator.War
             foreach (var r in Regiments)
             {
                 if (r.Team != team || r.Alive == 0 || r.Order != RegimentOrder.Move || r.Routing) continue;
+                if (!walls && r.GarrisonOn >= 0)
+                {
+                    // below the wall, by the foot of its flight: up it only when the player says
+                    if (Structures[r.GarrisonOn].Garrison == r.Id) Structures[r.GarrisonOn].Garrison = -1;
+                    r.GarrisonOn = -1;
+                    r.Stair = -1;
+                }
                 var dest = r.Destination;
                 r.Waypoints.Clear();
                 r.Anchor = dest;
@@ -157,7 +166,7 @@ namespace HordeSimulator.War
                 {
                     r.GarrisonOn = garrison;
                     Structures[garrison].Garrison = r.Id;
-                    Climb(r, Structures[garrison]);
+                    Climb(r, Structures[garrison], true); // the starting positions: up there already
                 }
             }
         }

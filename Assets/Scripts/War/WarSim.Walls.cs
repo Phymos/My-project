@@ -48,6 +48,7 @@ namespace HordeSimulator.War
         {
             if (_wallWalk.IsCreated) _wallWalk.Dispose();
             if (_bridgeCell.IsCreated) _bridgeCell.Dispose();
+            DisposeStairs();
         }
 
         /// <summary>Free places on top of this structure.</summary>
@@ -74,9 +75,29 @@ namespace HordeSimulator.War
             if (st == null || st.Kind == Fortification.Gate || UnitStats.IsEngine(r.Type) || r.Routing) return false; // any wall: the enemy's too, by its stairs on the town side
             var spot = at ?? st.Center;
             if (FreeSlotsNear(r.Team, spot, 30f) == 0) return false;
+            // up there already and this stretch is along the wall walk from it: they walk over to it
+            if (r.Climbed && r.Stair >= 0 && r.GarrisonOn >= 0 && WallLinked(Stairs[r.Stair].Struct, st.Id))
+            {
+                ReleaseSlots(r);
+                if (Structures[r.GarrisonOn].Garrison == r.Id) Structures[r.GarrisonOn].Garrison = -1;
+                r.GarrisonOn = st.Id;
+                r.WallAt = spot;
+                st.Garrison = r.Id;
+                ClimbByStair(r);
+                return true;
+            }
             LeaveWall(r);
-            if (!TryStairs(r, st, spot, out var access)) return false;
-            OrderMove(r, access, math.normalizesafe(st.Center - access, r.Facing), -1, true);
+            bool insideOnly = TownSide != null && (st.Team != r.Team || InTown(r.Anchor));
+            int steps = int.MaxValue, stair = Stairs.Count > 0 ? PickStair(r, st, spot, insideOnly, out steps) : -1;
+            float2 access;
+            if (stair >= 0 && steps < math.distance(r.Centroid, Stairs[stair].Foot) * 1.6f + 30f) access = Stairs[stair].Foot;
+            else
+            {
+                stair = -1; // no flight near: up wherever they can, at once (maps without them)
+                if (!TryStairs(r, st, spot, out access)) return false;
+            }
+            OrderMove(r, access, math.normalizesafe(Outward(spot, access, st.Center - access), r.Facing), -1, true);
+            r.Stair = stair;
             r.GarrisonOn = st.Id;
             r.WallAt = spot;
             st.Garrison = r.Id;
@@ -139,8 +160,9 @@ namespace HordeSimulator.War
         /// Up they go: the free places on the wall walk nearest the chosen spot (on any of our walls and towers
         /// around it), the nearest for the men nearest the front. The rest wait at the foot of the stairs.
         /// </summary>
-        private void Climb(Regiment r, Structure st)
+        private void Climb(Regiment r, Structure st, bool instant = false)
         {
+            if (!instant && r.Stair >= 0 && r.Stair < Stairs.Count) { ClimbByStair(r); return; }
             var free = new List<(Structure s, int k, float d)>();
             foreach (var s in Structures)
             {
@@ -200,7 +222,7 @@ namespace HordeSimulator.War
         {
             if (r.GarrisonOn < 0) return;
             var st = Structures[r.GarrisonOn];
-            if (r.Climbed)
+            if (r.Climbed && !DescendByStairs(r))
             {
                 var access = r.Anchor; // they climbed from where the regiment stands
                 // up on the enemy's wall (off a tower's bridge, or up his stairs): down his stairs into the town.
@@ -219,6 +241,7 @@ namespace HordeSimulator.War
                 }
             }
             ReleaseSlots(r);
+            _upQueue.Remove(r.Id);
             if (st.Garrison == r.Id) st.Garrison = -1;
             r.GarrisonOn = -1;
             r.Climbed = false;
@@ -299,7 +322,7 @@ namespace HordeSimulator.War
             _reflowTimer = 1f;
             foreach (var r in Regiments)
             {
-                if (!r.Climbed || r.Alive == 0) continue;
+                if (!r.Climbed || r.Alive == 0 || StillClimbing(r)) continue;
                 var owned = new List<(Structure s, int k)>();
                 foreach (var s in Structures)
                     for (int k = 0; k < s.SlotOwner.Length; k++)
@@ -343,6 +366,7 @@ namespace HordeSimulator.War
         {
             _wallWalk[c] = 0;
             _bridgeCell[c] = 0;
+            _wallGraphDirty = true;
             _cellHeight[c] = 0f;
         }
     }

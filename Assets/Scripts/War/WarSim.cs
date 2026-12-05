@@ -278,6 +278,8 @@ namespace HordeSimulator.War
             ReserveMilitia(reserveAt);
             _built = true;
             BuildWallState();
+            BuildStairs();
+            BuildWallGraph();
             PlaceWatches();
             BuildSiegeState();
             BuildPeople();
@@ -893,6 +895,7 @@ namespace HordeSimulator.War
         {
             if (!_built || dt <= 0f) return;
             Time += dt;
+            if (_wallGraphDirty) BuildWallGraph();
             if (AiTeam[0] || AiTeam[1])
             {
                 _aiTimer -= dt;
@@ -927,10 +930,12 @@ namespace HordeSimulator.War
                 Pos = Pos, Vel = Vel, Slot = Slot, Team = Team, Type = Type, Alive = Alive, Free = Free, Reg = Reg,
                 RegBraced = _regBraced, Clear = _clear, OnWall = OnWall, Head = _head, Next = _next, Walk = _walk, Fields = _form, Stats = _stats,
                 WallWalk = _wallWalk, BridgeCell = _bridgeCell, SpdMul = SpdMul, CivDensity = _civDensity,
+                CellStruct = _cellStruct, WallNext = _wallNext, WallJoint = _wallJoint, S = math.max(1, Structures.Count),
                 NewPos = _newPos, NewVel = _newVel, AttackCd = AttackCd, W = W, H = H, Dt = dt
             }.Schedule(Count, 64).Complete();
             Pos.CopyFrom(_newPos);
             Vel.CopyFrom(_newVel);
+            StepStairs(dt);
             double t2 = UnityEngine.Time.realtimeSinceStartupAsDouble;
             Prof[1] += t2 - t1;
 
@@ -1477,7 +1482,7 @@ namespace HordeSimulator.War
             float segStart = 0f;
             foreach (int i in _slotOrder[r.Id])
             {
-                if (Alive[i] == 0 || OnWall[i] == 1) continue;
+                if (Alive[i] == 0 || OnWall[i] == 1 || OnFlight(i)) continue;
                 if (Settled(r, i)) { k++; continue; } // settled: he keeps the place he stands in (WarSim.Settle)
                 int rank = k / files, file = k % files;
                 int inRank = math.min(files, r.Alive - rank * files);
@@ -2161,6 +2166,9 @@ namespace HordeSimulator.War
             [ReadOnly] public NativeArray<float> SpdMul;
             [ReadOnly] public NativeArray<byte> CivDensity;   // civilians per cell (a crowd slows a man down)
             [ReadOnly] public NativeArray<byte> Clear;        // cells to the nearest house (WarSim._clear)
+            [ReadOnly] public NativeArray<int> CellStruct, WallNext; // the wall graph (WarSim.Stairs)
+            [ReadOnly] public NativeArray<float2> WallJoint;
+            public int S;
             [NativeDisableParallelForRestriction] public NativeArray<float> AttackCd;
             public NativeArray<float2> NewPos, NewVel;
             public int W, H;
@@ -2279,7 +2287,25 @@ namespace HordeSimulator.War
                     // regiment (which leads to its anchor, the front's middle: going that way when his place is in
                     // sight would crowd everyone into the middle)
                     bool inSight = l <= 24f && (l <= 1f || ClearSeg(pos, Slot[i]));
-                    if (!wallLevel && !inSight)
+                    // up on the wall, his place on another stretch: to where this one meets the next on the way
+                    int sa = -1, sb = -1, hop = -1;
+                    if (wallLevel && OnWall[i] == 1)
+                    {
+                        sa = CellStruct[cz * W + cx];
+                        int sx = (int)math.floor(Slot[i].x), sz = (int)math.floor(Slot[i].y);
+                        if (sx >= 0 && sz >= 0 && sx < W && sz < H) sb = CellStruct[sz * W + sx];
+                        if (sa >= 0 && sb >= 0 && sa != sb) hop = WallNext[sa * S + sb];
+                    }
+                    // (no one meeting point with the next: straight on to his place)
+                    if (hop >= 0 && hop != sa && WallJoint[sa * S + hop].x >= 0f)
+                    {
+                        var to = WallJoint[sa * S + hop] - pos;
+                        float tl = math.length(to);
+                        // at the joint: on across it (towards his place)
+                        want = tl > 0.3f ? to / tl : toSlot / l;
+                        speed *= 1.15f;
+                    }
+                    else if (!wallLevel && !inSight)
                     {
                         want = FieldDir(Reg[i], pos);
                         if (math.lengthsq(want) < 1e-6f) want = toSlot / l;

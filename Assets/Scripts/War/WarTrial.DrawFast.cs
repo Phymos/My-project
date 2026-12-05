@@ -111,11 +111,14 @@ namespace HordeSimulator.War
                 var v = vel[i];
                 float speed = math.length(v);
                 var f = speed > 0.55f ? v / speed : reg.Facing;
+                float flight = _sim.FlightHeight(i); // on the stairs up (or down) the wall
+                if (flight >= 0f) f = _sim.FlightFacing(i);
                 var fwd = new Vector3(f.x, 0f, f.y);
                 // a step's bob while walking, a short lunge when striking
                 bool horse = type == UnitType.Cavalry;
                 float y = speed > 0.3f ? Mathf.Abs(Mathf.Sin(now * (horse ? 7f : 10f) + i * 1.7f)) * (horse ? 0.05f : 0.03f) : 0f;
                 if (onWall[i] == 1) y = _sim.WallHeight(p);
+                else if (flight >= 0f) y = flight;
                 else { float bh = _sim.BridgeHeight(p); if (bh > 0f) y += bh; }
                 float lunge = fighting && attackCd[i] > UnitStats.For(type).AttackCooldown * 0.75f ? 0.07f : 0f;
                 var at = new Vector3(p.x + _worldOff.x, y, p.y + _worldOff.z) + fwd * lunge;

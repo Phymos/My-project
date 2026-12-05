@@ -159,6 +159,7 @@ namespace HordeSimulator.War
         public int GarrisonOn = -1;      // structure it holds (or is marching to hold)
         public bool Climbed;             // its men are up on the wall
         public float2 WallAt;            // the spot on the wall it lines up around
+        public int Stair = -1;           // the flight it goes up by (WarSim.Stairs; -1: none, up at once)
         public int RamGate = -1;         // rams: the gate it is ordered to batter
         public bool Ramming;             // rams: at the door and swinging
         public int ShootTarget = -1;     // archers: the regiment to shoot at when it is in range (else the nearest)

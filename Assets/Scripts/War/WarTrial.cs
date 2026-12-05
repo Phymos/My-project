@@ -190,12 +190,13 @@ namespace HordeSimulator.War
             if (forts) AddFortifications();
             Deploy(walk);
             if (forts && _sim.Structures.Count > 0) SetupCivilians(walk);
-            if (forts && _sim.DefensePlans[0] != null) SetupWatch();
+            // no watch along the walls any more: the walls start empty, the player mans them (2026-12-06)
             _sim.Build();
             if (_sim.Structures.Count > 0) _sim.AttackHold = DefenseRules.AttackHold;
             OpenInnerGates(walk);
-            // the town's men take up their posts at once (archers to the walls, the gate manned, the reserve back)
-            if (_sim.ArrangeDefense(0)) Toast("Savunma dizildi: okçular sura, kapıya yetecek kadar adam, yedek geride");
+            // the town's men take up their posts at once (the gate manned, the reserve back); the ones meant for the
+            // walls stand below them, by the stairs: the player sends them up
+            if (_sim.ArrangeDefense(0, false)) Toast("Surlar boş: okçuları ve mızraklıları seç, sura sağ tıkla; merdivenlerden çıkarlar");
             _player = 0;
             _aiOn = true;
             _sim.AiTeam[1] = true;
@@ -780,6 +781,23 @@ namespace HordeSimulator.War
             float t = -ray.origin.y / ray.direction.y;
             var hit = ray.GetPoint(t);
             p = new float2(hit.x + _wmin.x, hit.z + _wmin.y); // world -> map cells
+            // the walls stand up out of the ground: what the cursor is on is the wall top it meets first, not the
+            // ground behind it (clicking a wall walk used to land a few cells beyond it, outside)
+            if (_sim != null && _sim.Structures.Count > 0)
+            {
+                float t0 = (4.5f - ray.origin.y) / ray.direction.y;
+                if (t0 < t)
+                {
+                    float stepT = 0.2f / math.max(0.05f, new Vector2(ray.direction.x, ray.direction.z).magnitude);
+                    for (float s = math.max(0f, t0); s < t; s += stepT)
+                    {
+                        var at = ray.GetPoint(s);
+                        var q = new float2(at.x + _wmin.x, at.z + _wmin.y);
+                        float h = _sim.WallHeight(q);
+                        if (h > 0f && at.y <= h) { p = q; break; }
+                    }
+                }
+            }
             return true;
         }
 
@@ -1353,6 +1371,7 @@ namespace HordeSimulator.War
                 if (st.Kind == Fortification.Gate && !st.Broken)
                     Flag(stone, new Vector3(st.Center.x, 3.2f + 0.6f, st.Center.y), 1.8f, TeamColor[st.Team], 1.2f); // over the gate
             }
+            StairMeshes(stone);
             var old = _fortMesh;
             _fortMesh = stone.Build("Fortifications");
             if (_wallsGo == null)
@@ -1367,6 +1386,32 @@ namespace HordeSimulator.War
         }
 
         private bool[] _fortInside;
+
+        /// <summary>The flights up the walls (WarSim.Stairs): stone steps against the wall's town side, from the ground up to the wall walk.</summary>
+        private void StairMeshes(SoldierMeshes.Builder stone)
+        {
+            const int steps = 8;
+            foreach (var s in _sim.Stairs)
+            {
+                if (_sim.IsBreached((int)math.floor(s.Top.y) * _w + (int)math.floor(s.Top.x))) continue;
+                float h = _sim.Structures[s.Struct].Height;
+                var run = s.Foot - s.Landing;
+                float len = math.length(run);
+                var dir = run / math.max(1e-4f, len);
+                var toWall = math.normalizesafe(s.Top - s.Landing) * 0.08f;
+                float yaw = math.degrees(math.atan2(dir.x, dir.y));
+                for (int k = 0; k < steps; k++)
+                {
+                    float top = h * (1f - (float)k / steps);
+                    var c = s.Landing + dir * (len * (k + 0.5f) / steps) + toWall;
+                    var col = k % 2 == 0 ? Stone : Color.Lerp(Stone, StoneDark, 0.4f);
+                    stone.Box(new Vector3(c.x, top * 0.5f, c.y), new Vector3(0.8f, top, len / steps + 0.02f), new Vector3(0f, yaw, 0f), col);
+                }
+                // the landing at the top, level with the wall walk
+                var l = s.Landing - dir * 0.25f + toWall;
+                stone.Box(new Vector3(l.x, h * 0.5f, l.y), new Vector3(0.8f, h, 0.5f), new Vector3(0f, yaw, 0f), StoneDark);
+            }
+        }
 
         /// <summary>
         /// One cell of wall, tower or gate: the stone (a little lighter or darker cell by cell, a wider footing),

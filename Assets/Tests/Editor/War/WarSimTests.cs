@@ -184,11 +184,19 @@ namespace HordeSimulator.Tests
             sim.Build();
             var archers = sim.Regiments[0];
             Assert.IsTrue(sim.OrderGarrison(archers, wall));
+            Assert.Greater(sim.Stairs.Count, 0, "flights up the wall");
+            int Up()
+            {
+                int n = 0;
+                for (int i = 0; i < sim.Count; i++) if (sim.OnWall[i] == 1) n++;
+                return n;
+            }
             for (int s = 0; s < 30 * 40 && !archers.Climbed; s++) sim.Step(1f / 30f);
-            Assert.IsTrue(archers.Climbed, "up on the wall");
-            int up = 0;
-            for (int i = 0; i < sim.Count; i++) if (sim.OnWall[i] == 1) up++;
-            Assert.AreEqual(40, up);
+            Assert.IsTrue(archers.Climbed, "at the foot of the stairs, going up");
+            Assert.Less(Up(), 5, "up the stairs one after another, not all at once");
+            for (int s = 0; s < 30 * 40 && Up() < 40; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(40, Up());
+            for (int s = 0; s < 30 * 5; s++) sim.Step(1f / 30f); // walked along to their places
             // 25+ cells away: out of reach from the ground (24), in reach from the wall walk (32)
             float hpBefore = 0f, hpAfter = 0f;
             foreach (int i in sim.Regiments[1].Members) hpBefore += sim.Hp[i];
@@ -198,7 +206,11 @@ namespace HordeSimulator.Tests
             Assert.AreEqual(0, sim.Losses[0], "nobody on the ground can reach them");
             // a new order brings them down
             sim.OrderMove(archers, new float2(30, 70), new float2(0, -1));
-            for (int i = 0; i < sim.Count; i++) Assert.AreEqual(0, sim.OnWall[i]);
+            Assert.Greater(Up(), 30, "down the stairs too, not all at once");
+            for (int s = 0; s < 30 * 40 && Up() > 0; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(0, Up(), "all down");
+            for (int s = 0; s < 30 * 40; s++) sim.Step(1f / 30f);
+            Assert.Less(math.distance(archers.Centroid, new float2(30, 70)), 5f, "and on to where they were sent");
         }
 
         [Test]
@@ -508,7 +520,7 @@ namespace HordeSimulator.Tests
             var spot = new float2(30.5f, 50.5f);
             Assert.IsTrue(sim.OrderGarrison(sim.Regiments[0], wall, spot));
             Assert.IsTrue(sim.OrderGarrison(sim.Regiments[1], wall, spot));
-            for (int s = 0; s < 30 * 40; s++) sim.Step(1f / 30f);
+            for (int s = 0; s < 30 * 80; s++) sim.Step(1f / 30f); // a hundred men up one flight
             int up = 0;
             for (int i = 0; i < sim.Count; i++)
             {
@@ -520,6 +532,40 @@ namespace HordeSimulator.Tests
             }
             Assert.AreEqual(100, up, "both regiments up, sharing one wall");
             Assert.Less(sim.Regiments[0].Facing.y, -0.9f, "facing out over the wall");
+        }
+
+        [Test]
+        public void Wall_SentAlongIt_TheyWalkRoundTheTower()
+        {
+            // a wall running east into a corner tower, another running north out of it
+            int w = 80;
+            var walk = Open(w, w);
+            var a = new System.Collections.Generic.List<int>();
+            var t = new System.Collections.Generic.List<int>();
+            var b = new System.Collections.Generic.List<int>();
+            for (int x = 5; x < 40; x++) a.Add(40 * w + x);
+            for (int z = 39; z <= 42; z++) for (int x = 40; x <= 43; x++) t.Add(z * w + x);
+            for (int z = 43; z < 75; z++) b.Add(z * w + 41);
+            foreach (var l in new[] { a, t, b }) foreach (int c in l) walk[c] = false;
+            var sim = new WarSim(walk, w, w);
+            var wallA = sim.AddStructure(HordeSimulator.Map.Fortification.Wall, a.ToArray(), 0, 2.8f);
+            sim.AddStructure(HordeSimulator.Map.Fortification.Tower, t.ToArray(), 0, 4f);
+            var wallB = sim.AddStructure(HordeSimulator.Map.Fortification.Wall, b.ToArray(), 0, 2.8f);
+            sim.AddRegiment(0, UnitType.Spear, 30, new float2(20, 50), new float2(0, -1), 10);
+            sim.Build();
+            var r = sim.Regiments[0];
+            Assert.IsTrue(sim.OrderGarrison(r, wallA, new float2(30.5f, 40.5f)));
+            for (int s = 0; s < 30 * 60; s++) sim.Step(1f / 30f);
+            int OnB()
+            {
+                int n = 0;
+                foreach (int i in r.Members) if (sim.OnWall[i] == 1 && (int)math.floor(sim.Pos[i].x) == 41 && sim.Pos[i].y > 43f) n++;
+                return n;
+            }
+            Assert.AreEqual(0, OnB());
+            Assert.IsTrue(sim.OrderGarrison(r, wallB, new float2(41.5f, 60.5f)), "along the wall walk to the other wall");
+            for (int s = 0; s < 30 * 40; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(30, OnB(), "round the tower, every man on the other wall");
         }
 
         [Test]
