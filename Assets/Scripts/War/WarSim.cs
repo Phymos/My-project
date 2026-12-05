@@ -42,7 +42,8 @@ namespace HordeSimulator.War
         public NativeArray<int> Reg;
         public NativeArray<float> Hp, AttackCd, ShootCd;
         private NativeArray<float2> _newPos, _newVel, _regFacing;
-        private NativeArray<byte> _regBraced;
+        private NativeArray<byte> _regBraced, _regRout;
+        private NativeArray<int> _rearHits;
         private NativeArray<int> _head, _next, _regContact, _hits;
         private NativeArray<UnitStats> _stats;
         private NativeArray<byte> _walk;
@@ -202,6 +203,8 @@ namespace HordeSimulator.War
             _newVel = new NativeArray<float2>(n, Allocator.Persistent);
             _regFacing = new NativeArray<float2>(_capacity, Allocator.Persistent);
             _regBraced = new NativeArray<byte>(_capacity, Allocator.Persistent);
+            _regRout = new NativeArray<byte>(_capacity, Allocator.Persistent);
+            _rearHits = new NativeArray<int>(_capacity, Allocator.Persistent);
             _next = new NativeArray<int>(n, Allocator.Persistent);
             _head = new NativeArray<int>(W * H, Allocator.Persistent);
             _walk = new NativeArray<byte>(W * H, Allocator.Persistent);
@@ -279,6 +282,7 @@ namespace HordeSimulator.War
         /// </summary>
         public void OrderMove(Regiment r, float2 target, float2 facing, int files = -1, bool exact = false)
         {
+            if (r.Routing) return; // running: deaf to orders until it rallies (WarSim.Morale)
             LeaveWall(r);
             r.BoardTower = -1;
             if (files > 0) r.Files = math.clamp(files, 2, 80);
@@ -594,6 +598,11 @@ namespace HordeSimulator.War
             ReorderSlots(from);
             AssignSlots(from);
             Recount();
+            // morale: the men who left are not losses; the detachment keeps the regiment's spirit
+            from.Initial = math.max(from.Alive, from.Initial - moved.Count);
+            from.MoraleSeen = from.Alive;
+            r.Morale = from.Morale;
+            r.MoraleSeen = r.Alive;
             return r;
         }
 
@@ -641,8 +650,10 @@ namespace HordeSimulator.War
             foreach (var g in kids) LeaveWall(g);
             LeaveWall(parent);
             var members = new List<int>(parent.Members);
+            int added = 0;
             foreach (var g in kids)
             {
+                added += g.Initial;
                 foreach (int i in g.Members)
                 {
                     members.Add(i);
@@ -661,6 +672,8 @@ namespace HordeSimulator.War
             ReorderSlots(parent);
             AssignSlots(parent);
             Recount();
+            parent.Initial += added;
+            parent.MoraleSeen = parent.Alive;
         }
 
         /// <summary>Merges regiments of one team and type into the largest of them. Returns it.</summary>
@@ -670,10 +683,11 @@ namespace HordeSimulator.War
             foreach (var g in group) if (g != null && g.Alive > 0 && (into == null || g.Alive > into.Alive)) into = g;
             if (into == null) return null;
             var members = new List<int>(into.Members);
-            int files = into.Files;
+            int files = into.Files, added = 0;
             foreach (var g in group)
             {
                 if (g == null || g == into || g.Alive == 0 || g.Team != into.Team || g.Type != into.Type) continue;
+                added += g.Initial;
                 foreach (int i in g.Members)
                 {
                     members.Add(i);
@@ -694,10 +708,18 @@ namespace HordeSimulator.War
             ReorderSlots(into);
             AssignSlots(into);
             Recount();
+            into.Initial += added;
+            into.MoraleSeen = into.Alive;
             return into;
         }
 
         public void OrderHold(Regiment r)
+        {
+            if (r.Routing) return;
+            HoldNow(r);
+        }
+
+        private void HoldNow(Regiment r)
         {
             LeaveWall(r);
             r.Order = RegimentOrder.Hold;
@@ -711,6 +733,7 @@ namespace HordeSimulator.War
 
         public void OrderCharge(Regiment r, int enemyRegiment = -1)
         {
+            if (r.Routing) return;
             LeaveWall(r);
             var e = enemyRegiment >= 0 ? Regiments[enemyRegiment] : NearestEnemy(r);
             if (e == null || e.Alive == 0) return;
@@ -792,6 +815,7 @@ namespace HordeSimulator.War
                 _regFacing[r] = reg.Facing;
                 bool still = reg.Order == RegimentOrder.Hold || (reg.Order == RegimentOrder.Move && math.distancesq(reg.Anchor, reg.Target) < 1f);
                 _regBraced[r] = (byte)(still ? 1 : 0);
+                _regRout[r] = (byte)(reg.Routing ? 1 : 0);
             }
 
             new BuildGridJob { Pos = Pos, Alive = Alive, Head = _head, Next = _next, W = W, H = H }.Run();
@@ -808,7 +832,7 @@ namespace HordeSimulator.War
             Prof[1] += t2 - t1;
 
             new BuildGridJob { Pos = Pos, Alive = Alive, Head = _head, Next = _next, W = W, H = H }.Run();
-            for (int k = 0; k < _hits.Length; k++) _hits[k] = 0;
+            for (int k = 0; k < _hits.Length; k++) { _hits[k] = 0; _rearHits[k] = 0; }
             for (int k = 0; k < _gateDmg.Length; k++) _gateDmg[k] = 0f;
             _deadNow.Clear();
             _deadTeam.Clear();
@@ -817,7 +841,7 @@ namespace HordeSimulator.War
                 Pos = Pos, Vel = Vel, Team = Team, Type = Type, Alive = Alive, Reg = Reg, Hp = Hp, AttackCd = AttackCd,
                 RegFacing = _regFacing, Free = Free, OnWall = OnWall, GateAdj = _gateAdj, StructTeam = _structTeam, GateDmg = _gateDmg,
                 BridgeCell = _bridgeCell, AtkMul = AtkMul, Kills = Kills, TeamMul0 = TeamAttackMul[0], TeamMul1 = TeamAttackMul[1],
-                Head = _head, Next = _next, Stats = _stats, Hits = _hits, W = W, H = H,
+                Head = _head, Next = _next, Stats = _stats, Hits = _hits, RearHits = _rearHits, RegRout = _regRout, W = W, H = H,
                 Seed = (uint)(Time * 1000f) * 2654435761u + 1u, DeadPos = _deadNow, DeadTeam = _deadTeam
             }.Run();
             for (int k = 0; k < _deadNow.Length; k++)
@@ -826,7 +850,10 @@ namespace HordeSimulator.War
                 Losses[_deadTeam[k]]++;
             }
             for (int r = 0; r < Regiments.Count; r++)
+            {
                 _regContact[r] = _hits[r] > 0 ? 20 : math.max(0, _regContact[r] - 1);
+                CountBlows(r, _hits[r], _rearHits[r]);
+            }
             foreach (var st in Structures)
             {
                 if (st.Kind != HordeSimulator.Map.Fortification.Gate || st.Broken) continue;
@@ -856,6 +883,7 @@ namespace HordeSimulator.War
             StepWorks(dt);
             UpdateResistance();
             Recount();
+            UpdateMorale(dt);
             Prof[3] += UnityEngine.Time.realtimeSinceStartupAsDouble - t3;
         }
 
@@ -882,7 +910,10 @@ namespace HordeSimulator.War
         public bool Over(out int winner)
         {
             winner = Strength[0] > 0 && Strength[1] == 0 ? 0 : Strength[1] > 0 && Strength[0] == 0 ? 1 : -1;
-            return Strength[0] == 0 || Strength[1] == 0;
+            // a side that sounded the retreat has lost (WarSim.Morale)
+            if (winner < 0 && Withdrawn[1] && !Withdrawn[0]) winner = 0;
+            if (winner < 0 && Withdrawn[0] && !Withdrawn[1]) winner = 1;
+            return Strength[0] == 0 || Strength[1] == 0 || Withdrawn[0] || Withdrawn[1];
         }
 
         // ============================================================ regiments
@@ -983,7 +1014,7 @@ namespace HordeSimulator.War
                         var keep = r.TargetFacing;
                         int garrison = r.GarrisonOn;
                         if (garrison >= 0) { r.GarrisonOn = -1; }
-                        OrderHold(r);
+                        HoldNow(r);
                         r.TargetFacing = keep;
                         if (garrison >= 0)
                         {
@@ -1523,6 +1554,7 @@ namespace HordeSimulator.War
         /// </summary>
         private void RunAiTeam(int team)
         {
+            if (WithdrawIfBeaten(team)) return; // the assault has failed: marching off
             // one gate is the point of attack until it falls; then that breach is the way in
             var focus = _aiFocus[team];
             if (focus == null) focus = _aiFocus[team] = TargetGate(team);
@@ -1546,7 +1578,7 @@ namespace HordeSimulator.War
             int waiting = 0;
             foreach (var r in Regiments)
             {
-                if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type)) continue;
+                if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type) || r.Routing) continue;
                 var st = UnitStats.For(r.Type);
                 if (r.Type != UnitType.Archer && AiWallTask(team, r)) continue; // the tower's boarders, the wall clearer
                 if (r.Type != UnitType.Archer && AiBreakBarricade(r)) continue; // a barricade in the way: round it or through it
@@ -1788,7 +1820,7 @@ namespace HordeSimulator.War
             Pos.Dispose(); Vel.Dispose(); Slot.Dispose(); Team.Dispose(); Type.Dispose(); Alive.Dispose(); Free.Dispose();
             OnWall.Dispose(); _gateAdj.Dispose(); _structTeam.Dispose(); _gateDmg.Dispose();
             Reg.Dispose(); Hp.Dispose(); AttackCd.Dispose(); ShootCd.Dispose(); _newPos.Dispose(); _newVel.Dispose();
-            _regFacing.Dispose(); _regBraced.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _regContact.Dispose();
+            _regFacing.Dispose(); _regBraced.Dispose(); _regRout.Dispose(); _rearHits.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _regContact.Dispose();
             _hits.Dispose(); _fields.Dispose(); _form.Dispose(); _queue.Dispose(); _deadNow.Dispose(); _deadTeam.Dispose(); _stats.Dispose();
             DisposeWallState();
             DisposePeople();
@@ -2095,6 +2127,8 @@ namespace HordeSimulator.War
             [ReadOnly] public NativeArray<float> AtkMul;
             public NativeArray<int> Kills;
             public NativeArray<int> Hits;
+            public NativeArray<int> RearHits;          // blows a formed regiment took from behind (morale)
+            [ReadOnly] public NativeArray<byte> RegRout; // routing regiments: they barely strike back, and no shield covers a man running
             public NativeList<float2> DeadPos;
             public NativeList<byte> DeadTeam;
             public int W, H;
@@ -2158,6 +2192,7 @@ namespace HordeSimulator.War
                     AttackCd[i] = st.AttackCooldown * rng.NextFloat(0.8f, 1.25f);
                     var ts = Stats[Type[target]];
                     float dmg = st.Attack * AtkMul[i] * (Team[i] == 0 ? TeamMul0 : TeamMul1) * rng.NextFloat(0.7f, 1.3f);
+                    if (RegRout[Reg[i]] == 1) dmg *= 0.4f;
                     float speed = math.length(Vel[i]);
                     if (Type[i] == (byte)UnitType.Cavalry && speed > 2.2f)
                     {
@@ -2171,7 +2206,9 @@ namespace HordeSimulator.War
                     var fromDir = math.normalizesafe(pos - Pos[target]);
                     // a shield stops blows from the front; a man fighting out of the ranks faces whoever he fights
                     var tf = Free[target] == 1 ? -fromDir : RegFacing[Reg[target]];
-                    if (math.dot(tf, fromDir) > 0.4f) dmg *= 1f - ts.FrontBlock;
+                    if (RegRout[Reg[target]] == 1) dmg *= 1.25f;
+                    else if (math.dot(tf, fromDir) > 0.4f) dmg *= 1f - ts.FrontBlock;
+                    else if (Free[target] == 0 && OnWall[target] == 0 && math.dot(tf, fromDir) < -0.3f) RearHits[Reg[target]]++;
                     Hp[target] -= dmg;
                     Hits[Reg[i]]++;
                     Hits[Reg[target]]++;

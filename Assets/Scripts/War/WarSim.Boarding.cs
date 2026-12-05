@@ -24,7 +24,7 @@ namespace HordeSimulator.War
         /// <summary>Foot board one of their own siege towers: they wait behind it, and climb over its bridge onto the wall once it is down.</summary>
         public bool OrderBoardTower(Regiment r, Regiment tower)
         {
-            if (r == null || tower == null || tower.Type != UnitType.SiegeTower || tower.Team != r.Team || tower.Alive == 0 ||
+            if (r == null || r.Routing || tower == null || tower.Type != UnitType.SiegeTower || tower.Team != r.Team || tower.Alive == 0 ||
                 UnitStats.IsEngine(r.Type) || r.Type == UnitType.Cavalry) return false;
             OrderMove(r, BoardingSpot(tower), tower.Facing);
             r.BoardTower = tower.Id;

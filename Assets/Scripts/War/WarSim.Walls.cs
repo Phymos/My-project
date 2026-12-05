@@ -71,7 +71,7 @@ namespace HordeSimulator.War
         /// </summary>
         public bool OrderGarrison(Regiment r, Structure st, float2? at = null)
         {
-            if (st == null || st.Kind == Fortification.Gate || UnitStats.IsEngine(r.Type)) return false; // any wall: the enemy's too, by its stairs on the town side
+            if (st == null || st.Kind == Fortification.Gate || UnitStats.IsEngine(r.Type) || r.Routing) return false; // any wall: the enemy's too, by its stairs on the town side
             var spot = at ?? st.Center;
             if (FreeSlotsNear(r.Team, spot, 30f) == 0) return false;
             LeaveWall(r);

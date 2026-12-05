@@ -174,6 +174,10 @@ namespace HordeSimulator.War
         // and whether the ranks stand along it (Snake) instead of in a rigid block behind the anchor
         public readonly System.Collections.Generic.List<float2> Trail = new System.Collections.Generic.List<float2>();
         public bool Snake;
+        // morale (WarSim.Morale): 1 steady .. 0 broken; a broken regiment runs (Routing) and takes no orders until it rallies
+        public float Morale = 1f;
+        public bool Routing;
+        public int MoraleSeen = -1;      // men alive at the last morale update (the losses since)
         public float2 SiegeAccess;       // where it docks
         public bool Docked;              // against the wall, bridge down
         public readonly System.Collections.Generic.List<int> Bridge = new System.Collections.Generic.List<int>();

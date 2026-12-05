@@ -580,6 +580,7 @@ namespace HordeSimulator.Tests
             sim.AddRegiment(0, UnitType.Archer, 60, new float2(50, 80), f, 15);
             sim.AddRegiment(1, UnitType.Spear, 200, new float2(100, 80), -f, 20); // enough of a fight that some reach 5 kills
             sim.Build();
+            sim.MoraleOn = false; // a fight to the end (with morale one side runs first and fewer men reach 5 kills)
             sim.AiTeam[1] = true;
             Assert.GreaterOrEqual(sim.Commander[0], 0);
             Assert.IsFalse(string.IsNullOrEmpty(Names.Of(sim.Commander[0], 0)));

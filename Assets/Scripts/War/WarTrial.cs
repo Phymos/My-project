@@ -97,7 +97,8 @@ namespace HordeSimulator.War
                 return;
             }
             HandleInput();
-            if (!_paused && !_over)
+            // (a side that sounded the retreat is still seen marching off after the end)
+            if (!_paused && (!_over || _sim.Withdrawn[0] || _sim.Withdrawn[1]))
             {
                 float dt = Mathf.Min(Time.deltaTime, 0.05f) * Speeds[_speedIndex];
                 // a few steps a frame at most: when the battle is too big for the speed asked, it runs slower
@@ -1739,6 +1740,18 @@ namespace HordeSimulator.War
                     _banner.normal.background = r.Selected ? _selTex : r.Team == 0 ? _blueTex : _redTex;
                     string mark = r.Order == RegimentOrder.Charge ? "»" : r.Order == RegimentOrder.Retreat ? "«" : r.Engaged ? " !" : "";
                     string extra = outside > 0 ? $" (+{outside})" : "";
+                    if (r.Routing) { mark = " KAÇIYOR"; rect.width = wid = 112f; rect.x = s.x / _gui - wid * 0.5f; }
+                    // morale: a bar under the banner, green (steady) through yellow to red (about to break)
+                    if (!UnitStats.IsEngine(r.Type))
+                    {
+                        var old = GUI.color;
+                        GUI.color = new Color(0f, 0f, 0f, 0.55f);
+                        GUI.DrawTexture(new Rect(rect.x, rect.yMax, wid, 4f), Texture2D.whiteTexture);
+                        float m = Mathf.Clamp01(r.Morale);
+                        GUI.color = m > 0.5f ? Color.Lerp(Color.yellow, Color.green, (m - 0.5f) * 2f) : Color.Lerp(Color.red, Color.yellow, m * 2f);
+                        GUI.DrawTexture(new Rect(rect.x, rect.yMax, wid * m, 4f), Texture2D.whiteTexture);
+                        GUI.color = old;
+                    }
                     if (GUI.Button(rect, $"{UnitStats.ShortTr(r.Type)} {r.Alive}{extra}{mark}", _banner) && r.Team == _player)
                     {
                         bool add = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
@@ -1851,11 +1864,13 @@ namespace HordeSimulator.War
 
             if (_over)
             {
-                var rr = new Rect(sw * 0.5f - 230f, sh * 0.5f - 70f, 460f, 150f);
+                var rr = new Rect(sw * 0.5f - 230f, sh * 0.5f - 70f, 460f, 175f);
                 Remember(rr);
                 GUI.Box(rr, GUIContent.none, _box);
                 GUILayout.BeginArea(new Rect(rr.x + 16f, rr.y + 12f, rr.width - 32f, rr.height - 24f));
                 GUILayout.Label(_winner == _player ? "Zafer!" : _winner < 0 ? "Berabere" : "Yenilgi", _big);
+                if (_sim.Withdrawn[0] || _sim.Withdrawn[1])
+                    GUILayout.Label(_sim.Withdrawn[1] ? "Kırmızı ordu saldırıdan vazgeçip çekildi." : "Mavi ordu çekildi.", _label);
                 GUILayout.Label($"Kayıplar: Mavi {_sim.Losses[0]}, Kırmızı {_sim.Losses[1]}", _label);
                 var town = CivilianResult();
                 if (town != null) GUILayout.Label(town, _label);
