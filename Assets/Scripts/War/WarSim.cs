@@ -43,6 +43,7 @@ namespace HordeSimulator.War
         public NativeArray<float> Hp, AttackCd, ShootCd;
         private NativeArray<float2> _newPos, _newVel, _regFacing;
         private NativeArray<byte> _regBraced, _regRout;
+        private NativeArray<float> _regMight; // how hard its men strike, by morale (WarSim.Morale.Might)
         // cells to the nearest house or wall (capped): in a street friendly regiments filter through each other,
         // in the open they stay solid blocks
         private NativeArray<byte> _clear;
@@ -207,6 +208,7 @@ namespace HordeSimulator.War
             _regFacing = new NativeArray<float2>(_capacity, Allocator.Persistent);
             _regBraced = new NativeArray<byte>(_capacity, Allocator.Persistent);
             _regRout = new NativeArray<byte>(_capacity, Allocator.Persistent);
+            _regMight = new NativeArray<float>(_capacity, Allocator.Persistent);
             _rearHits = new NativeArray<int>(_capacity, Allocator.Persistent);
             _next = new NativeArray<int>(n, Allocator.Persistent);
             _head = new NativeArray<int>(W * H, Allocator.Persistent);
@@ -910,6 +912,7 @@ namespace HordeSimulator.War
                 bool still = reg.Order == RegimentOrder.Hold || (reg.Order == RegimentOrder.Move && math.distancesq(reg.Anchor, reg.Target) < 1f);
                 _regBraced[r] = (byte)(still ? 1 : 0);
                 _regRout[r] = (byte)(reg.Routing ? 1 : 0);
+                _regMight[r] = Might(reg);
             }
 
             new BuildGridJob { Pos = Pos, Alive = Alive, Head = _head, Next = _next, W = W, H = H }.Run();
@@ -935,7 +938,7 @@ namespace HordeSimulator.War
                 Pos = Pos, Vel = Vel, Team = Team, Type = Type, Alive = Alive, Reg = Reg, Hp = Hp, AttackCd = AttackCd,
                 RegFacing = _regFacing, Free = Free, OnWall = OnWall, GateAdj = _gateAdj, StructTeam = _structTeam, GateDmg = _gateDmg,
                 BridgeCell = _bridgeCell, AtkMul = AtkMul, Kills = Kills, TeamMul0 = TeamAttackMul[0], TeamMul1 = TeamAttackMul[1],
-                Head = _head, Next = _next, Stats = _stats, Hits = _hits, RearHits = _rearHits, RegRout = _regRout, W = W, H = H,
+                Head = _head, Next = _next, Stats = _stats, Hits = _hits, RearHits = _rearHits, RegRout = _regRout, RegMight = _regMight, W = W, H = H,
                 Seed = (uint)(Time * 1000f) * 2654435761u + 1u, DeadPos = _deadNow, DeadTeam = _deadTeam
             }.Run();
             for (int k = 0; k < _deadNow.Length; k++)
@@ -1693,7 +1696,7 @@ namespace HordeSimulator.War
                     if (d > range) continue;
                     float spread = (0.5f + d * 0.05f) * (TraitsOf[i].HasFlag(Trait.Keen) ? 0.8f : 1f);
                     var land = Pos[tgt] + Vel[tgt] * (0.5f + d / 18f) + _rng.NextFloat2Direction() * _rng.NextFloat(0f, spread);
-                    Arrows.Add(new Arrow { From = Pos[i], To = land, T = 0f, Duration = 0.5f + d / 18f, Team = (byte)r.Team, Damage = st.ArrowDamage, Shooter = i });
+                    Arrows.Add(new Arrow { From = Pos[i], To = land, T = 0f, Duration = 0.5f + d / 18f, Team = (byte)r.Team, Damage = st.ArrowDamage * Might(r), Shooter = i });
                 }
             }
         }
@@ -2035,7 +2038,7 @@ namespace HordeSimulator.War
             Pos.Dispose(); Vel.Dispose(); Slot.Dispose(); Team.Dispose(); Type.Dispose(); Alive.Dispose(); Free.Dispose();
             OnWall.Dispose(); _gateAdj.Dispose(); _structTeam.Dispose(); _gateDmg.Dispose();
             Reg.Dispose(); Hp.Dispose(); AttackCd.Dispose(); ShootCd.Dispose(); _newPos.Dispose(); _newVel.Dispose();
-            _regFacing.Dispose(); _regBraced.Dispose(); _regRout.Dispose(); _rearHits.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _clear.Dispose(); _regContact.Dispose();
+            _regFacing.Dispose(); _regBraced.Dispose(); _regRout.Dispose(); _regMight.Dispose(); _rearHits.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _clear.Dispose(); _regContact.Dispose();
             _hits.Dispose(); _fields.Dispose(); _form.Dispose(); _queue.Dispose(); _deadNow.Dispose(); _deadTeam.Dispose(); _stats.Dispose();
             DisposeWallState();
             DisposePeople();
@@ -2126,6 +2129,9 @@ namespace HordeSimulator.War
             public int W, H;
             public float Dt;
 
+            /// <summary>How hard men of one regiment push each other out of the fight (1 = as hard as strangers).</summary>
+            private const float OwnRanksGive = 0.35f;
+
             private float Radius(int t) => t == (int)UnitType.Cavalry ? 0.3f : 0.17f;
             private float MassOf(int i)
             {
@@ -2186,7 +2192,7 @@ namespace HordeSimulator.War
                 // nearest enemy close by (fight it) and body collisions, one pass over the 5x5 cells
                 float bestE = float.MaxValue;
                 float2 enemyAt = 0f;
-                float2 push = 0f;
+                float2 push = 0f, ownPush = 0f; // ownPush: from men of my own regiment
                 var toMine = Slot[i] - pos;
                 bool blocked = false; // a man of another regiment of ours between me and my place
                 for (int dz = -2; dz <= 2; dz++)
@@ -2212,7 +2218,8 @@ namespace HordeSimulator.War
                         // standing still keep apart as ever
                         if (Team[j] == Team[i] && Reg[j] != Reg[i] && Clear[cz * W + cx] < StreetClear &&
                             (RegBraced[Reg[i]] == 0 || RegBraced[Reg[j]] == 0)) share *= 0.3f;
-                        push += d / dist * (r - dist) * share;
+                        if (Reg[j] == Reg[i] && Free[j] == 0) ownPush += d / dist * (r - dist) * share;
+                        else push += d / dist * (r - dist) * share;
                     }
                 }
 
@@ -2251,6 +2258,11 @@ namespace HordeSimulator.War
                     else if (l > 0.05f)
                         want = toSlot / l * math.saturate(l / 0.8f);
                 }
+
+                // within one's own ranks, out of the fight: drilled men make room for each other instead of
+                // elbowing (a soft shove, so a man finding his place does not ripple the whole block); at the
+                // fighting line and once the ranks are broken it is a crush like any other
+                push += fighting || Free[i] == 1 ? ownPush : ownPush * OwnRanksGive;
 
                 var vel = Vel[i];
                 float accel = Type[i] == (byte)UnitType.Cavalry ? 2.5f : 6f; // horses take time to stop and turn
@@ -2351,6 +2363,7 @@ namespace HordeSimulator.War
             public NativeArray<int> Hits;
             public NativeArray<int> RearHits;          // blows a formed regiment took from behind (morale)
             [ReadOnly] public NativeArray<byte> RegRout; // routing regiments: they barely strike back, and no shield covers a man running
+            [ReadOnly] public NativeArray<float> RegMight; // a tired, shaken regiment strikes softer (WarSim.Morale)
             public NativeList<float2> DeadPos;
             public NativeList<byte> DeadTeam;
             public int W, H;
@@ -2414,6 +2427,7 @@ namespace HordeSimulator.War
                     AttackCd[i] = st.AttackCooldown * rng.NextFloat(0.8f, 1.25f);
                     var ts = Stats[Type[target]];
                     float dmg = st.Attack * AtkMul[i] * (Team[i] == 0 ? TeamMul0 : TeamMul1) * rng.NextFloat(0.7f, 1.3f);
+                    dmg *= RegMight[Reg[i]];
                     if (RegRout[Reg[i]] == 1) dmg *= 0.4f;
                     float speed = math.length(Vel[i]);
                     if (Type[i] == (byte)UnitType.Cavalry && speed > 2.2f)

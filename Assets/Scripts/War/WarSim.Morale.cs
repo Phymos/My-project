@@ -3,15 +3,25 @@ using Unity.Mathematics;
 namespace HordeSimulator.War
 {
     /// <summary>
-    /// Morale (Docs/OYUN_FIKRI.md): a regiment is shaken by its losses, by blows from behind, by being swamped by
-    /// more men than its own, and by friends running near it. At the bottom it breaks: it runs for home, deaf to
-    /// orders, barely striking back and cut down from behind; away from the enemy it calms down and rallies. A
-    /// regiment that breaks shakes those beside it, so one rout can roll down a line. Heavy losses lower how far it
-    /// can recover. The attacking AI also counts its army: past a point it sounds the retreat (WithdrawIfBeaten).
+    /// Morale (Docs/OYUN_FIKRI.md). For now (2026-12-05, Yavuz): it wears down slowly while the regiment is in a
+    /// melee, and its effect is that the men strike softer (Might: half as hard at none). Out of the fight it comes
+    /// back slowly. Behind merlons and at home it wears down slower, townsfolk under arms faster.
+    ///
+    /// The older rules (shaken by losses, blows from behind, being swamped, friends running; breaking and running
+    /// for home at the bottom, rallying when safe) are kept behind RoutOn, off by default, for later.
+    /// The attacking AI still counts its army and sounds the retreat past a point (WithdrawIfBeaten).
     /// Deterministic: regiments in index order, no randomness.
     /// </summary>
     public partial class WarSim
     {
+        /// <summary>Morale lost per second of melee (from full to none in about three minutes of fighting).</summary>
+        private const float MeleeWear = 0.0055f;
+        /// <summary>Back per second out of the fight; quicker with no enemy within CalmNear.</summary>
+        private const float Recover = 0.01f, RecoverCalm = 0.025f, CalmNear = 22f;
+        /// <summary>How hard the men strike at no morale (at full: 1).</summary>
+        private const float MightAtNone = 0.5f;
+
+        // ---- the older rules (RoutOn)
         /// <summary>Morale lost per share of the regiment killed (a tenth of the men falling costs about a quarter).</summary>
         private const float LossShock = 1.6f;
         /// <summary>Per second, when every blow it takes comes from behind.</summary>
@@ -20,8 +30,6 @@ namespace HordeSimulator.War
         private const float RoutNearDrain = 0.03f, RoutShock = 0.08f, RoutNear = 14f;
         /// <summary>Per second, in a fight with more than OutnumberAt times its men around it (cells: OutnumberNear).</summary>
         private const float OutnumberDrain = 0.03f, OutnumberAt = 1.5f, OutnumberNear = 16f;
-        /// <summary>Recovery per second out of the fight; quicker with no enemy within CalmNear.</summary>
-        private const float Recover = 0.03f, RecoverCalm = 0.06f, CalmNear = 22f;
         /// <summary>A running regiment rallies with no enemy this near (cells).</summary>
         private const float RallyClear = 10f;
         /// <summary>It breaks at BreakAt and rallies (with no enemy within RallyClear) at RallyAt.</summary>
@@ -31,11 +39,16 @@ namespace HordeSimulator.War
 
         /// <summary>Morale on or off (tests of the old melee rules switch it off).</summary>
         public bool MoraleOn = true;
+        /// <summary>The older, harsher rules: losses, rear blows, odds and fleeing friends shake it; at the bottom it runs.</summary>
+        public bool RoutOn = false;
         /// <summary>The side gave up the attack and is marching off (the other side has won).</summary>
         public readonly bool[] Withdrawn = new bool[2];
 
         private float _moraleTimer;
         private int[] _blowAcc, _rearAcc;
+
+        /// <summary>How hard the regiment's men strike, by its morale (1 at full).</summary>
+        public float Might(Regiment r) => MoraleOn ? math.lerp(MightAtNone, 1f, math.saturate(r.Morale)) : 1f;
 
         private void CountBlows(int reg, int hits, int rear)
         {
@@ -82,28 +95,34 @@ namespace HordeSimulator.War
                     }
                 }
 
-                float drain = LossShock * lost / r.Initial;
-                float rate = 0f;
-                if (r.Engaged)
-                {
-                    if (blows > 0 && rear > 0) rate += RearDrain * math.min(1f, rear / (float)blows);
-                    float odds = foes / (float)math.max(1, friends);
-                    if (odds > OutnumberAt) rate += OutnumberDrain * math.min(2f, odds - OutnumberAt + 0.5f);
-                    rate += RoutNearDrain * math.min(3, running); // friends running past in the middle of a fight
-                }
                 // behind merlons men hold on longer; at home (the defenders) a little longer; townsfolk under arms give way sooner
                 float steady = r.Climbed || r.GarrisonOn >= 0 ? 0.6f : 1f;
                 if (DefensePlans[r.Team] != null) steady *= 0.8f;
                 if (r.Type == UnitType.Militia) steady *= 1.3f;
+
+                float rate = 0f, drain = 0f;
+                if (r.Engaged) rate += MeleeWear;
+                if (RoutOn)
+                {
+                    drain = LossShock * lost / r.Initial;
+                    if (r.Engaged)
+                    {
+                        if (blows > 0 && rear > 0) rate += RearDrain * math.min(1f, rear / (float)blows);
+                        float odds = foes / (float)math.max(1, friends);
+                        if (odds > OutnumberAt) rate += OutnumberDrain * math.min(2f, odds - OutnumberAt + 0.5f);
+                        rate += RoutNearDrain * math.min(3, running); // friends running past in the middle of a fight
+                    }
+                }
                 r.Morale -= (drain + rate * step) * steady;
 
-                // calm: back up, but never above what its losses leave it
-                float ceiling = 0.35f + 0.65f * r.Alive / (float)r.Initial;
+                // out of the fight: back up (with the older rules, never above what its losses leave it)
+                float ceiling = RoutOn ? 0.35f + 0.65f * r.Alive / (float)r.Initial : 1f;
                 bool calm = nearest > CalmNear;
-                if (!r.Engaged && rate <= 0f && r.Morale < ceiling)
+                if (!r.Engaged && r.Morale < ceiling)
                     r.Morale = math.min(ceiling, r.Morale + (calm ? RecoverCalm : Recover) * step);
                 r.Morale = math.clamp(r.Morale, 0f, 1f);
 
+                if (!RoutOn) continue;
                 if (!r.Routing && r.Morale <= BreakAt) Rout(r);
                 else if (r.Routing && !r.Engaged && nearest > RallyClear && r.Morale >= RallyAt) Rally(r);
             }

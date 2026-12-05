@@ -4,7 +4,8 @@ using Unity.Mathematics;
 
 namespace HordeSimulator.Tests
 {
-    /// <summary>Morale and rout (WarSim.Morale): shaken by losses and blows from behind, a broken regiment runs and rallies.</summary>
+    /// <summary>Morale (WarSim.Morale): it wears down slowly in a melee and the men strike softer for it.
+    /// The older rules (RoutOn: shaken by losses and blows from behind, a broken regiment runs and rallies) are tested switched on.</summary>
     public class MoraleTests
     {
         private static bool[] Open(int w, int h)
@@ -34,6 +35,7 @@ namespace HordeSimulator.Tests
             sim.AddRegiment(0, UnitType.Spear, 60, new float2(60, 60), new float2(0, 1), 12);
             sim.AddRegiment(1, UnitType.Shield, 240, new float2(60, 40), new float2(0, 1), 24);
             sim.Build();
+            sim.RoutOn = true;
             var victim = sim.Regiments[0];
             sim.OrderCharge(sim.Regiments[1], victim.Id);
             bool broke = false;
@@ -57,6 +59,7 @@ namespace HordeSimulator.Tests
             sim.AddRegiment(0, UnitType.Spear, 60, new float2(80, 80), new float2(0, 1), 12);
             sim.AddRegiment(1, UnitType.Shield, 60, new float2(20, 150), new float2(0, -1), 12);
             sim.Build();
+            sim.RoutOn = true;
             var r = sim.Regiments[0];
             r.Morale = 0.1f; // shaken to breaking (the enemy far away)
             sim.Step(1f / 30f);
@@ -82,10 +85,55 @@ namespace HordeSimulator.Tests
             sim.AddRegiment(0, UnitType.Spear, 60, new float2(78, 80), new float2(0, 1), 12);
             sim.AddRegiment(1, UnitType.Shield, 60, new float2(20, 150), new float2(0, -1), 12);
             sim.Build();
+            sim.RoutOn = true;
             sim.Regiments[0].Morale = 0.1f;
             for (int s = 0; s < 30 && !sim.Regiments[0].Routing; s++) sim.Step(1f / 30f);
             Assert.IsTrue(sim.Regiments[0].Routing);
             Assert.Less(sim.Regiments[1].Morale, 0.95f, "the one beside it saw it run");
+        }
+
+        [Test]
+        public void Melee_WearsMoraleDownSlowly_AndNobodyRuns()
+        {
+            using var sim = new WarSim(Open(120, 120), 120, 120);
+            // the same as the rear charge above: with the older rules this one broke within a minute
+            sim.AddRegiment(0, UnitType.Spear, 60, new float2(60, 60), new float2(0, 1), 12);
+            sim.AddRegiment(1, UnitType.Shield, 240, new float2(60, 40), new float2(0, 1), 24);
+            sim.Build();
+            var victim = sim.Regiments[0];
+            sim.OrderCharge(sim.Regiments[1], victim.Id);
+            float fought = 0f;
+            for (int s = 0; s < 30 * 40 && victim.Alive > 0; s++)
+            {
+                sim.Step(1f / 30f);
+                if (victim.Engaged) fought += 1f / 30f;
+                Assert.IsFalse(victim.Routing, "morale no longer makes them run");
+            }
+            Assert.Greater(fought, 5f, "they fought");
+            Assert.Less(victim.Morale, 1f, "fighting wears it down");
+            Assert.Greater(victim.Morale, 1f - 0.0056f * fought - 0.01f, "only slowly: no shock from losses or blows from behind");
+        }
+
+        [Test]
+        public void LowMorale_TheMenStrikeSofter()
+        {
+            int Killed(float morale)
+            {
+                using var sim = new WarSim(Open(120, 120), 120, 120);
+                sim.AddRegiment(0, UnitType.Shield, 120, new float2(60, 50), new float2(0, 1), 20);
+                sim.AddRegiment(1, UnitType.Shield, 120, new float2(60, 56), new float2(0, -1), 20);
+                sim.Build();
+                sim.OrderCharge(sim.Regiments[0], sim.Regiments[1].Id);
+                for (int s = 0; s < 30 * 20; s++)
+                {
+                    sim.Regiments[0].Morale = morale; // held there for the test
+                    sim.Step(1f / 30f);
+                }
+                return sim.Regiments[1].Initial - sim.Regiments[1].Alive;
+            }
+            int steady = Killed(1f), shaken = Killed(0f);
+            Assert.Greater(steady, 0, "the fight was on");
+            Assert.Less(shaken, steady, "shaken men kill fewer");
         }
 
         [Test]
