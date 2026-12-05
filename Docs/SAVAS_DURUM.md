@@ -157,7 +157,7 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
   - 0,15'te kırılır: evine (`Home`) koşar, emir almaz, %40 güçle vurur, ona vurulan darbe kalkansız ve %25 fazla. Dövüş dışında toparlanır (üst sınır kayıpla düşer); düşman 10 hücreden uzak ve moral 0,5 olunca toparlanıp durur.
   - Saldıran YZ, yaya ordusunun ayakta kalanı (ölmemiş, kaçmayan) %30'a inince çekilme borusu çalar: herkes geri çekilir, savaş savunanın zaferiyle biter (`Withdrawn`; çekilme ekranda görünmeye devam eder).
   - Etiketin altında moral çubuğu (yeşil→sarı→kırmızı), kaçan bölükte "KAÇIYOR".
-  - Rothenburg (iki taraf YZ): hücum t≈300; saldıran ~%40 kayıpta kırılıp t≈420'de çekiliyor; savunandan birkaç bölük kısa süre kaçıp toparlanıyor. Kayıplar 1289 / 5875 (morelsiz: 3796 / 8044, saldıran son adama kadar ölüyordu).
+  - Rothenburg (iki taraf YZ): hücum t≈300; saldıran ~%40 kayıpta kırılıp t≈420'de çekiliyor; savunandan birkaç bölük kısa süre kaçıp toparlanıyor. Kayıplar 1289 / 5875 (moralsiz: 3796 / 8044, saldıran son adama kadar ölüyordu).
   - Komutanın ölümü henüz moralde yok (komutan şimdilik tek asker; bölük komutanları gelince).
 
 ### Sonra
