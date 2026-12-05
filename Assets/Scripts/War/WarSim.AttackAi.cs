@@ -36,8 +36,9 @@ namespace HordeSimulator.War
             if (_aiClearer[team] < 0 && TownSide != null && TownSide[CellOf(r.Centroid)])
             {
                 var e = EnemyNear(team, r.Centroid, WallClearReach, true);
-                if (e != null && e.GarrisonOn >= 0 && OrderGarrison(r, Structures[e.GarrisonOn], e.Centroid))
+                if (e != null && e.GarrisonOn >= 0 && CmdCan(r, e.Centroid) && OrderGarrison(r, Structures[e.GarrisonOn], e.Centroid))
                 {
+                    CmdUse(r, e.Centroid);
                     _aiClearer[team] = r.Id;
                     return true;
                 }
@@ -74,7 +75,12 @@ namespace HordeSimulator.War
             // attacked while waiting at the tower: fight first (the order to board is given again afterwards)
             var near = NearestReachableEnemy(r);
             if (near != null && math.distance(near.Centroid, r.Centroid) < BoarderGuard) return false;
-            if (r.BoardTower != tower.Id && !OrderBoardTower(r, tower)) { _aiBoarder[team] = -1; _aiBoardDone[team] = true; return false; }
+            if (r.BoardTower != tower.Id)
+            {
+                if (!CmdCan(r, tower.Centroid)) return true; // its turn comes (WarSim.Command)
+                if (!OrderBoardTower(r, tower)) { _aiBoarder[team] = -1; _aiBoardDone[team] = true; return false; }
+                CmdUse(r, tower.Centroid);
+            }
             return true;
         }
 
@@ -124,6 +130,7 @@ namespace HordeSimulator.War
                 if (math.distance(r.WallAt, e.Centroid) > 3f) AdvanceOnWall(r, e.Centroid);
                 return true;
             }
+            if (!Cmd(r, r.WallAt)) return true; // down when it has a command to spare (WarSim.Command)
             slot = -1;
             if (boarder) _aiBoardDone[team] = true;
             var at = r.WallAt;

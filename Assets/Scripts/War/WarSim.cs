@@ -1791,8 +1791,11 @@ namespace HordeSimulator.War
         {
             if (!AiTeam[team]) return;
             if (DefensePlans[team] == null && Time < AttackHold) return; // the attackers wait: the town gets ready
+            BeginCommands(team); // it orders at a man's pace (WarSim.Command)
+            _aiThinking = true;
             if (DefensePlans[team] != null) RunDefenseAi(team);
             else RunAiTeam(team);
+            _aiThinking = false;
         }
 
         /// <summary>
@@ -1817,7 +1820,11 @@ namespace HordeSimulator.War
             Regiment ram = null;
             foreach (var r in Regiments)
                 if (r.Team == team && r.Type == UnitType.Ram && r.Alive > 0) { ram = r; break; }
-            if (ram != null && gate != null && ram.RamGate != gate.Id && !OrderRam(ram, gate)) ram = null;
+            if (ram != null && gate != null && ram.RamGate != gate.Id && CmdCan(ram, gate.Center))
+            {
+                if (OrderRam(ram, gate)) CmdUse(ram, gate.Center);
+                else ram = null;
+            }
             bool rammed = ram != null && ram.RamGate >= 0;
             SiegeAi(team, gate);
             int archersAlive = 0;
@@ -1867,14 +1874,14 @@ namespace HordeSimulator.War
                     }
                     if (!SpotAround(r, e.Centroid, range * 0.55f, range * 0.85f, out var spot)) continue;
                     bool going = r.Order == RegimentOrder.Move && math.distance(r.Destination, spot) < 8f;
-                    if (!going) OrderMove(r, spot, math.normalizesafe(e.Centroid - spot, toward));
+                    if (!going && Cmd(r, spot)) OrderMove(r, spot, math.normalizesafe(e.Centroid - spot, toward));
                     continue;
                 }
                 // an enemy we can walk to: fight it
                 var reach = NearestReachableEnemy(r);
                 if (reach != null)
                 {
-                    if (r.Order != RegimentOrder.Charge || r.ChargeTarget != reach.Id) OrderCharge(r, reach.Id);
+                    if ((r.Order != RegimentOrder.Charge || r.ChargeTarget != reach.Id) && CmdOn(r, reach.Id)) OrderCharge(r, reach.Id);
                     continue;
                 }
                 if (gate != null)
@@ -1885,14 +1892,14 @@ namespace HordeSimulator.War
                         // no ram: hack at the door
                         var access = AccessPoint(r, gate);
                         bool going = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Destination, access) < 3f;
-                        if (!going) OrderMove(r, access, math.normalizesafe(gate.Center - access, r.Facing), -1, true);
+                        if (!going && Cmd(r, access)) OrderMove(r, access, math.normalizesafe(gate.Center - access, r.Facing), -1, true);
                     }
                     continue;
                 }
                 if (breached) continue; // everyone left is out of reach for now; the next round looks again
                 if (r.Order == RegimentOrder.Charge) continue;
                 var target = r.Type == UnitType.Cavalry ? NearestEnemy(r, UnitType.Archer) ?? NearestEnemy(r) : NearestEnemy(r);
-                if (target != null) OrderCharge(r, target.Id);
+                if (target != null && CmdOn(r, target.Id)) OrderCharge(r, target.Id);
             }
         }
 
@@ -1931,7 +1938,7 @@ namespace HordeSimulator.War
             if (!SpotAround(r, access, rad, rad + 12f, out var wait, team) &&
                 !SpotAround(r, access, rad, rad + 50f, out wait, team)) return;
             bool there = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Destination, wait) < 10f;
-            if (!there) OrderMove(r, wait, math.normalizesafe(access - wait, r.Facing));
+            if (!there && Cmd(r, wait, true)) OrderMove(r, wait, math.normalizesafe(access - wait, r.Facing));
         }
 
         /// <summary>The enemy regiment nearest to a point, if within maxDist (only those up on the walls if onWall).</summary>

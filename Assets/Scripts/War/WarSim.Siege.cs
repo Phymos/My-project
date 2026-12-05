@@ -400,8 +400,8 @@ namespace HordeSimulator.War
                         var e = NearestEnemy(r);
                         if (e != null && math.distance(e.Centroid, r.Centroid) < range && !OursNear(team, e.Centroid, 6f)) target = e;
                     }
-                    if (target != null) OrderBombardRegiment(r, target.Id);
-                    else if (gate != null) OrderBombard(r, gate.Center);
+                    if (target != null) { if (CmdCanOn(r, target.Id) && OrderBombardRegiment(r, target.Id)) CmdUseOn(r, target.Id); }
+                    else if (gate != null) { if (CmdCan(r, gate.Center) && OrderBombard(r, gate.Center)) CmdUse(r, gate.Center); }
                     else r.Bombarding = false;
                     continue;
                 }
@@ -424,8 +424,9 @@ namespace HordeSimulator.War
                     if (bestD < float.MaxValue) spots.Add((st, bestAt, bestD));
                 }
                 spots.Sort((a, b) => a.d.CompareTo(b.d));
+                if (spots.Count == 0 || !CmdCan(r, spots[0].at)) continue;
                 foreach (var sp in spots)
-                    if (OrderSiegeTower(r, sp.st, sp.at)) break;
+                    if (OrderSiegeTower(r, sp.st, sp.at)) { CmdUse(r, spots[0].at); break; }
             }
         }
 

@@ -102,7 +102,9 @@ namespace HordeSimulator.War
             bool gate = false;
             foreach (var st in Structures) if (st.Kind == Fortification.Gate && st.Team == team) gate = true;
             if (!gate) return false;
+            _cmdFree = true; // setting out before the battle costs no commands (WarSim.Command)
             RunDefenseAi(team);
+            _cmdFree = false;
             DeployNow(team);
             return true;
         }
@@ -241,7 +243,11 @@ namespace HordeSimulator.War
                     else
                     {
                         // a tower: the first regiment up on the wall where the bridge lands, the others at the stairs below
-                        if (k == 0 && f.Wall != null && (r.GarrisonOn == f.Wall.Id || OrderGarrison(r, f.Wall, f.Point))) holdWall = true;
+                        if (k == 0 && f.Wall != null)
+                        {
+                            if (r.GarrisonOn == f.Wall.Id) holdWall = true;
+                            else if (CmdCan(r, f.Point) && OrderGarrison(r, f.Wall, f.Point)) { holdWall = true; CmdUse(r, f.Point); }
+                        }
                         home = TownSide != null && TownStairs(f.Point, out var foot) ? foot : SnapWalkable(f.Point + f.In * 4f);
                         home = SnapWalkable(home + f.In * 3f + fSide * col * DefenseRules.FrontSpacing * 0.6f);
                     }
@@ -254,7 +260,7 @@ namespace HordeSimulator.War
                              (InTown(e.Centroid, plan, main.Gate) || NearGateway(e.Centroid, team));
                 if (fight)
                 {
-                    if (r.Order != RegimentOrder.Charge || r.ChargeTarget != e.Id) OrderCharge(r, e.Id);
+                    if ((r.Order != RegimentOrder.Charge || r.ChargeTarget != e.Id) && CmdOn(r, e.Id)) OrderCharge(r, e.Id);
                     continue;
                 }
                 GoTo(r, home, face); // to its place (and back inside, if a chase took it out)
@@ -525,6 +531,12 @@ namespace HordeSimulator.War
                     _defArcherFront[team][r.Id] = f.Key;
                     if (posts.Count == 0) continue;
                     if (!moved && r.GarrisonOn >= 0) continue; // up there already, for this front
+                    if (!Cmd(r, f.Point))
+                    {
+                        // no command to spare: it goes in a later round (still to be moved then)
+                        if (moved) _defArcherFront[team].Remove(r.Id);
+                        continue;
+                    }
                     // its own stretch of wall (spread out), else the next one it can climb (some have no stairs on
                     // the town side: an outer gate's yard)
                     bool up = false;
@@ -575,7 +587,9 @@ namespace HordeSimulator.War
         {
             bool there = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && r.GarrisonOn < 0 &&
                          (math.distance(r.Destination, at) < 4f || SetOutFor(r, at)); // set out near it at the start (WarSim.Stance)
-            if (!there) OrderMove(r, at, facing);
+            // standing near it already: not worth a command (WarSim.Command); else a minor one (reactions first)
+            if (!there && r.Order == RegimentOrder.Hold && r.GarrisonOn < 0 && math.distance(r.Anchor, at) < 8f) return;
+            if (!there && Cmd(r, at, true)) OrderMove(r, at, facing);
         }
 
         /// <summary>An enemy ram battering this gate.</summary>
@@ -662,7 +676,7 @@ namespace HordeSimulator.War
                 if (gate.WantOpen) OrderGate(gate, false); // open with nobody out: shut it
                 if (!plan.Sorties || !DefenseRules.Sallies(plan.Style) || gate.Broken || Time < _sortieNext[team]) return;
                 s = PlanSortie(team, gate, plan.Style);
-                if (s == null) return;
+                if (s == null || !Cmd(Regiments[s.Reg], gate.Center)) return; // the sally is one command (its steps follow)
                 _sortie[team] = s;
                 _defRole[team][s.Reg] = DefRole.Sortie;
                 var r0 = Regiments[s.Reg];
