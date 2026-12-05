@@ -204,7 +204,11 @@ namespace HordeSimulator.War
             FrameArmies();
         }
 
-        /// <summary>Starts the camera over both armies (the gate between them), close enough to read the regiments.</summary>
+        /// <summary>
+        /// Starts the camera on the front: between the defended gate and the attackers (or between the armies), close
+        /// enough that the regiments read as crowds, not dots. The zoom-out is capped (ViewMax) so the battle never
+        /// shrinks into a map of the whole town.
+        /// </summary>
         private void FrameArmies()
         {
             var cam = FindAnyObjectByType<StrategyCameraController>();
@@ -213,20 +217,36 @@ namespace HordeSimulator.War
             int na = 0, nb = 0;
             foreach (var r in _sim.Regiments)
             {
+                if (r.Watch) continue;
                 if (r.Team == 0) { a += r.Centroid; na++; }
                 else { b += r.Centroid; nb++; }
             }
             if (na == 0 || nb == 0) return;
             a /= na;
             b /= nb;
-            float2 mid = (a + b) * 0.5f;
-            cam.Frame(_worldOff + new Vector3(mid.x, 0f, mid.y), math.distance(a, b) * 1.1f + 30f);
+            var gate = _sim.DefendedGate(0);
+            if (gate != null) a = gate.Center;
+            _savedMaxView = cam.maxDistance;
+            cam.maxDistance = ViewMax;
+            float2 mid = math.lerp(a, b, 0.4f);
+            cam.Frame(_worldOff + new Vector3(mid.x, 0f, mid.y), math.clamp(math.distance(a, b) * 0.8f, ViewHome.x, ViewHome.y));
         }
+
+        /// <summary>The start view's distance range and the farthest the camera may zoom out in a battle (world units).</summary>
+        private static readonly Vector2 ViewHome = new Vector2(55f, 90f);
+        private const float ViewMax = 170f;
+        private float _savedMaxView = -1f;
 
         private void Stop()
         {
             Active = false;
             StrategyCameraController.RightButtonPans = true;
+            if (_savedMaxView > 0f)
+            {
+                var cam = FindAnyObjectByType<StrategyCameraController>();
+                if (cam != null) cam.maxDistance = _savedMaxView;
+                _savedMaxView = -1f;
+            }
             _sim?.Dispose();
             _sim = null;
             if (_root != null) Destroy(_root);
@@ -1235,7 +1255,7 @@ namespace HordeSimulator.War
 
         // ================================================================== drawing
 
-        private static readonly Color[] TeamColor = { new Color(0.2f, 0.33f, 0.68f), new Color(0.7f, 0.16f, 0.12f) };
+        private static readonly Color[] TeamColor = { new Color(0.13f, 0.3f, 0.82f), new Color(0.7f, 0.16f, 0.12f) };
 
         private void CreateVisuals()
         {

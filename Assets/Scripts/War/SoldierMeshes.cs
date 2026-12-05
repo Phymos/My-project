@@ -94,6 +94,9 @@ namespace HordeSimulator.War
             b.Box(new Vector3(0f, y0 + 0.33f, 0f), new Vector3(0.23f, 0.04f, 0.14f), Vector3.zero, Leather); // belt
             b.Box(new Vector3(0f, y0 + 0.64f, 0f), new Vector3(0.11f, 0.11f, 0.11f), Vector3.zero, Skin);
             b.Box(new Vector3(0f, y0 + 0.7f, 0f), new Vector3(0.13f, 0.05f, 0.13f), Vector3.zero, Steel);   // helmet
+            // a crest in the coat's colour along the helmet: seen from above (the battle's camera) the man reads as
+            // his side's colour, not as the grey of his helmet
+            b.Box(new Vector3(0f, y0 + 0.745f, -0.01f), new Vector3(0.06f, 0.05f, 0.15f), Vector3.zero, tunic);
         }
 
         /// <summary>A townsman: like a soldier, but a cap of cloth instead of a helmet and a long coat.</summary>
