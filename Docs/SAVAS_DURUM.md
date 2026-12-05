@@ -147,8 +147,21 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
   - "Kaydet": `StreamingAssets/Maps/<harita>.decor.json` (Rothenburg için `rothenburg.decor.json`). Dosya varsa otomatik ağaçlar yerine o kullanılır; binalar OSM id ile tutulur ve kırın otomatik temizliğinden önce gelir.
   - "Otomatik doldur" üretilmiş ağaç/çalı ekler, "Ağaç ve tarlaları temizle" hepsini siler. Otomatik tarlalar kaldırıldı (çirkindi), tarlalar elle çiziliyor.
 
+### Ölçek ve moral (2026-12-05 oturumu)
+- [x] **Yürüyüş düzeltmesi:** kol halinde yürüyen bölük artık başını izliyor (`Regiment.Trail`, `Snake`): sıralar çapanın geçtiği yol üzerinde dizili, köşede blok dönmüyor. Sokakta saf genişliği sabit, yön 10 hücre ileriye bakarak düzleştiriliyor (`Steer`), yerini gören asker oraya düz yürüyor (önceden merkeze doğru akıyordu). Çapraz/yan yürüyüş yalnızca bölüğün bütün genişliği sığıyorsa. Ölçü: Rothenburg'da adım süresi eskisiyle aynı (yeni 10,3 ms, eski 14,6 ms; editörde, gürültülü).
+- [x] **Uzak görünüm** (`WarTrial.FarView.cs`): kamera 80'den uzaklaştıkça her askerin altında tarafın renginde kare (bölük tek renk leke olarak okunuyor) ve her bölüğün önünde bir sancak; 140'ta tam. Yalnızca çizim.
+- [x] **Evler alçalıyor:** kamera 40'tan uzaklaştıkça şehrin evleri alçalıyor (110'da %30 boy; `CityView.HeightScale`); surlar ve askerler öne çıkıyor. Yakında sokak olduğu gibi.
+- [x] **Moral** (`WarSim.Morale.cs`, `Regiment.Morale/Routing`):
+  - Sarsan şeyler: kayıp (bölüğün %10'u düşünce ~0,16), arkadan gelen darbeler, çevrede 1,5 katından çok düşman varken dövüşmek, dövüşürken yanında kaçan dost bölük, yakındaki bölüğün kırılma anı (bir kerelik).
+  - Dayandıranlar: surda/sur yerinde %40, savunan tarafta %20 az sarsılma; milis %30 çok.
+  - 0,15'te kırılır: evine (`Home`) koşar, emir almaz, %40 güçle vurur, ona vurulan darbe kalkansız ve %25 fazla. Dövüş dışında toparlanır (üst sınır kayıpla düşer); düşman 10 hücreden uzak ve moral 0,5 olunca toparlanıp durur.
+  - Saldıran YZ, yaya ordusunun ayakta kalanı (ölmemiş, kaçmayan) %30'a inince çekilme borusu çalar: herkes geri çekilir, savaş savunanın zaferiyle biter (`Withdrawn`; çekilme ekranda görünmeye devam eder).
+  - Etiketin altında moral çubuğu (yeşil→sarı→kırmızı), kaçan bölükte "KAÇIYOR".
+  - Rothenburg (iki taraf YZ): hücum t≈300; saldıran ~%40 kayıpta kırılıp t≈420'de çekiliyor; savunandan birkaç bölük kısa süre kaçıp toparlanıyor. Kayıplar 1289 / 5875 (morelsiz: 3796 / 8044, saldıran son adama kadar ölüyordu).
+  - Komutanın ölümü henüz moralde yok (komutan şimdilik tek asker; bölük komutanları gelince).
+
 ### Sonra
-- [ ] Moral (kaçma, toplanma noktası; R geri gelir; Cesur/Ürkek özellikleri burada anlam kazanır).
+- [ ] Moral: komutan ölümü, Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.
 - [ ] Serbest mod (şehir seçimi, mahalleler, takviye).
 - [ ] Çevrim içi (belki).
@@ -210,16 +223,18 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarTrial.Defense.cs` | Rothenburg'un savunma planı, kapı kanadı, O tuşu, taraf adı |
 | `WarTrial.MapEditor.cs` / `WarTrial.MapDecor.cs` | Harita düzenleyici (F2) ve elle yapılan süsün kaydı (`.decor.json`) |
 | `WarTrial.Debris.cs` | Taş çarpınca düşen parçalar (yalnızca görüntü) |
+| `WarSim.Morale.cs` | Moral, kırılma, toparlanma, saldıranın çekilme kararı |
+| `WarTrial.FarView.cs` | Uzak görünüm (renk lekesi, sancak) ve evleri alçaltma |
 | `SoldierMeshes.cs` | Kutulardan modeller: askerler, koç, kule, köprü, mancınık, taş, yıldız |
 
 Haritayla ilgili: `Map/Raster/MapRasterizer.cs` (`RasterizeForts`, `OpenGatePassages`), `Map/Geo/OverpassQuery.cs`, `Map/Geo/BundledMaps.cs`, `Tools/fetch-bundled-maps.sh` (`ONLY=rothenburg` ile tek şehir).
 
-Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27) ve `CivilianTests.cs` (12) ve `DefenseAiTests.cs` (12) — **hepsi geçiyor** (savaş testleri 51/51).
+Testler: `Assets/Tests/Editor/War/WarSimTests.cs` (27), `CivilianTests.cs` (12), `DefenseAiTests.cs` (12), `MoraleTests.cs` (5) — **hepsi geçiyor** (savaş testleri 56/56). Filtre: `groupNames = { "^HordeSimulator\.Tests\.(WarSimTests|CivilianTests|DefenseAiTests|MoraleTests)" }` (`HordeSimulator.Tests.War` yalnızca WarSimTests'i çalıştırıyor).
 
 Temel ölçüler:
 - 1 hücre = 2,5 m; asker aralığı 0,42 hücre.
 - Simülasyon tam harita hücrelerinde çalışıyor; çizim `-WindowMin` kadar kaydırılıyor.
-- Rothenburg'da bir adım 1,5–3 ms sürüyor.
+- Rothenburg'da (8000+8000 asker, siviller) editörde bir adım ~10–15 ms sürüyor.
 
 ---
 

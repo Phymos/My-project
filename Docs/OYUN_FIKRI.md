@@ -57,8 +57,8 @@ Kimlik: **sürü oyunu değil, kuşatma oyunu.** Kule kurma yok; sur, kapı, ged
 Kural: **önce tek bir savaş keyifli olmalı.** Tek savaş keyifli değilse kampanya kurtarmaz.
 
 1. ✅ Kararları yazıya dök (bu belge), online kurallarını koy, simülasyonu tara.
-2. **Ölçek:** savaş alanını surlar ve çevresiyle sınırla, kamerayı ona göre ayarla, kalabalık ekranı doldursun.
-3. **Moral ve kırılma.**
+2. ✅ **Ölçek:** kamera cepheye açılıyor (55–90, en çok 170), mavi daha koyu, miğfer tepeliği; yürüyüş düzeltildi; uzak görünüm (renk lekesi + sancak); uzaklaştıkça evler alçalıyor.
+3. ✅ **Moral ve kırılma** (ilk sürüm): kayıp, arkadan vurulma, sayıca ezilme, kaçan dost sarsıyor; kırılan kaçar ve toparlanır; saldıran ordu çok kayıpta çekilir. Kalan: komutan ölümü, seviyeler, oyuncunun toplanma noktası.
 4. **Kontrolleri sadeleştir.**
 5. **Görsel deney** (eski harita / gravür görünümü, şimdikiyle yan yana). 2'den sonra herhangi bir anda.
 6. **Kampanya:** kuşatma günleri ya da ayrı savaşlar, seviyeler, kalıcı kayıplar.
