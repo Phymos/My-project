@@ -2,6 +2,8 @@
 
 Son güncelleme: 2026-11-28 · Dal: `claude/kusatma-dongusu` · Son commit: `d0a9858`
 
+**Oyunun ana fikri, anlaşılan kararlar, yol haritası ve online'a hazır kodlama kuralları: `Docs/OYUN_FIKRI.md` (2026-12-05). Yeni özellikten önce ona bak.**
+
 Yeni bir sohbete başlarken **önce bu dosyayı oku**. Tasarımın tamamı: `Docs/specs/2026-11-22-ortacag-kusatma-savasi-tasarim.md`.
 Zombi sürüsü oyunu rafa kalktı (ZAR'a çok benziyordu, oyuncunun kontrolü azdı). Dosyaları ayrı bir mod olarak duruyor; yeni iş `Assets/Scripts/War/` altında.
 
