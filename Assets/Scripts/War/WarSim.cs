@@ -1482,7 +1482,7 @@ namespace HordeSimulator.War
             float segStart = 0f;
             foreach (int i in _slotOrder[r.Id])
             {
-                if (Alive[i] == 0 || OnWall[i] == 1 || OnFlight(i)) continue;
+                if (Alive[i] == 0 || OnWall[i] == 1 || OnFlight(i) || ToOtherFlight(i)) continue;
                 if (Settled(r, i)) { k++; continue; } // settled: he keeps the place he stands in (WarSim.Settle)
                 int rank = k / files, file = k % files;
                 int inRank = math.min(files, r.Alive - rank * files);

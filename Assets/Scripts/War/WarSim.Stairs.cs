@@ -42,8 +42,23 @@ namespace HordeSimulator.War
         private int[] _downStair;        // per man up on the wall, leaving it: the flight he goes down (-1 none)
         private readonly List<int> _onFlight = new List<int>();
         private readonly List<int> _descending = new List<int>();
-        /// <summary>Per regiment going up: the wall places still to be taken, the farthest from its flight first.</summary>
-        private readonly Dictionary<int, List<int>> _upQueue = new Dictionary<int, List<int>>();
+        /// <summary>A regiment going up one flight: the wall places still to be taken by it (the farthest first).</summary>
+        private class FlightQueue
+        {
+            public int Stair;
+            public readonly List<int> Places = new List<int>();
+            public float Since; // battle time of the last man onto it (a flight nobody reaches is given up)
+            public int Waiting; // men of the regiment waiting at its foot (this step)
+        }
+
+        /// <summary>Per regiment going up: its flights (its own first, then up to two more along its stretch).</summary>
+        private readonly Dictionary<int, List<FlightQueue>> _upQueue = new Dictionary<int, List<FlightQueue>>();
+        private int[] _manStair; // per man below: the other flight of his regiment he is to go up (-1: its own)
+        private float2[] _waitAt; // and where he waits at its foot
+        /// <summary>Flights a regiment goes up by at once, at most (2026-12-06, Yavuz: 90 s for 250 men was too long).</summary>
+        private const int MaxFlights = 3;
+        /// <summary>A flight none of its men has reached for this long is given up (its places to the regiment's own).</summary>
+        private const float FlightGiveUp = 15f;
 
         // the wall graph: which structure touches which on the wall walk, the next one on the way between any two,
         // and where two neighbours meet (MoveJob: a man up there walks round a tower instead of into its corner)
@@ -71,6 +86,9 @@ namespace HordeSimulator.War
 
         private bool OnFlight(int i) => _flight != null && _flight[i] >= 0;
 
+        /// <summary>Below, on his way to (or waiting at) another flight of his regiment: out of its ranks.</summary>
+        private bool ToOtherFlight(int i) => _manStair != null && _manStair[i] >= 0;
+
         private void BuildStairs()
         {
             int n = Count;
@@ -79,7 +97,9 @@ namespace HordeSimulator.War
             _flightT = new float[n];
             _flightPlace = new int[n];
             _downStair = new int[n];
-            for (int i = 0; i < n; i++) _flight[i] = _downStair[i] = -1;
+            _manStair = new int[n];
+            _waitAt = new float2[n];
+            for (int i = 0; i < n; i++) _flight[i] = _downStair[i] = _manStair[i] = -1;
             Stairs.Clear();
             // the candidates: a wall cell with open ground (inside the town) beside it, the ground running on
             // along the wall for the flight. Roomy feet first (a regiment waits there), away from the gates
@@ -299,15 +319,102 @@ namespace HordeSimulator.War
                 Slot[i] = PlaceAt(places[best]);
                 places.RemoveAt(best);
             }
-            // the rest, the farthest along the wall first (the first up walk on past the places of those behind)
-            places.Sort((a, b) =>
+            // the flights along its stretch: its own, and up to two more whose tops are among its places (a
+            // regiment lines a long stretch of wall: it goes up all the stairs on it, not one)
+            var queues = new List<FlightQueue> { new FlightQueue { Stair = r.Stair, Since = Time } };
+            bool inTown = TownSide != null && TownSide[CellOf(stair.Foot)];
+            var near = new List<(int k, float d)>();
+            for (int k = 0; k < Stairs.Count && places.Count > 0; k++)
             {
-                int c = math.distancesq(PlaceAt(b), stair.Top).CompareTo(math.distancesq(PlaceAt(a), stair.Top));
-                return c != 0 ? c : a.CompareTo(b);
-            });
-            _upQueue[r.Id] = places;
+                if (k == r.Stair) continue;
+                var s = Stairs[k];
+                if (_wallWalk[CellOf(s.Top)] == 0 || !WallLinked(stair.Struct, s.Struct)) continue;
+                if (TownSide != null && TownSide[CellOf(s.Foot)] != inTown) continue;
+                float amid = float.MaxValue;
+                foreach (int pl in places) amid = math.min(amid, math.distancesq(PlaceAt(pl), s.Top));
+                if (amid > 3f * 3f) continue;
+                near.Add((k, math.distancesq(s.Top, stair.Top)));
+            }
+            near.Sort((a, b) => a.d != b.d ? a.d.CompareTo(b.d) : a.k.CompareTo(b.k));
+            for (int q = 0; q < near.Count && queues.Count < MaxFlights; q++) queues.Add(new FlightQueue { Stair = near[q].k, Since = Time });
+            // each place to the flight nearest it; on each, the farthest from it first (the first up walk on
+            // past the places of those behind)
+            // (shared out evenly: the nearest flight that has not had its share yet, the places nearest a flight first)
+            int share = (places.Count + queues.Count - 1) / queues.Count + 2;
+            var order = new List<(int pl, float d)>();
+            foreach (int pl in places)
+            {
+                float fd = float.MaxValue;
+                foreach (var fq in queues) fd = math.min(fd, math.distancesq(PlaceAt(pl), Stairs[fq.Stair].Top));
+                order.Add((pl, fd));
+            }
+            order.Sort((a, b) => a.d != b.d ? a.d.CompareTo(b.d) : a.pl.CompareTo(b.pl));
+            foreach (var (pl, _) in order)
+            {
+                int fi = 0;
+                float fd = float.MaxValue;
+                for (int q = 0; q < queues.Count; q++)
+                {
+                    if (queues[q].Places.Count >= share) continue;
+                    float d = math.distancesq(PlaceAt(pl), Stairs[queues[q].Stair].Top);
+                    if (d < fd) { fd = d; fi = q; }
+                }
+                queues[fi].Places.Add(pl);
+            }
+            foreach (var fq in queues) SortFarFirst(fq);
+            // the men below: as many as each other flight has places walk over to it, the nearest to it
+            foreach (int i in r.Members) _manStair[i] = -1;
+            for (int q = 1; q < queues.Count; q++)
+            {
+                var fq = queues[q];
+                var foot = Stairs[fq.Stair].Foot;
+                for (int n = 0; n < fq.Places.Count; n++)
+                {
+                    int best = -1;
+                    float bd = float.MaxValue;
+                    foreach (int i in r.Members)
+                    {
+                        if (Alive[i] == 0 || OnWall[i] == 1 || _flight[i] >= 0 || _manStair[i] >= 0) continue;
+                        float d = math.distancesq(Pos[i], foot);
+                        if (d < bd) { bd = d; best = i; }
+                    }
+                    if (best < 0) break;
+                    _manStair[best] = fq.Stair;
+                    _waitAt[best] = Slot[best] = WaitSpot(fq.Stair, n);
+                }
+            }
+            _upQueue[r.Id] = queues;
             r.Climbed = true;
             r.Facing = r.TargetFacing = Outward(r.WallAt, stair.Foot, r.Facing);
+        }
+
+        private void SortFarFirst(FlightQueue fq)
+        {
+            var top = Stairs[fq.Stair].Top;
+            fq.Places.Sort((a, b) =>
+            {
+                int c = math.distancesq(PlaceAt(b), top).CompareTo(math.distancesq(PlaceAt(a), top));
+                return c != 0 ? c : a.CompareTo(b);
+            });
+        }
+
+        /// <summary>Where the n-th man waiting at the foot of a flight stands: in a small block behind it.</summary>
+        private float2 WaitSpot(int stair, int n)
+        {
+            var s = Stairs[stair];
+            var away = math.normalizesafe(s.Foot - s.Landing, new float2(0f, 1f));
+            var side = new float2(away.y, -away.x);
+            int row = math.min(n / 4, 6);
+            var p = s.Foot + away * (0.6f + row * 0.5f) + side * ((n % 4) - 1.5f) * 0.5f;
+            return Walkable(p) ? p : s.Foot;
+        }
+
+        /// <summary>The regiment is not going up any more: its flights given up, its men below back in its ranks.</summary>
+        private void DropUpQueue(Regiment r)
+        {
+            _upQueue.Remove(r.Id);
+            if (_manStair == null) return;
+            foreach (int i in r.Members) _manStair[i] = -1;
         }
 
         private float2 PlaceAt(int place) => Structures[place >> 16].Slots[place & 0xffff];
@@ -316,7 +423,7 @@ namespace HordeSimulator.War
         private bool DescendByStairs(Regiment r)
         {
             if (Stairs.Count == 0) return false;
-            _upQueue.Remove(r.Id);
+            DropUpQueue(r);
             foreach (int i in r.Members)
             {
                 if (Alive[i] == 0 || OnWall[i] == 0) continue;
@@ -408,25 +515,65 @@ namespace HordeSimulator.War
                 _downStair[i] = -1;
                 _descending.RemoveAt(q--);
             }
-            // up: the man of each climbing regiment nearest the foot of its flight
+            // up: on each flight of each climbing regiment, its man nearest the foot
             foreach (var r in Regiments)
             {
-                if (!r.Climbed || r.Stair < 0 || r.Alive == 0 || !_upQueue.TryGetValue(r.Id, out var queue) || queue.Count == 0) continue;
-                if (_stairFree[r.Stair] > Time) continue;
-                var s = Stairs[r.Stair];
-                if (_wallWalk[CellOf(s.Top)] == 0) continue;
-                int best = -1;
-                float bd = StairReach * StairReach;
+                if (!r.Climbed || r.Stair < 0 || r.Alive == 0 || !_upQueue.TryGetValue(r.Id, out var queues)) continue;
+                // the men walking over to another flight: straight along the wall, a stretch at a time (a place far
+                // off is otherwise reached by the regiment's road map, which leads back to its own flight)
+                // (and the queue at each foot closes up as the men ahead go up)
+                for (int f = 0; f < queues.Count; f++) queues[f].Waiting = 0;
                 foreach (int i in r.Members)
                 {
-                    if (Alive[i] == 0 || OnWall[i] == 1 || _flight[i] >= 0) continue;
-                    float d = math.distancesq(Pos[i], s.Foot);
-                    if (d < bd) { bd = d; best = i; }
+                    if (Alive[i] == 0 || _manStair[i] < 0 || OnWall[i] == 1 || _flight[i] >= 0) continue;
+                    foreach (var fq in queues)
+                        if (fq.Stair == _manStair[i]) { _waitAt[i] = WaitSpot(fq.Stair, fq.Waiting++); break; }
+                    var to = _waitAt[i] - Pos[i];
+                    float l = math.length(to);
+                    Slot[i] = l > 16f ? Pos[i] + to / l * 16f : _waitAt[i];
                 }
-                if (best < 0) continue;
-                _stairFree[r.Stair] = Time + StairGap;
-                StartFlight(best, r.Stair, true, queue[0]);
-                queue.RemoveAt(0);
+                for (int f = 0; f < queues.Count; f++)
+                {
+                    var fq = queues[f];
+                    if (fq.Places.Count == 0) continue;
+                    if (f > 0 && Time - fq.Since > FlightGiveUp)
+                    {
+                        // nobody got to this one (houses in the way, the men killed): its places to the regiment's own
+                        queues[0].Places.AddRange(fq.Places);
+                        fq.Places.Clear();
+                        SortFarFirst(queues[0]);
+                        foreach (int i in r.Members) if (_manStair[i] == fq.Stair) _manStair[i] = -1;
+                        continue;
+                    }
+                    if (_stairFree[fq.Stair] > Time) continue;
+                    var s = Stairs[fq.Stair];
+                    if (_wallWalk[CellOf(s.Top)] == 0) continue;
+                    int best = -1, called = 0, far = -1;
+                    float bd = StairReach * StairReach, fd = float.MaxValue;
+                    foreach (int i in r.Members)
+                    {
+                        if (Alive[i] == 0 || OnWall[i] == 1 || _flight[i] >= 0) continue;
+                        // the men of this flight: those sent over to it (and on its own, the ranks)
+                        bool mine = _manStair[i] == fq.Stair || (f == 0 && _manStair[i] < 0);
+                        if (!mine) continue;
+                        if (_manStair[i] == fq.Stair) called++;
+                        float d = math.distancesq(Pos[i], s.Foot);
+                        if (d < bd) { bd = d; best = i; }
+                        if (_manStair[i] < 0 && d < fd) { fd = d; far = i; }
+                    }
+                    // nobody at the foot: the ranks behind are called up to it (a few at a time)
+                    if (best < 0 && far >= 0 && called < 4)
+                    {
+                        _manStair[far] = fq.Stair;
+                        _waitAt[far] = Slot[far] = WaitSpot(fq.Stair, called);
+                    }
+                    if (best < 0) continue;
+                    _stairFree[fq.Stair] = Time + StairGap;
+                    _manStair[best] = -1;
+                    fq.Since = Time;
+                    StartFlight(best, fq.Stair, true, fq.Places[0]);
+                    fq.Places.RemoveAt(0);
+                }
             }
         }
 
@@ -444,7 +591,8 @@ namespace HordeSimulator.War
         /// <summary>Men of the regiment still on their way up (the wall's places not all taken yet).</summary>
         private bool StillClimbing(Regiment r)
         {
-            if (_upQueue.TryGetValue(r.Id, out var queue) && queue.Count > 0) return true;
+            if (_upQueue.TryGetValue(r.Id, out var queues))
+                foreach (var fq in queues) if (fq.Places.Count > 0) return true;
             foreach (int i in r.Members) if (Alive[i] == 1 && OnFlight(i)) return true;
             return false;
         }

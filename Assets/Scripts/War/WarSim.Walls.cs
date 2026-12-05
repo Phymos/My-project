@@ -241,7 +241,7 @@ namespace HordeSimulator.War
                 }
             }
             ReleaseSlots(r);
-            _upQueue.Remove(r.Id);
+            DropUpQueue(r);
             if (st.Garrison == r.Id) st.Garrison = -1;
             r.GarrisonOn = -1;
             r.Climbed = false;

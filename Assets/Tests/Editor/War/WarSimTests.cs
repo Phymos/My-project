@@ -535,6 +535,29 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Wall_ALongRegiment_GoesUpSeveralStairsAtOnce()
+        {
+            using var sim = WalledField(out _, out var wall);
+            sim.AddRegiment(0, UnitType.Archer, 150, new float2(30, 62), new float2(0, -1), 25);
+            sim.Build();
+            var r = sim.Regiments[0];
+            Assert.IsTrue(sim.OrderGarrison(r, wall, new float2(30.5f, 50.5f)));
+            for (int s = 0; s < 30 * 40 && !r.Climbed; s++) sim.Step(1f / 30f);
+            Assert.IsTrue(r.Climbed);
+            float start = sim.Time;
+            int Up()
+            {
+                int n = 0;
+                foreach (int i in r.Members) if (sim.OnWall[i] == 1) n++;
+                return n;
+            }
+            for (int s = 0; s < 30 * 60 && Up() < 150; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(150, Up());
+            // one flight: 150 x 0.35 s = 52 s; its stretch has three
+            Assert.Less(sim.Time - start, 32f, "up several flights at once");
+        }
+
+        [Test]
         public void Wall_SentAlongIt_TheyWalkRoundTheTower()
         {
             // a wall running east into a corner tower, another running north out of it
