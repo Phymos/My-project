@@ -103,6 +103,31 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void Arrived_NextToAHouse_TheMenStandStill()
+        {
+            // open ground with a house where part of the block would stand: those men cannot get to their places
+            var walk = new bool[W * W];
+            for (int z = 0; z < W; z++)
+            for (int x = 0; x < W; x++)
+                walk[z * W + x] = !(x >= 66 && x <= 70 && z >= 92 && z <= 96);
+            using var sim = new WarSim(walk, W, W);
+            sim.AddRegiment(0, UnitType.Spear, 160, new float2(70, 40), new float2(0, 1), 16);
+            sim.Build();
+            var r = sim.Regiments[0];
+            sim.OrderMove(r, new float2(70, 100), new float2(0, 1));
+            for (int s = 0; s < 30 * 120 && r.Order != RegimentOrder.Hold; s++) sim.Step(1f / 30f);
+            Assert.AreEqual(RegimentOrder.Hold, r.Order, "it got there");
+            for (int s = 0; s < 30 * 8; s++) sim.Step(1f / 30f); // settling down
+            var before = new float2[r.Members.Length];
+            for (int k = 0; k < before.Length; k++) before[k] = sim.Pos[r.Members[k]];
+            for (int s = 0; s < 30 * 4; s++) sim.Step(1f / 30f);
+            float most = 0f;
+            for (int k = 0; k < before.Length; k++) most = math.max(most, math.distance(before[k], sim.Pos[r.Members[k]]));
+            Assert.Less(most, 0.3f, "nobody keeps shoving about once the regiment has settled");
+            foreach (int i in r.Members) Assert.IsTrue(sim.Walkable(sim.Pos[i]), "nobody stands in the house");
+        }
+
+        [Test]
         public void Column_PastDoorways_KeepsItsFiles()
         {
             using var sim = new WarSim(Street(true), W, W);

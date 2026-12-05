@@ -264,7 +264,13 @@ namespace HordeSimulator.War
                 foreach (int i in r.Members)
                 {
                     var p0 = Slot[i] + _rng.NextFloat2(-0.05f, 0.05f);
-                    Pos[i] = Walkable(p0) ? p0 : SnapWalkable(p0) + _rng.NextFloat2(-0.3f, 0.3f);
+                    if (!Walkable(p0))
+                    {
+                        p0 = SnapWalkable(p0);
+                        var q = p0 + _rng.NextFloat2(-0.3f, 0.3f); // spread a little, but never into a house
+                        if (Walkable(q)) p0 = q;
+                    }
+                    Pos[i] = p0;
                 }
                 SetFieldTo(r, r.Anchor);
             }
@@ -1078,6 +1084,7 @@ namespace HordeSimulator.War
                     _slotTimer[r.Id] = 0.1f;
                     AssignSlots(r);
                 }
+                SettleStep(r, dt); // arrived: the men stay where they stand (WarSim.Settle)
             }
             FlushFields();
         }
@@ -1375,6 +1382,24 @@ namespace HordeSimulator.War
         {
             var st = UnitStats.For(r.Type);
             var right = new float2(r.Facing.y, -r.Facing.x);
+            if (!r.Snake && r.Alive > 0)
+            {
+                // standing: its own block if that fits here, else a narrower, deeper one (3/4, 1/2 as wide);
+                // not reshaped by one reading of the street
+                var taken = _taken;
+                _taken = null;
+                for (int t = 0; t < 3; t++)
+                {
+                    int files = math.clamp(t == 0 ? r.Files : t == 1 ? r.Files * 3 / 4 : r.Files / 2, 2, r.Alive);
+                    int ranks = (r.Alive + files - 1) / files;
+                    if (BlockFits(r.Anchor, r.Facing, files, ranks, st.Spacing, r.Alive, true) < 0.98f) continue;
+                    _taken = taken;
+                    r.WiderFor = 0f;
+                    r.FilesNow = files;
+                    return;
+                }
+                _taken = taken;
+            }
             float depthFree = 0f;
             for (float d = 0.5f; d <= 24f; d += 0.5f)
             {
@@ -1392,6 +1417,9 @@ namespace HordeSimulator.War
             {
                 r.WiderFor = 0f;
                 r.FilesNow = math.clamp(fit, 2, want);
+                // a standing block that fits nowhere here still keeps a third of its width: a few men off their
+                // places beats a line three deep and eighty long (Yavuz: long thin lines at the start)
+                if (!r.Snake) r.FilesNow = math.min(want, math.max(r.FilesNow, math.max(2, r.Files / 3)));
                 return;
             }
             // a column: the street is measured across the way the head came, at the head and a little behind it.
@@ -1450,6 +1478,7 @@ namespace HordeSimulator.War
             foreach (int i in _slotOrder[r.Id])
             {
                 if (Alive[i] == 0 || OnWall[i] == 1) continue;
+                if (Settled(r, i)) { k++; continue; } // settled: he keeps the place he stands in (WarSim.Settle)
                 int rank = k / files, file = k % files;
                 int inRank = math.min(files, r.Alive - rank * files);
                 float x = (file - (inRank - 1) * 0.5f) * st.Spacing;
@@ -1553,6 +1582,7 @@ namespace HordeSimulator.War
             // a column following its head keeps who walks where: sorting by depth along the front would muddle
             // the ranks round a corner
             if (r.Snake) return;
+            if (_regSettled != null && _regSettled[r.Id]) return; // settled: everyone keeps his place (WarSim.Settle)
             var order = _slotOrder[r.Id];
             var right = new float2(r.Facing.y, -r.Facing.x);
             int files = math.max(1, math.min(r.FilesNow, math.max(1, r.Alive)));

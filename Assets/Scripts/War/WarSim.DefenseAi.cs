@@ -114,12 +114,23 @@ namespace HordeSimulator.War
         /// </summary>
         public void DeployNow(int team)
         {
+            // the ground the regiments that stay put stand on is taken (WarSim.Stance)
+            _taken = new HashSet<int>();
+            foreach (var r in Regiments)
+            {
+                if (r.Alive == 0 || (r.Team == team && r.Order == RegimentOrder.Move)) continue;
+                foreach (int i in r.Members) if (Alive[i] == 1 && OnWall[i] == 0) _taken.Add(CellOf(Pos[i]));
+            }
             foreach (var r in Regiments)
             {
                 if (r.Team != team || r.Alive == 0 || r.Order != RegimentOrder.Move || r.Routing) continue;
                 var dest = r.Destination;
                 r.Waypoints.Clear();
-                r.Target = r.Anchor = dest;
+                r.Anchor = dest;
+                // its own block, whole, near the spot (not a thin line squeezed in, nobody in a house)
+                if (r.GarrisonOn < 0) ChooseStance(r);
+                dest = r.Anchor;
+                r.Target = dest;
                 r.Facing = r.TargetFacing;
                 r.Snake = false;
                 r.Trail.Clear();
@@ -131,7 +142,7 @@ namespace HordeSimulator.War
                 foreach (int i in r.Members)
                 {
                     if (Alive[i] == 0 || OnWall[i] == 1) continue;
-                    Pos[i] = Slot[i];
+                    Pos[i] = Walkable(Slot[i]) ? Slot[i] : SnapWalkable(Slot[i]); // never inside a house
                     Vel[i] = 0f;
                 }
                 // arrived (as MarchAnchor does it)
@@ -562,7 +573,8 @@ namespace HordeSimulator.War
         /// <summary>March there and stand facing `facing`, unless already there or on the way.</summary>
         private void GoTo(Regiment r, float2 at, float2 facing)
         {
-            bool there = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && r.GarrisonOn < 0 && math.distance(r.Destination, at) < 4f;
+            bool there = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && r.GarrisonOn < 0 &&
+                         (math.distance(r.Destination, at) < 4f || SetOutFor(r, at)); // set out near it at the start (WarSim.Stance)
             if (!there) OrderMove(r, at, facing);
         }
 

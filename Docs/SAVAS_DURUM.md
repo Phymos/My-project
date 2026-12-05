@@ -182,6 +182,14 @@ Yavuz: moral bazen çok hızlı düşüyor; "şimdilik sadece çarpışırken ya
 - Oyunda (Rothenburg, iki taraf YZ, 6 dk): hata yok; kayıplar savunan 91 / saldıran 2122, ortalama moral 0,99 / 0,91. Kaçan bölük yok. Denge yeniden bakılmalı (savunan çok rahat olabilir).
 - Testler: 62/62 (MoraleTests: eski kurallar `RoutOn = true` ile; yeni: çarpışmada yavaş düşüş, düşük moralde daha az öldürme).
 
+### Başlangıç dizilişi ve yerleşme (2026-12-05 gece)
+Yavuz: bazı bölükler uzun ince hat, bazıları kare başlıyor; binanın içinde asla başlamasın. Bölüğün %30'u yerine varınca geri kalanı yakında durup aynı yöne baksın (bina yanında itişip duruyorlar).
+- [x] **Başlangıçta kendi bloğu** (`WarSim.Stance`, `DeployNow`): YZ'nin seçtiği noktada blok sığmıyorsa, 10 (gerekirse 20) hücre içinde, sokaktan ulaşılan, en az dönüşlü (0/±45/±90°) ve önceden dizilmiş bölüklerle çakışmayan yere konuyor. Sığmazsa 3/4, 1/2 genişlik; o da olmazsa en iyi kısmi yer. YZ o bölüğü yerinde bırakıyor (`SetOutFor`). Rothenburg: 25 bekleyen bölükten 21'i tam blok (önceden 3×80, 117×3 gibi hatlar vardı), 4'ü 1/3 genişlikte (kapı önü çok kalabalık).
+- [x] **Duran bölük şeklini koruyor** (`FitFiles`): bloğu (ya da 3/4, 1/2'si) sığıyorsa sokak ölçümü onu değiştirmiyor; hiçbir yere sığmasa da 1/3 genişlikten ince saf yok.
+- [x] **Binada asker yok**: başlangıçta askerin rastgele kaydırılması bina içine düşmüyor; ilk dizilişte yer bina içindeyse en yakın açık hücre. Oyunda ölçüm: 0 asker bina içinde.
+- [x] **Yerleşme** (`WarSim.Settle`): duran bölüğün %30'u yerindeyse bölük "yerleşiyor": yerindeki askerler orada kalıyor, yerine 0,5 sn'de yaklaşamayan (8 hücre içinde) asker olduğu yerde durup bölüğün yönüne bakıyor. Kim nerede duruyor yeniden sıralanmıyor; itilen asker itildiği yerde kalıyor. Bölük yürüyünce, dönünce, çarpışınca ya da %5 adam kaybedince yeniden diziliyor. Sur/kule/kuşatma işindeki bölükler hariç (tırmanan asker "takılmış" sayılmasın).
+- Testler: 63/63 (yeni: `Arrived_NextToAHouse_TheMenStandStill`).
+
 ### Sonra
 - [ ] Moral: komutan ölümü, Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.
