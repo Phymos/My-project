@@ -202,8 +202,9 @@ Yavuz: "surlardaki mızraklı ve okçuları sil, oyuncu kendi yerleştirmeli; su
 - [x] **Sur üstü yol** (`BuildWallGraph`, `MoveJob`): sur parçaları arasında komşuluk grafiği; adam yeri başka parçadaysa sıradaki parçayla birleşme noktasına yürüyor (kule köşesinde takılmıyor). İki yerden birleşen parçalarda (kapının iki yanı) düz gidiyor. Sur yıkılınca grafik yeniden kuruluyor.
 - [x] **Surlar başta boş**: oyuncu savunurken `ArrangeDefense(0, false)`: sura gidecek okçu/mızraklı bölükler merdiven dibinde, yerde bekliyor; nöbetçi hattı (`SetupWatch`) kaldırıldı. YZ savunurken de artık merdivenden çıkıyor (Rothenburg YZ-YZ, t=373: 415 savunan surda, hatasız).
 - [x] **Sura tıklamak kolay**: fare ışını önce sur tepesine çarpıyor (önceden zemine, surun ötesine düşüyordu; eğik kamerada 2–4 hücre kayma).
-- Testler: 67/67 (değişen: `Garrison_ClimbsTheWall_AndShootsFurther` tek tek çıkış/iniş; `Wall_TwoRegiments...` 80 sn; yeni `Wall_SentAlongIt_TheyWalkRoundTheTower`).
-- Açık: büyük bölük tek merdivenden yavaş çıkıyor (iki merdiven kullanmak düşünülebilir); merdivendeki adam vurulabiliyor ama yerdeki gibi itilmiyor; tırmanma sırasında savunanın kendi kuyruğu dar sokağı tıkayabilir.
+- Testler: 68/68 (yeni `Wall_ALongRegiment_GoesUpSeveralStairsAtOnce`; değişen: `Garrison_ClimbsTheWall_AndShootsFurther` tek tek çıkış/iniş; `Wall_TwoRegiments...` 80 sn; yeni `Wall_SentAlongIt_TheyWalkRoundTheTower`).
+- [x] **Birden çok merdiven** (Yavuz: "90 sn fazla"): bölük tutacağı sur parçasındaki en çok 3 merdiveni birlikte kullanıyor (`MaxFlights`); yerler merdivenlere eşit paylaşılıyor, o merdivenin adamları dibinde sıklaşan bir kuyruk oluyor (`WaitSpot`), uzaktaki merdivene parça parça yürüyorlar; 15 sn kimsenin varamadığı merdivenin yerleri bölüğün kendi merdivenine geçiyor (`FlightGiveUp`). Düz sur: 100 kişi 23 sn, 150 kişi 28 sn, 200 kişi 34 sn. Rothenburg'da 250 okçu: 50 sn'de %85–98 yukarıda (önce ~90 sn). Daha hızlı istenirse: çıkarken koşar görünüm / `StairGap` küçültmek.
+- Açık: merdivendeki adam vurulabiliyor ama yerdeki gibi itilmiyor; tırmanma sırasında savunanın kendi kuyruğu dar sokağı tıkayabilir.
 
 ### Tasarım kararları (2026-12-06, Yavuz ile)
 Yavuz: "oyunun temeli tamam ama istediğim kadar eğlenceli değil; komut verip sadece izliyoruz." Anlaşılan sıra:
