@@ -170,6 +170,10 @@ namespace HordeSimulator.War
         public int SiegeOn = -1;         // the wall / tower it is ordered against
         public int BoardTower = -1;      // foot: the siege tower it is boarding (over its bridge onto the wall)
         public bool Watch;               // the town watch along the walls (WarSim.Watch): the AI leaves it where it stands
+        // a column on the march follows its head: the way the anchor came (newest first, a point every TrailStep),
+        // and whether the ranks stand along it (Snake) instead of in a rigid block behind the anchor
+        public readonly System.Collections.Generic.List<float2> Trail = new System.Collections.Generic.List<float2>();
+        public bool Snake;
         public float2 SiegeAccess;       // where it docks
         public bool Docked;              // against the wall, bridge down
         public readonly System.Collections.Generic.List<int> Bridge = new System.Collections.Generic.List<int>();

@@ -923,8 +923,11 @@ namespace HordeSimulator.War
 
                 if (r.Order != RegimentOrder.Hold && r.Order != RegimentOrder.Charge || (r.Order == RegimentOrder.Charge && !r.Engaged))
                     MarchAnchor(r, st, dt);
-                else if (r.Order == RegimentOrder.Hold)
-                    r.Facing = Turn(r.Facing, r.TargetFacing, dt * 1.5f);
+                else
+                {
+                    r.Snake = false;
+                    if (r.Order == RegimentOrder.Hold) r.Facing = Turn(r.Facing, r.TargetFacing, dt * 1.5f);
+                }
 
                 if ((r.FieldAge -= dt) <= 0f)
                 {
@@ -966,6 +969,7 @@ namespace HordeSimulator.War
             }
             if (distGoal < 0.6f)
             {
+                r.Snake = false;
                 r.Anchor = goal;
                 // facing the other way: every man turns about where he stands (the rear rank becomes the
                 // front) instead of the whole block swinging round its front like a door
@@ -1003,7 +1007,7 @@ namespace HordeSimulator.War
             lag = n > 0 ? lag / n : 0f;
             float speed = st.Speed * (r.Order == RegimentOrder.Retreat ? 0.95f : 0.82f) * math.clamp(1.4f - lag / 3f, 0.35f, 1f);
             bool straight = ClearLine(r.Anchor, goal);
-            float2 dir = straight ? math.normalizesafe(goal - r.Anchor) : FieldDirection(r, r.Anchor);
+            float2 dir = straight ? math.normalizesafe(goal - r.Anchor) : Steer(r);
             if (math.lengthsq(dir) < 1e-6f) dir = math.normalizesafe(goal - r.Anchor);
             // which way the ranks face while they go:
             //  - a goal ahead of the ordered front: advance in line, already facing the ordered way
@@ -1014,12 +1018,19 @@ namespace HordeSimulator.War
             bool move = r.Order == RegimentOrder.Move && r.Waypoints.Count == 0 && straight;
             float hw = HalfWidth(r);
             float turnLeft = math.acos(math.clamp(math.dot(r.Facing, r.TargetFacing), -1f, 1f));
-            bool lastStretch = move && distGoal < 2f * HalfDepth(r) + 4f + turnLeft * hw * 1.3f &&
+            // (how deep it will stand at the goal, in its ordered files: a column squeezed narrow in a street is
+            // far deeper, and would start forming its line far too early)
+            float depthAtGoal = math.ceil(math.max(1, r.Alive) / (float)math.max(1, math.min(r.Files, r.Alive))) * UnitStats.For(r.Type).Spacing;
+            float hwGoal = math.max(1, math.min(r.Files, r.Alive)) * UnitStats.For(r.Type).Spacing * 0.5f;
+            bool lastStretch = move && distGoal < depthAtGoal + 4f + turnLeft * hwGoal * 1.3f &&
                                math.dot(dir, r.TargetFacing) > -0.17f;
             float2 want;
+            // a line keeps (or takes) its front while it walks only where the whole width has room to go that way:
+            // in a street the anchor's way may be clear while the ends of the line run into the houses
             if (lastStretch) want = r.TargetFacing;
-            else if (straight && r.Order == RegimentOrder.Move && r.Waypoints.Count == 0 && math.dot(dir, r.Facing) > 0.5f) want = r.Facing;
-            else if (move && math.dot(dir, r.TargetFacing) > 0.45f) want = r.TargetFacing;
+            else if (straight && r.Order == RegimentOrder.Move && r.Waypoints.Count == 0 && math.dot(dir, r.Facing) > 0.5f &&
+                     BandClear(r.Anchor, goal, Right(r.Facing), hw)) want = r.Facing;
+            else if (move && math.dot(dir, r.TargetFacing) > 0.45f && BandClear(r.Anchor, goal, Right(r.TargetFacing), hwGoal)) want = r.TargetFacing;
             else want = dir;
             if (math.dot(want, dir) < 0.9f) speed *= 0.8f; // a line advancing (or edging sideways) is slower than a column
             float step = math.min(speed * dt, distGoal);
@@ -1037,6 +1048,55 @@ namespace HordeSimulator.War
             // round its head, so a zig-zag lane does not make it jump back and forth
             if (r.FilesNow > 4 && !UnitStats.IsEngine(r.Type) && math.dot(r.Facing, want) < -0.5f) FaceAbout(r, want, true);
             else Wheel(r, want, dt * rate);
+            // marching the way it goes (not advancing in line, not closing on its ordered front): the ranks follow
+            // the head along the way it came, round corners, instead of the whole block swinging round
+            bool snake = !lastStretch && math.dot(want, dir) > 0.9f && !UnitStats.IsEngine(r.Type);
+            if (snake && !r.Snake) SeedTrail(r); // from the block as it stands
+            r.Snake = snake;
+            RecordTrail(r);
+        }
+
+        private static float2 Right(float2 facing) => new float2(facing.y, -facing.x);
+
+        /// <summary>Open ground from a towards b (the first 30 cells) at both ends of a line `half` wide across.</summary>
+        private bool BandClear(float2 a, float2 b, float2 across, float half)
+        {
+            var d = b - a;
+            float len = math.length(d);
+            if (len > 30f) b = a + d / len * 30f;
+            var o = across * math.max(0f, half - 0.3f);
+            return ClearLine(a + o, b + o) && ClearLine(a - o, b - o);
+        }
+
+        /// <summary>Spacing of the points of a regiment's trail (cells).</summary>
+        private const float TrailStep = 0.3f;
+
+        /// <summary>The trail as the block stands now: straight back from the anchor, as deep as the regiment.</summary>
+        private void SeedTrail(Regiment r)
+        {
+            r.Trail.Clear();
+            float depth = HalfDepth(r) * 2f + 2f;
+            for (float d = 0f; d <= depth; d += TrailStep) r.Trail.Add(r.Anchor - r.Facing * d);
+        }
+
+        /// <summary>Adds the anchor's new place to the front of the trail; drops what is behind the last rank.</summary>
+        private void RecordTrail(Regiment r)
+        {
+            if (r.Trail.Count == 0 || math.distance(r.Trail[0], r.Anchor) > 3f) { SeedTrail(r); return; }
+            float moved = math.distance(r.Trail[0], r.Anchor);
+            if (moved < TrailStep) return;
+            r.Trail.Insert(0, r.Anchor);
+            // as long as the regiment would be two abreast: the column may narrow further on
+            float keep = math.max(1, r.Alive) * 0.5f * UnitStats.For(r.Type).Spacing + 4f, len = 0f;
+            for (int k = 1; k < r.Trail.Count; k++)
+            {
+                len += math.distance(r.Trail[k - 1], r.Trail[k]);
+                if (len > keep)
+                {
+                    if (k + 1 < r.Trail.Count) r.Trail.RemoveRange(k + 1, r.Trail.Count - (k + 1));
+                    break;
+                }
+            }
         }
 
         /// <summary>Half the depth of the formation (ranks behind the front), in cells.</summary>
@@ -1078,6 +1138,7 @@ namespace HordeSimulator.War
                 if (Walkable(na)) r.Anchor = na;
             }
             r.Facing = to;
+            SeedTrail(r);
             ReorderSlots(r);
             _slotTimer[r.Id] = 0f;
         }
@@ -1127,7 +1188,9 @@ namespace HordeSimulator.War
             }
             // rank k stands k * spacing + 0.25 behind the front (see AssignSlots)
             int maxRanks = math.max(1, (int)math.floor((depthFree - 0.25f) / st.Spacing) + 1);
-            int want = math.max(r.Files, (math.max(1, r.Alive) + maxRanks - 1) / maxRanks);
+            // marching in column the files are what fits the street across the way (the line-grows-longer rule is
+            // for a line standing across a narrow street, not for a column walking down it)
+            int want = r.Snake ? r.Files : math.max(r.Files, (math.max(1, r.Alive) + maxRanks - 1) / maxRanks);
             float half = want * st.Spacing * 0.5f;
             float left = 0f, rightFree = 0f;
             for (float d = 0.5f; d <= half; d += 0.5f)
@@ -1141,7 +1204,11 @@ namespace HordeSimulator.War
                 rightFree = d;
             }
             int fit = (int)math.floor((left + rightFree + 0.5f) / st.Spacing);
-            r.FilesNow = math.clamp(fit, 2, want);
+            int files = math.clamp(fit, 2, want);
+            // a column narrows at once where the street does, but widens again only slowly: a crossing or a gap
+            // between houses is not a reason to reshuffle every rank
+            if (r.Snake && files > r.FilesNow) files = math.min(files, r.FilesNow + 1);
+            r.FilesNow = files;
         }
 
         /// <summary>Slots in ranks behind the anchor; living soldiers fill them in order (the front stays full).</summary>
@@ -1151,13 +1218,35 @@ namespace HordeSimulator.War
             var right = new float2(r.Facing.y, -r.Facing.x);
             int files = math.max(1, math.min(r.FilesNow, math.max(1, r.Alive)));
             int k = 0;
+            bool snake = r.Snake && r.Trail.Count > 1;
+            // walking the trail: the segment the current rank stands on, and the length up to its start
+            int seg = 0;
+            float segStart = 0f;
             foreach (int i in _slotOrder[r.Id])
             {
                 if (Alive[i] == 0 || OnWall[i] == 1) continue;
                 int rank = k / files, file = k % files;
                 int inRank = math.min(files, r.Alive - rank * files);
                 float x = (file - (inRank - 1) * 0.5f) * st.Spacing;
-                float2 s = r.Anchor + right * x - r.Facing * (rank * st.Spacing + 0.25f);
+                float2 s;
+                if (snake)
+                {
+                    // the rank stands across the way the head came, this far back along it
+                    float back = rank * st.Spacing + 0.25f;
+                    while (seg < r.Trail.Count - 2 && segStart + math.distance(r.Trail[seg], r.Trail[seg + 1]) < back)
+                    {
+                        segStart += math.distance(r.Trail[seg], r.Trail[seg + 1]);
+                        seg++;
+                    }
+                    var a0 = r.Trail[seg];
+                    var a1 = r.Trail[seg + 1];
+                    float segLen = math.max(math.distance(a0, a1), 1e-4f);
+                    var fwd = (a0 - a1) / segLen; // towards the head
+                    var at = a0 - fwd * (back - segStart); // past the trail's end: straight on back
+                    var side = new float2(fwd.y, -fwd.x);
+                    s = at + side * x;
+                }
+                else s = r.Anchor + right * x - r.Facing * (rank * st.Spacing + 0.25f);
                 if (!Walkable(s))
                 {
                     // pull the slot towards the anchor line until it is on open ground
@@ -1212,6 +1301,9 @@ namespace HordeSimulator.War
 
         private void ReorderSlots(Regiment r)
         {
+            // a column following its head keeps who walks where: sorting by depth along the front would muddle
+            // the ranks round a corner
+            if (r.Snake) return;
             var order = _slotOrder[r.Id];
             var right = new float2(r.Facing.y, -r.Facing.x);
             int files = math.max(1, math.min(r.FilesNow, math.max(1, r.Alive)));
@@ -1254,6 +1346,52 @@ namespace HordeSimulator.War
             int off = r.Id * W * H;
             _fieldReq.RemoveAll(q => !q.form && q.offset == off); // built now: a request waiting from earlier is stale
             new FieldJob { Walk = _walk, Out = _fields, Queue = _queue, Offset = r.Id * W * H, Start = tz * W + tx, W = W, H = H }.Run();
+        }
+
+        /// <summary>
+        /// The way the head goes along the road map, smoothed: down the field a few cells ahead, then straight at the
+        /// farthest of those cells it can see. Cell by cell the field zig-zags (a staircase on a slant); a column
+        /// following that would wag its whole length at every step.
+        /// </summary>
+        private float2 Steer(Regiment r)
+        {
+            const int Ahead = 10;
+            var p = r.Anchor;
+            int baseIdx = r.Id * W * H;
+            int n = 0;
+            int x = (int)math.floor(p.x), z = (int)math.floor(p.y);
+            for (int k = 0; k < Ahead; k++)
+            {
+                if (!FieldNext(r, x, z, out x, out z)) break; // the next cell down the field
+                _steer[n++] = new float2(x + 0.5f, z + 0.5f);
+                if (_fields[baseIdx + z * W + x] == 0) break; // the goal
+            }
+            for (int k = n - 1; k >= 1; k--)
+                if (ClearLine(r.Anchor, _steer[k])) return math.normalizesafe(_steer[k] - r.Anchor);
+            return FieldDirection(r, r.Anchor);
+        }
+
+        private readonly float2[] _steer = new float2[10];
+
+        /// <summary>The neighbour of cell (x, z) lowest on the regiment's field (false: none lower).</summary>
+        private bool FieldNext(Regiment r, int x, int z, out int bx, out int bz)
+        {
+            bx = -1;
+            bz = -1;
+            if (x < 0 || z < 0 || x >= W || z >= H) return false;
+            int baseIdx = r.Id * W * H;
+            int best = _fields[baseIdx + z * W + x];
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dz == 0) continue;
+                int nx = x + dx, nz = z + dz;
+                if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
+                if (dx != 0 && dz != 0 && (_walk[z * W + nx] == 0 || _walk[nz * W + x] == 0)) continue;
+                int v = _fields[baseIdx + nz * W + nx];
+                if (v < best) { best = v; bx = nx; bz = nz; }
+            }
+            return bx >= 0;
         }
 
         private float2 FieldDirection(Regiment r, float2 p)
@@ -1839,11 +1977,20 @@ namespace HordeSimulator.War
                     float l = math.length(toSlot);
                     // far away, or a building corner between it and its place: walk around it along the field
                     // (up on the wall there is no field: the wall walk leads straight along)
-                    if (!wallLevel && (l > 4f || (l > 1f && !ClearSeg(pos, Slot[i]))))
+                    // far from his place: straight to it if he can see it, else along the road map back to the
+                    // regiment (which leads to its anchor, the front's middle: going that way when his place is in
+                    // sight would crowd everyone into the middle)
+                    bool inSight = l <= 24f && (l <= 1f || ClearSeg(pos, Slot[i]));
+                    if (!wallLevel && !inSight)
                     {
                         want = FieldDir(Reg[i], pos);
                         if (math.lengthsq(want) < 1e-6f) want = toSlot / l;
                         speed *= 1.15f; // catching up
+                    }
+                    else if (l > 4f)
+                    {
+                        want = toSlot / l;
+                        speed *= 1.15f;
                     }
                     else if (blocked && l < 2.5f && RegBraced[Reg[i]] == 1)
                         want = 0f; // formed up, nearly in place, another regiment's man in the way: wait, do not shove
