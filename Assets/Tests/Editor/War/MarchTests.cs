@@ -77,6 +77,32 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
+        public void OpenGround_MarchingPastOurBlock_GoesRoundIt()
+        {
+            var open = new bool[W * W];
+            for (int i = 0; i < open.Length; i++) open[i] = true;
+            using var sim = new WarSim(open, W, W);
+            sim.AddRegiment(0, UnitType.Shield, 200, new float2(70, 70), new float2(0, 1), 20); // standing in the way
+            sim.AddRegiment(0, UnitType.Spear, 200, new float2(70, 25), new float2(0, 1), 20);
+            sim.Build();
+            for (int s = 0; s < 30; s++) sim.Step(1f / 30f);
+            var wall = sim.Regiments[0];
+            var a = sim.Regiments[1];
+            sim.OrderMove(a, new float2(70, 115), new float2(0, 1));
+            int worstShoved = 0;
+            for (int s = 0; s < 30 * 180 && a.Order != RegimentOrder.Hold; s++)
+            {
+                sim.Step(1f / 30f);
+                if (s % 15 != 0) continue;
+                int shoved = 0;
+                foreach (int i in wall.Members) if (math.distance(sim.Pos[i], sim.Slot[i]) > 1.5f) shoved++;
+                worstShoved = math.max(worstShoved, shoved);
+            }
+            Assert.AreEqual(RegimentOrder.Hold, a.Order, "it got past");
+            Assert.Less(worstShoved, 20, "the block it passed stays in its ranks (not marched through)");
+        }
+
+        [Test]
         public void Column_PastDoorways_KeepsItsFiles()
         {
             using var sim = new WarSim(Street(true), W, W);

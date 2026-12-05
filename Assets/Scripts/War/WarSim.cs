@@ -43,6 +43,9 @@ namespace HordeSimulator.War
         public NativeArray<float> Hp, AttackCd, ShootCd;
         private NativeArray<float2> _newPos, _newVel, _regFacing;
         private NativeArray<byte> _regBraced, _regRout;
+        // cells to the nearest house or wall (capped): in a street friendly regiments filter through each other,
+        // in the open they stay solid blocks
+        private NativeArray<byte> _clear;
         private NativeArray<int> _rearHits;
         private NativeArray<int> _head, _next, _regContact, _hits;
         private NativeArray<UnitStats> _stats;
@@ -209,6 +212,8 @@ namespace HordeSimulator.War
             _head = new NativeArray<int>(W * H, Allocator.Persistent);
             _walk = new NativeArray<byte>(W * H, Allocator.Persistent);
             for (int i = 0; i < W * H; i++) _walk[i] = (byte)(_walkManaged[i] ? 1 : 0);
+            _clear = new NativeArray<byte>(W * H, Allocator.Persistent);
+            BuildClearance();
             _regContact = new NativeArray<int>(_capacity, Allocator.Persistent);
             _hits = new NativeArray<int>(_capacity, Allocator.Persistent);
             _fields = new NativeArray<int>(_capacity * W * H, Allocator.Persistent);
@@ -300,6 +305,7 @@ namespace HordeSimulator.War
                 r.Target = NearestReachable(r, r.Target);
             }
             r.ChargeTarget = -1;
+            r.BlockedFor = 0f;
             r.Waypoints.Clear();
             SetFieldTo(r, r.Target);
             foreach (int i in r.Members) Free[i] = 0;
@@ -910,7 +916,7 @@ namespace HordeSimulator.War
             new MoveJob
             {
                 Pos = Pos, Vel = Vel, Slot = Slot, Team = Team, Type = Type, Alive = Alive, Free = Free, Reg = Reg,
-                RegBraced = _regBraced, OnWall = OnWall, Head = _head, Next = _next, Walk = _walk, Fields = _form, Stats = _stats,
+                RegBraced = _regBraced, Clear = _clear, OnWall = OnWall, Head = _head, Next = _next, Walk = _walk, Fields = _form, Stats = _stats,
                 WallWalk = _wallWalk, BridgeCell = _bridgeCell, SpdMul = SpdMul, CivDensity = _civDensity,
                 NewPos = _newPos, NewVel = _newVel, AttackCd = AttackCd, W = W, H = H, Dt = dt
             }.Schedule(Count, 64).Complete();
@@ -1131,6 +1137,36 @@ namespace HordeSimulator.War
             bool straight = ClearLine(r.Anchor, goal);
             float2 dir = straight ? math.normalizesafe(goal - r.Anchor) : Steer(r);
             if (math.lengthsq(dir) < 1e-6f) dir = math.normalizesafe(goal - r.Anchor);
+            // in the open a regiment does not march into one of ours: it goes round a block standing in its way,
+            // and keeps behind one going its way (two blocks on one patch of ground shove each other to pieces).
+            // In the streets they filter through instead (MoveJob); after a while it pushes on regardless
+            if (!r.Broken && r.BlockedFor < 8f)
+            {
+                var hwNow = HalfWidth(r);
+                var b = FriendInWay(r, r.Anchor, dir, hwNow);
+                if (b == null) r.BlockedFor = 0f;
+                else
+                {
+                    r.BlockedFor += dt;
+                    bool sameWay = b.Order != RegimentOrder.Hold && math.dot(b.Facing, dir) > 0.3f;
+                    bool round = false;
+                    if (!sameWay)
+                    {
+                        // round it: the smallest turn off the way that is clear of it
+                        float a0 = math.atan2(dir.y, dir.x);
+                        foreach (float off in new[] { 0.5f, -0.5f, 1.0f, -1.0f, 1.4f, -1.4f })
+                        {
+                            var d2 = new float2(math.cos(a0 + off), math.sin(a0 + off));
+                            if (!Walkable(r.Anchor + d2 * 1.5f) || FriendInWay(r, r.Anchor, d2, hwNow) != null) continue;
+                            dir = d2;
+                            round = true;
+                            break;
+                        }
+                    }
+                    if (!round) speed = 0f;
+                }
+            }
+            else if (r.Broken || (r.BlockedFor += dt) > 14f) r.BlockedFor = 0f; // pushing on for a while, then looks again
             // which way the ranks face while they go:
             //  - a goal ahead of the ordered front: advance in line, already facing the ordered way
             //  - the last stretch: turn to the ordered front while closing in (unless it is the opposite way:
@@ -1179,6 +1215,37 @@ namespace HordeSimulator.War
         }
 
         private static float2 Right(float2 facing) => new float2(facing.y, -facing.x);
+
+        /// <summary>
+        /// A block of ours (formed, not a column) that this regiment's front would walk into, a step on from `at`
+        /// going `dir`; null if none, in a street (they filter through there), or if it is in one already (it is
+        /// on its way out of it).
+        /// </summary>
+        private Regiment FriendInWay(Regiment r, float2 at, float2 dir, float hw)
+        {
+            int ax = math.clamp((int)math.floor(at.x), 0, W - 1), az = math.clamp((int)math.floor(at.y), 0, H - 1);
+            if (_clear[az * W + ax] < StreetClear) return null;
+            var right = Right(dir);
+            foreach (var b in Regiments)
+            {
+                if (b == r || b.Team != r.Team || b.Alive == 0 || b.Broken || b.Climbed || b.Snake || b.Routing ||
+                    UnitStats.IsEngine(b.Type)) continue;
+                float bhw = HalfWidth(b) + 0.6f, bdepth = HalfDepth(b) * 2f + 0.6f;
+                float reach = bhw + bdepth + hw + 3f;
+                if (math.distancesq(b.Anchor, at) > reach * reach) continue;
+                if (InBlock(b, at, bhw, bdepth)) continue; // already among them: let it get out
+                for (int k = -2; k <= 2; k++)
+                    if (InBlock(b, at + dir * 1.2f + right * (hw * k * 0.5f), bhw, bdepth)) return b;
+            }
+            return null;
+        }
+
+        private static bool InBlock(Regiment b, float2 p, float halfWidth, float depth)
+        {
+            var d = p - b.Anchor;
+            float across = math.dot(d, Right(b.Facing)), behind = -math.dot(d, b.Facing);
+            return math.abs(across) < halfWidth && behind > -0.6f && behind < depth;
+        }
 
         /// <summary>Open ground from a towards b (the first 30 cells) at both ends of a line `half` wide across.</summary>
         private bool BandClear(float2 a, float2 b, float2 across, float half)
@@ -1434,6 +1501,30 @@ namespace HordeSimulator.War
         {
             int x = math.clamp((int)math.floor(r.Anchor.x), 0, W - 1), z = math.clamp((int)math.floor(r.Anchor.y), 0, H - 1);
             return z * W + x;
+        }
+
+        /// <summary>Cells to the nearest house or wall below which a place counts as a street.</summary>
+        private const int StreetClear = 6;
+
+        /// <summary>Cells to the nearest closed cell (houses, walls; the map edge does not count), capped at 255.</summary>
+        private void BuildClearance()
+        {
+            var q = new Queue<int>();
+            for (int i = 0; i < W * H; i++)
+            {
+                if (_walkManaged[i]) _clear[i] = 255;
+                else { _clear[i] = 0; q.Enqueue(i); }
+            }
+            while (q.Count > 0)
+            {
+                int c = q.Dequeue();
+                int x = c % W, z = c / W, d = _clear[c] + 1;
+                if (d > 254) continue;
+                if (x > 0 && _clear[c - 1] > d) { _clear[c - 1] = (byte)d; q.Enqueue(c - 1); }
+                if (x < W - 1 && _clear[c + 1] > d) { _clear[c + 1] = (byte)d; q.Enqueue(c + 1); }
+                if (z > 0 && _clear[c - W] > d) { _clear[c - W] = (byte)d; q.Enqueue(c - W); }
+                if (z < H - 1 && _clear[c + W] > d) { _clear[c + W] = (byte)d; q.Enqueue(c + W); }
+            }
         }
 
         /// <summary>Distance to the anchor over open ground: stragglers follow it back to the column.</summary>
@@ -1944,7 +2035,7 @@ namespace HordeSimulator.War
             Pos.Dispose(); Vel.Dispose(); Slot.Dispose(); Team.Dispose(); Type.Dispose(); Alive.Dispose(); Free.Dispose();
             OnWall.Dispose(); _gateAdj.Dispose(); _structTeam.Dispose(); _gateDmg.Dispose();
             Reg.Dispose(); Hp.Dispose(); AttackCd.Dispose(); ShootCd.Dispose(); _newPos.Dispose(); _newVel.Dispose();
-            _regFacing.Dispose(); _regBraced.Dispose(); _regRout.Dispose(); _rearHits.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _regContact.Dispose();
+            _regFacing.Dispose(); _regBraced.Dispose(); _regRout.Dispose(); _rearHits.Dispose(); _next.Dispose(); _head.Dispose(); _walk.Dispose(); _clear.Dispose(); _regContact.Dispose();
             _hits.Dispose(); _fields.Dispose(); _form.Dispose(); _queue.Dispose(); _deadNow.Dispose(); _deadTeam.Dispose(); _stats.Dispose();
             DisposeWallState();
             DisposePeople();
@@ -2029,6 +2120,7 @@ namespace HordeSimulator.War
             [ReadOnly] public NativeArray<UnitStats> Stats;
             [ReadOnly] public NativeArray<float> SpdMul;
             [ReadOnly] public NativeArray<byte> CivDensity;   // civilians per cell (a crowd slows a man down)
+            [ReadOnly] public NativeArray<byte> Clear;        // cells to the nearest house (WarSim._clear)
             [NativeDisableParallelForRestriction] public NativeArray<float> AttackCd;
             public NativeArray<float2> NewPos, NewVel;
             public int W, H;
@@ -2116,7 +2208,10 @@ namespace HordeSimulator.War
                         float share = MassOf(j) / (myM + MassOf(j));
                         // a man of another regiment of ours on his way through: the ranks let him pass (they
                         // give way a little each, instead of standing like a wall that a column cannot get through)
-                        if (Team[j] == Team[i] && Reg[j] != Reg[i]) share *= 0.3f;
+                        // In the open they stay solid blocks (they would mix into one crowd), and two regiments both
+                        // standing still keep apart as ever
+                        if (Team[j] == Team[i] && Reg[j] != Reg[i] && Clear[cz * W + cx] < StreetClear &&
+                            (RegBraced[Reg[i]] == 0 || RegBraced[Reg[j]] == 0)) share *= 0.3f;
                         push += d / dist * (r - dist) * share;
                     }
                 }

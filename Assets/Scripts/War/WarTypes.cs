@@ -148,6 +148,7 @@ namespace HordeSimulator.War
         public int Files = 20;           // soldiers per rank the player asked for
         public int FilesNow = 20;        // what fits the street right here
         public float WiderFor;           // a column: how long the street has been wider than its files (it widens only then)
+        public float BlockedFor;         // marching: how long a friendly block has stood in its way (WarSim.FriendInWay)
         public RegimentOrder Order;
         public float2 Target;
         public float2 TargetFacing = new float2(0f, 1f);
