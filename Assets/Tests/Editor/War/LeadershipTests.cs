@@ -74,6 +74,12 @@ namespace HordeSimulator.Tests
         {
             using var sim = AtTheGate(out var gate, out var att);
             Run(sim, 1f);
+            Assert.IsTrue(sim.PourOil(0, gate, out var early), early);
+            Run(sim, 0.6f);
+            Assert.IsFalse(att.Routing, "it has only just begun to waver: there is time to see it");
+            sim.Regiments[1].Morale = 0.3f;
+            Run(sim, WarSim.WaverGrace);
+            sim.ResetOil(gate);
             int before = att.Alive;
             Assert.IsTrue(sim.PourOil(0, gate, out var why), why);
             Run(sim, 0.6f);
@@ -105,7 +111,7 @@ namespace HordeSimulator.Tests
             var att = sim.Regiments[1];
             sim.SetCommander(1, sim.Regiments[2].Members[0]);
             att.Morale = 0.3f;
-            Run(sim, 1f);
+            Run(sim, WarSim.WaverGrace + 1f);
             Assert.IsTrue(sim.PourOil(0, gate, out var why), why);
             Run(sim, 0.6f);
             Assert.IsFalse(att.Routing, "the commander is right behind them: they hold");

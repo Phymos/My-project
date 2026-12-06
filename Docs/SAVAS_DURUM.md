@@ -215,8 +215,22 @@ Yavuz: "oyunun temeli tamam ama istediğim kadar eğlenceli değil; komut verip 
 3. **Zamanlamalı hamleler**: kızgın yağ, okçulara "şimdi ateş", kapıdan çıkış, gedik barikatı gibi az sayıda, doğru anda kullanılan araçlar. "Ne zaman?" sorusu.
 4. Kriz anlarının görünmesi (ses, uyarı, kamera), denge ölçümü.
 
+### Kırılma, komutan, hamleler, uyarılar (2026-12-06, ilk sürüm)
+Yavuz: "hepsini birden yap". Tasarım kararlarının 1–4. maddeleri:
+- [x] **Yavaş kırılma** (`WarSim.Leadership`, `WarSim.Morale`): moral yavaşça eriyor: göğüs göğüse savaşta 0,0055/sn, artı ölenler (bölüğün yarısı ölürse ~0,45). `WaverAt` 0,35'in altında bölük **sallanıyor**: bayrağında sarı "SALLANIYOR", askerler omzunun üstünden arkaya bakıyor, uyarı çıkıyor. Sallanan bölüğü bir **şok** kırıyor, ama sallanmaya başladıktan en az 6 sn sonra (`WaverGrace`, oyuncu görüp bir şey yapabilsin). Şoklar: yandan/arkadan vurulma, bir anda çok ölü (taş, yağ), yanındaki bölüğün kaçması, kapının kırılması, surun yıkılması, ok yağmuru, komutanın düşmesi. Moral sıfırsa şoksuz da kırılıyor. Sallanmayan bölüğe şok işlemiyor. Kaçan bölük düşmandan uzak ve moral 0,5'te toparlanıyor.
+- [x] **Komutan**: savaş başında komutan ve yanındaki 11 asker ayrı bir **muhafız bölüğü** oluyor (bayrakta ★; C ile seçilir, kamera izler). Komutanın 18 hücre çevresinde: aşınma yarı hızda, şok yalnızca morali 0,15'in altındakini kırıyor, kaçanlar 0,3'te toparlanıyor. **V: haykırış**: çevresindeki bölüklere +0,25 moral, kaçanlar (düşman 6 hücreden uzaksa) duruyor; dakikada bir. Komutan düşerse bütün ordu −0,1 moral, 40 hücre içindekiler şok alıyor. YZ muhafızını en büyük bölüğünün 8 hücre arkasında tutuyor. K ile yeni komutan seçilince muhafız onun etrafında yeniden kuruluyor.
+- [x] **Zamanlamalı hamleler** (`WarSim.Tactics`):
+  - **X kaynar yağ**: imleçteki kendi kapında, kapıda adamın varsa (surda ya da kapının arkasında, 7 hücre). Kapı önündeki düşmanlara 130 hasar (kapıdan uzaklaştıkça yarıya iner); koç tayfası da yanıyor; vurulan bölükler şok alıyor. Kapı başına 45 sn'de bir. Savunan YZ, kapıda koç varsa ya da 15+ düşman yığılmışsa döküyor.
+  - **Z şimdi ateş**: seçili okçuların hepsi birden atıyor, oklar ×1,6, vurulan bölük şok alıyor. 30 sn'de bir.
+  - **T çıkış**: seçili piyade/süvari imleçteki kendi kapına yürüyor (+0,15 moral), kapı açılınca en yakın düşmana hücum ediyor; hepsi içeri dönünce (en az 8 sn sonra) kapı kendiliğinden kapanıyor.
+  - **R asker barikatı**: seçili piyade imleçteki sokağa (ya da gediğe, moloz olur) uçtan uca barikat kuruyor; yanındayken ve savaşmıyorken ~12 sn. Halkın barikatıyla aynı (kırılabilir).
+- [x] **Uyarılar**: sallanma, kaçma, toparlanma, kapı zorlanıyor / dayanmıyor / kırıldı, gedik, düşman surda, komutan düştü; düşmanın kaçan bölükleri ve komutanı da. Haber satırının altında son 5 uyarı (14 sn kalıyor, tıkla ya da J: kamera oraya). Büyük krizler ayrıca haber satırına düşüyor.
+- Testler 78/78 (yeni `LeadershipTests` 10; `MoraleTests` "kimse kaçmaz" testi "önce sallanır, sonra kırılır" oldu).
+- **Denge ölçümü** (Rothenburg, YZ-YZ, iki savaş): savaş 534–577 sn sürüyor, ikisinde de savunan kazanıyor (saldıran çekiliyor). Kayıplar 4328/4897 ve 5055/5347. Kaçan bölük 9/11 ve 8/10, sallanma uyarısı 23–30, kaynar yağ 1–4 kez. Bölükler artık yok olmadan önce kırılıyor (önceki sürümde ağır savaşta hiç sallanma olmadı).
+- Açık: kırılmalar çoğunlukla "yandan/arkadan vuruldu" ile; karışık göğüs göğüse savaşta bu neredeyse hep oluyor (eşik: arkadan gelen darbeler ≥3 ve ≥%30). Sallanma işareti kalabalık savaşta zor seçiliyor (bayraktaki yazı asıl işaret). Ses yok. Yağın görüntüsü basit (kahverengi leke + buhar).
+
 ### Sonra
-- [ ] Moral: komutan ölümü, Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
+- [ ] Moral: Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.
 - [ ] Serbest mod (şehir seçimi, mahalleler, takviye).
 - [ ] Çevrim içi (belki).
@@ -247,7 +261,14 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | Sığınağa / etiketine tık | Sığınak paneli: Halkı silahlandır |
 | Düşman barikatına sağ tık | Barikata yüklen (kır) |
 | H / B / G | Dur / ayır-böl / birleştir |
-| K / C | Seçili askeri komutan yap / komutanı takip et |
+| K | Seçili askeri komutan yap (etrafında 12 kişilik muhafız birliği kurulur) |
+| C | Komutanın muhafızını seç, kamera onu izlesin (tekrar: bırak) |
+| V | Komutanın haykırışı: 18 hücre içindeki bölüklere +0,25 moral, kaçanlar (düşman dibinde değilse) durur; dakikada bir |
+| Z | Seçili okçular: "şimdi ateş!" (hepsi birden, oklar ×1,6; 30 sn'de bir) |
+| X | İmleçteki kendi kapından kaynar yağ (kapıda adamın olmalı; 45 sn'de bir) |
+| T | Seçili piyade/süvari imleçteki kendi kapından çıkış yapar (kapı açılınca hücum; hepsi dönünce kapı kapanır) |
+| R | Seçili piyade imleçteki sokağa / gediğe barikat kurar (~12 sn, yanında ve savaşmıyorken) |
+| J / uyarıya tık | Kamerayı son uyarının yerine götür |
 | Boşluk | Duraklat |
 | F2 | Harita düzenleyici |
 | F9 / F10 | (geliştirici) Taraf değiştir / rakip YZ aç-kapat |
@@ -279,6 +300,9 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarTrial.MapEditor.cs` / `WarTrial.MapDecor.cs` | Harita düzenleyici (F2) ve elle yapılan süsün kaydı (`.decor.json`) |
 | `WarTrial.Debris.cs` | Taş çarpınca düşen parçalar (yalnızca görüntü) |
 | `WarSim.Morale.cs` | Moral, kırılma, toparlanma, saldıranın çekilme kararı |
+| `WarSim.Leadership.cs` | Sallanma, şokla kırılma, komutan (muhafız, haykırış, düşüşü), uyarılar (`Alerts`) |
+| `WarSim.Tactics.cs` | Zamanlamalı hamleler: kaynar yağ, şimdi ateş, çıkış, asker barikatı (+ YZ yağı) |
+| `WarTrial.Tactics.cs` | Hamle tuşları (C V Z X T R J), uyarı listesi, yağ görüntüsü |
 | `WarTrial.FarView.cs` | Uzak görünüm (renk lekesi, sancak) ve evleri alçaltma |
 | `SoldierMeshes.cs` | Kutulardan modeller: askerler, koç, kule, köprü, mancınık, taş, yıldız |
 

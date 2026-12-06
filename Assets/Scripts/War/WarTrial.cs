@@ -1792,7 +1792,7 @@ namespace HordeSimulator.War
                     string mark = r.Order == RegimentOrder.Charge ? "»" : r.Order == RegimentOrder.Retreat ? "«" : r.Engaged ? " !" : "";
                     string extra = outside > 0 ? $" (+{outside})" : "";
                     if (r.Routing) { mark = " KAÇIYOR"; rect.width = wid = 112f; rect.x = s.x / _gui - wid * 0.5f; }
-                    else if (r.Wavering) { mark = " <color=#ffd84a>SALLANIYOR</color>"; rect.width = wid = 128f; rect.x = s.x / _gui - wid * 0.5f; }
+                    else if (r.Wavering) { mark = " <color=#ffd84a>SALLANIYOR</color>"; rect.width = wid = 156f; rect.x = s.x / _gui - wid * 0.5f; }
                     if (r.Guard) { extra = " ★" + extra; }
                     // morale: a bar under the banner, green (steady) through yellow to red (about to break)
                     if (!UnitStats.IsEngine(r.Type))
@@ -1833,7 +1833,7 @@ namespace HordeSimulator.War
             EditorPanel(sw);
 
             // left panel
-            var panel = new Rect(12f, 12f, 380f, 318f);
+            var panel = new Rect(12f, 12f, 380f, 346f);
             Remember(panel);
             GUI.Box(panel, GUIContent.none, _box);
             GUILayout.BeginArea(new Rect(panel.x + 14f, panel.y + 10f, panel.width - 28f, panel.height - 20f));
@@ -1864,7 +1864,7 @@ namespace HordeSimulator.War
             int man = _soldierSel.Count == 1 ? First(_soldierSel) : _followCommander ? _sim.Commander[_player] : -1;
             if (man >= 0 && man < _sim.Count)
             {
-                var card = new Rect(12f, 300f, 300f, 150f);
+                var card = new Rect(12f, 366f, 300f, 150f);
                 Remember(card);
                 GUI.Box(card, GUIContent.none, _box);
                 GUILayout.BeginArea(new Rect(card.x + 12f, card.y + 8f, card.width - 24f, card.height - 16f));

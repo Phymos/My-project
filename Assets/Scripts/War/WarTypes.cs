@@ -183,6 +183,7 @@ namespace HordeSimulator.War
         public int MoraleSeen = -1;      // men alive at the last morale update (the losses since)
         // breaking (WarSim.Leadership): worn down it wavers (a sign the player can see); a blow of fate breaks it
         public bool Wavering;
+        public float WaverSince;         // when it began to waver
         public int Shock;                // the shocks of this morale update (flank/rear, a stone, a friend running, a gate falling...)
         public string ShockWhy;          // the last of them (for the player: why it broke)
         public bool Guard;               // the commander's guard (the commander among them): the AI leaves it to follow the army

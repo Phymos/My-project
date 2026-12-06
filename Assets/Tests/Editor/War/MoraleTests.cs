@@ -93,26 +93,32 @@ namespace HordeSimulator.Tests
         }
 
         [Test]
-        public void Melee_WearsMoraleDownSlowly_AndNobodyRuns()
+        public void Melee_WearsItDown_ItWaversLongBeforeItBreaks()
         {
             using var sim = new WarSim(Open(120, 120), 120, 120);
-            // the same as the rear charge above: with the older rules this one broke within a minute
+            // charged from behind by four times its number (with the older rules this one broke within a minute)
             sim.AddRegiment(0, UnitType.Spear, 60, new float2(60, 60), new float2(0, 1), 12);
             sim.AddRegiment(1, UnitType.Shield, 240, new float2(60, 40), new float2(0, 1), 24);
             sim.Build();
             var victim = sim.Regiments[0];
-            sim.Commander[0] = -1; // (his fall would shake them: WarSim.Leadership; here only the wear)
+            sim.Commander[0] = -1; // (his fall would shake them: WarSim.Leadership)
             sim.OrderCharge(sim.Regiments[1], victim.Id);
-            float fought = 0f;
-            for (int s = 0; s < 30 * 40 && victim.Alive > 0; s++)
+            float fought = 0f, wavered = -1f, broke = -1f;
+            for (int s = 0; s < 30 * 90 && victim.Alive > 0 && broke < 0f; s++)
             {
                 sim.Step(1f / 30f);
                 if (victim.Engaged) fought += 1f / 30f;
-                Assert.IsFalse(victim.Routing, "morale no longer makes them run");
+                if (victim.Wavering && wavered < 0f) wavered = sim.Time;
+                if (victim.Routing) broke = sim.Time;
             }
             Assert.Greater(fought, 5f, "they fought");
             Assert.Less(victim.Morale, 1f, "fighting wears it down");
-            Assert.Greater(victim.Morale, 1f - 0.0056f * fought - 0.01f, "only slowly: no shock from losses or blows from behind");
+            if (broke >= 0f)
+            {
+                Assert.GreaterOrEqual(wavered, 0f, "it wavered first (the sign the player sees)");
+                Assert.GreaterOrEqual(broke - wavered, WarSim.WaverGrace - 0.3f, "and only after a while");
+                Assert.Greater(broke, 15f, "not at the first blow");
+            }
         }
 
         [Test]

@@ -59,7 +59,7 @@ Kural: **önce tek bir savaş keyifli olmalı.** Tek savaş keyifli değilse kam
 1. ✅ Kararları yazıya dök (bu belge), online kurallarını koy, simülasyonu tara.
 2. ✅ **Ölçek:** kamera cepheye açılıyor (55–90, en çok 170), mavi daha koyu, miğfer tepeliği; yürüyüş düzeltildi; uzak görünüm (renk lekesi + sancak); uzaklaştıkça evler alçalıyor.
 3. ✅ **Moral ve kırılma** (ilk sürüm): kayıp, arkadan vurulma, sayıca ezilme, kaçan dost sarsıyor; kırılan kaçar ve toparlanır; saldıran ordu çok kayıpta çekilir. Kalan: komutan ölümü, seviyeler, oyuncunun toplanma noktası.
-4. **Oyuncuya izlemekten fazlası** (2026-12-06 kararı): yavaş ama dramatik kırılma (sallanma işareti + olay tetikler), sahada oyuncunun yönettiği bir **komutan** (yanındakini tutar, sallananı toparlar, ölürse ordu sarsılır), az sayıda **zamanlamalı hamle** (kızgın yağ, "şimdi ateş", çıkış, barikat). Surlar başta boş; oyuncu merdivenlerden kendisi çıkarır ✅.
+4. **Oyuncuya izlemekten fazlası** (2026-12-06 kararı): yavaş ama dramatik kırılma (sallanma işareti + olay tetikler), sahada oyuncunun yönettiği bir **komutan** (yanındakini tutar, sallananı toparlar, ölürse ordu sarsılır), az sayıda **zamanlamalı hamle** (kızgın yağ, "şimdi ateş", çıkış, barikat). Surlar başta boş; oyuncu merdivenlerden kendisi çıkarır ✅. İlk sürüm ✅ (2026-12-06): sallanma + şokla kırılma, muhafızlı komutan ve haykırışı, yağ / ateş / çıkış / asker barikatı, uyarı listesi. Sırada: denge ve cila.
 5. **Kontrolleri sadeleştir.**
 6. **Görsel deney** (eski harita / gravür görünümü, şimdikiyle yan yana). 2'den sonra herhangi bir anda.
 7. **Kampanya:** kuşatma günleri ya da ayrı savaşlar, seviyeler, kalıcı kayıplar.

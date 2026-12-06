@@ -42,6 +42,10 @@ namespace HordeSimulator.War
     {
         /// <summary>A regiment wavers below this morale; a shock breaks it then.</summary>
         public const float WaverAt = 0.35f;
+        /// <summary>Morale lost per share of the regiment killed (slow wear, not a shock).</summary>
+        private const float LossWear = 0.9f;
+        /// <summary>Seconds a regiment wavers before a shock can break it (time to see it and do something).</summary>
+        public const float WaverGrace = 6f;
         /// <summary>The commander's reach (cells, ~45 m).</summary>
         public const float CommandNear = 18f;
         /// <summary>Near him: wear at this share; a shock breaks only below this morale; the broken rally at this.</summary>
@@ -256,6 +260,7 @@ namespace HordeSimulator.War
         {
             bool was = r.Wavering;
             r.Wavering = !r.Routing && r.Morale < WaverAt;
+            if (r.Wavering && !was) r.WaverSince = Time;
             if (r.Wavering && !was && !r.Watch)
                 Raise(AlertKind.Wavering, r.Team, r.Centroid, r.Id, $"{UnitStats.NameTr(r.Type)} bölüğü sallanıyor", 20f);
             int shocks = r.Shock;
@@ -263,7 +268,8 @@ namespace HordeSimulator.War
             if (r.Routing || r.Watch) return false;
             // not wavering yet: shocks pass it by (it is only the slow wear that brings it there)
             if (!r.Wavering) return false;
-            bool breaks = r.Morale <= 0.001f || (shocks > 0 && (!nearCommander || r.Morale < CommandBreakAt));
+            bool shaken = shocks > 0 && Time - r.WaverSince >= WaverGrace && (!nearCommander || r.Morale < CommandBreakAt);
+            bool breaks = r.Morale <= 0.001f || shaken;
             if (!breaks) return false;
             string why = r.Morale <= 0.001f ? "takati kalmadı" : r.ShockWhy ?? "sarsıldı";
             Raise(AlertKind.Broke, r.Team, r.Centroid, r.Id, $"{UnitStats.NameTr(r.Type)} bölüğü kaçıyor ({why})", 6f);

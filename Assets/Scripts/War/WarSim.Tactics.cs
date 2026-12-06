@@ -37,6 +37,9 @@ namespace HordeSimulator.War
         /// <summary>Seconds until boiling oil can be poured at this gate again (0: ready).</summary>
         public float OilWait(Structure gate) => _oilReady == null || gate == null ? 0f : math.max(0f, _oilReady[gate.Id] - Time);
 
+        /// <summary>The oil at this gate boiling again at once (tests).</summary>
+        public void ResetOil(Structure gate) { if (_oilReady != null && gate != null) _oilReady[gate.Id] = 0f; }
+
         /// <summary>Pour boiling oil from the gate. False and why (Turkish) if it cannot be done now.</summary>
         public bool PourOil(int team, Structure gate, out string why)
         {

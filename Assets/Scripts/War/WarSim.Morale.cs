@@ -127,6 +127,8 @@ namespace HordeSimulator.War
                         rate += RoutNearDrain * math.min(3, running); // friends running past in the middle of a fight
                     }
                 }
+                // (breaking: the dead weigh on it too, slowly: half the regiment gone is about half its spirit)
+                if (breaking) drain += LossWear * lost / r.Initial;
                 r.Morale -= (drain + rate * step) * steady;
 
                 // out of the fight: back up (with the older rules, never above what its losses leave it)
