@@ -67,6 +67,7 @@ namespace HordeSimulator.War
             bool breaking = BreakOn && !RoutOn;
             if (breaking) StepLeadership();
             YieldIfBeaten();
+            EnginesLost(); // a catapult burnt by a sally (WarSim.SiegePlan)
             if ((_guardTimer -= step) <= 0f)
             {
                 _guardTimer = 2f;

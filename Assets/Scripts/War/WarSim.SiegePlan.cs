@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.Mathematics;
 
 namespace HordeSimulator.War
@@ -81,6 +82,116 @@ namespace HordeSimulator.War
         {
             foreach (var r in Regiments) if (r.Team == team && r.Type == type && r.Alive > 0) return true;
             return false;
+        }
+
+        // ---- the engines' guard and the sally against them (2026-12-06, Yavuz)
+
+        /// <summary>Until the storm the foot only go for enemies this near (cells): a sally at the catapults
+        /// meets their guard, not the whole army running out of its places.</summary>
+        public const float ReactNear = 40f;
+        /// <summary>The guard stands this far in front of the catapults (towards the town) and takes on enemies this near them.</summary>
+        private const float GuardAhead = 9f, GuardReach = 35f;
+        /// <summary>The foot waiting for the breach keep this far (cells) from the catapults.</summary>
+        private const float EngineRoom = 24f;
+
+        private readonly int[] _engineGuard = { -1, -1 };
+        private readonly HashSet<int> _burned = new HashSet<int>();
+
+        /// <summary>Where the side's catapults stand (the middle of those alive); false if none are left.</summary>
+        private bool CatapultsAt(int team, out float2 at)
+        {
+            at = 0f;
+            int n = 0;
+            foreach (var r in Regiments)
+                if (r.Team == team && r.Type == UnitType.Catapult && r.Alive > 0) { at += r.Centroid; n++; }
+            if (n == 0) return false;
+            at /= n;
+            return true;
+        }
+
+        /// <summary>
+        /// The catapults' guard: a spear regiment (the best against horse) set in front of them until the storm,
+        /// taking on whoever comes near them. True if r is the guard and has been seen to.
+        /// </summary>
+        private bool GuardEngines(int team, Regiment r, Structure gate)
+        {
+            if (!SiegePlanOn || Phase(team) == SiegePhase.Storm || !CatapultsAt(team, out var engines)) return false;
+            int g = _engineGuard[team];
+            if (g >= 0 && (Regiments[g].Alive == 0 || Regiments[g].Routing)) g = _engineGuard[team] = -1;
+            if (g < 0)
+            {
+                // the spear regiment nearest the catapults (any foot if there is no spear)
+                Regiment pick = null;
+                float bd = float.MaxValue;
+                foreach (var o in Regiments)
+                {
+                    if (o.Team != team || o.Alive < 20 || o.Routing || o.Guard || UnitStats.IsEngine(o.Type) || o.Type == UnitType.Archer || o.Type == UnitType.Cavalry) continue;
+                    float d = math.distance(o.Centroid, engines) - (o.Type == UnitType.Spear ? 1000f : 0f);
+                    if (d < bd) { bd = d; pick = o; }
+                }
+                if (pick == null) return false;
+                g = _engineGuard[team] = pick.Id;
+            }
+            if (r.Id != g) return false;
+            // an enemy near the engines: at him
+            Regiment foe = null;
+            float fd = GuardReach;
+            foreach (var e in Regiments)
+            {
+                if (e.Team == team || e.Alive == 0 || e.Climbed) continue;
+                float d = math.distance(e.Centroid, engines);
+                if (d < fd) { fd = d; foe = e; }
+            }
+            if (foe != null)
+            {
+                if ((r.Order != RegimentOrder.Charge || r.ChargeTarget != foe.Id) && CmdOn(r, foe.Id)) OrderCharge(r, foe.Id);
+                return true;
+            }
+            // else: in front of them, towards the town
+            var toward = gate != null ? math.normalizesafe(gate.Center - engines, r.Facing) : r.Facing;
+            var spot = SnapWalkable(engines + toward * GuardAhead);
+            bool there = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Destination, spot) < 6f;
+            if (!there && Cmd(r, spot, true)) OrderMove(r, spot, toward);
+            return true;
+        }
+
+        /// <summary>A catapult or tower lost (its crew dead): news for both sides, once.</summary>
+        private void EnginesLost()
+        {
+            foreach (var r in Regiments)
+            {
+                if (r.Alive > 0 || (r.Type != UnitType.Catapult && r.Type != UnitType.SiegeTower && r.Type != UnitType.Ram)) continue;
+                if (!_burned.Add(r.Id)) continue;
+                string what = r.Type == UnitType.Catapult ? "Mancınık" : r.Type == UnitType.Ram ? "Koçbaşı" : "Kuşatma kulesi";
+                Raise(AlertKind.EngineLost, r.Team, r.Centroid, r.Id, $"{what} yandı", 0f);
+            }
+        }
+
+        private readonly float2[] _batter = new float2[2];
+        private readonly bool[] _hasBatter = new bool[2];
+
+        /// <summary>The stretch of wall the catapults batter: a wall cell 10..35 cells from the gate, the nearest the catapults (chosen once).</summary>
+        private bool BatterPoint(int team, Structure gate, Regiment from, out float2 at)
+        {
+            if (!_hasBatter[team])
+            {
+                float bd = float.MaxValue;
+                foreach (var st in Structures)
+                {
+                    if (st.Team == team || st.Kind == HordeSimulator.Map.Fortification.Gate) continue;
+                    foreach (int c in st.Cells)
+                    {
+                        var p = new float2(c % W + 0.5f, c / W + 0.5f);
+                        float dg = math.distance(p, gate.Center);
+                        if (dg < 10f || dg > 35f) continue;
+                        float d = math.distance(p, from.Centroid);
+                        if (d < bd) { bd = d; _batter[team] = p; }
+                    }
+                }
+                _hasBatter[team] = bd < float.MaxValue;
+            }
+            at = _batter[team];
+            return _hasBatter[team];
         }
 
         /// <summary>A short line for the screen: what the assault is doing now and what comes next.</summary>

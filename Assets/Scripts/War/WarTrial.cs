@@ -1578,6 +1578,7 @@ namespace HordeSimulator.War
             // soldiers by team and look (spears go down when the line holds or fights)
             float now = Time.time;
             var rp = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
+            DrawWallDamage(); DrawWreckage(); // what the siege does to things (WarTrial.Siegeworks)
             DrawRally(); // the rally point's banner (WarTrial.Rally)
             DrawOil(); // boiling oil poured at a gate (WarTrial.Tactics)
             DrawSoldiers(rp, now); // one pass, only those in view (WarTrial.DrawFast)

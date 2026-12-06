@@ -29,6 +29,19 @@ namespace HordeSimulator.War
         private readonly List<int> _breachedNow = new List<int>();
 
         /// <summary>A wall cell knocked down by stones (rubble, open ground).</summary>
+        /// <summary>Wall and tower cells a stone has hit (in the order hit), for drawing the damage.</summary>
+        public readonly List<int> DamagedCells = new List<int>();
+        private readonly HashSet<int> _damagedSet = new HashSet<int>();
+
+        /// <summary>What is left of a wall / tower cell, 0..1 (1: whole or not a wall).</summary>
+        public float WallLeft(int c)
+        {
+            if (_cellHp == null || c < 0 || c >= W * H || _cellHp[c] <= 0f) return _breached != null && c >= 0 && c < W * H && _breached[c] ? 0f : 1f;
+            var st = StructureAt(c);
+            float max = st != null && st.Kind == Fortification.Tower ? UnitStats.TowerCellHp : UnitStats.WallCellHp;
+            return math.saturate(_cellHp[c] / max);
+        }
+
         public bool IsBreached(int cell) => _breached != null && cell >= 0 && cell < W * H && _breached[cell];
 
         /// <summary>Height of the bridge a docked siege tower lays over the wall here (0 = none).</summary>
@@ -326,6 +339,7 @@ namespace HordeSimulator.War
                 float d = math.distance(new float2(x + 0.5f, z + 0.5f), s.To);
                 if (d >= 1.6f) continue;
                 _cellHp[c] -= UnitStats.StoneWallDamage * (1f - d / 1.6f);
+                if (_damagedSet.Add(c)) DamagedCells.Add(c); // (drawn knocked about: WarTrial.Siegeworks)
                 if (_cellHp[c] <= 0f) Breach(c);
             }
             // gates
@@ -381,6 +395,13 @@ namespace HordeSimulator.War
                 if (r.Type == UnitType.Catapult)
                 {
                     float range = UnitStats.For(r.Type).Range;
+                    // the battering (WarSim.SiegePlan): one stretch of wall by the gate, stone after stone
+                    if (Phase(team) == SiegePhase.Bombard && gate != null && BatterPoint(team, gate, r, out var batter))
+                    {
+                        bool on = r.Bombarding && r.BombardRegiment < 0 && math.distance(r.BombardAt, batter) < 2f;
+                        if (!on && r.Order != RegimentOrder.Move && CmdCan(r, batter) && OrderBombard(r, batter)) CmdUse(r, batter);
+                        continue;
+                    }
                     // keep throwing at what it is throwing at while that still makes sense (no running about)
                     if (r.Bombarding)
                     {

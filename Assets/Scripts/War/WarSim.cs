@@ -1843,6 +1843,7 @@ namespace HordeSimulator.War
             bool breached = focus != null && Passable(focus);
             StepSiegePlan(team, gate, breached); // bombard, towers, ram, storm (WarSim.SiegePlan)
             var phase = Phase(team);
+            bool storm = phase == SiegePhase.Storm;
 
             Regiment ram = null;
             foreach (var r in Regiments)
@@ -1863,6 +1864,7 @@ namespace HordeSimulator.War
             {
                 if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type) || r.Routing || r.Guard) continue;
                 var st = UnitStats.For(r.Type);
+                if (GuardEngines(team, r, gate)) continue; // the catapults' guard (WarSim.SiegePlan)
                 if (r.Type != UnitType.Archer && phase >= SiegePhase.Towers && AiWallTask(team, r)) continue; // the tower's boarders, the wall clearer
                 if (r.Type != UnitType.Archer && AiBreakBarricade(r)) continue; // a barricade in the way: round it or through it
                 if (r.Type == UnitType.Archer)
@@ -1875,8 +1877,12 @@ namespace HordeSimulator.War
                     {
                         // (shooting blind over the wall at men behind it is not worth walking under its archers)
                         var wallMen = EnemyNear(team, gate.Center, 45f, true);
-                        e = wallMen != null && archersAlive >= 2.5f * wallMen.Alive ? wallMen : null;
+                        // while the catapults batter: they go up and trade arrows with the walls (pulling back
+                        // once a third of them are down); later, only with the odds
+                        bool skirmish = phase == SiegePhase.Bombard && r.Alive > r.Initial * 0.65f;
+                        e = wallMen != null && (skirmish || archersAlive >= 2.5f * wallMen.Alive) ? wallMen : null;
                         e ??= NearestReachableEnemy(r);
+                        if (e != null && !storm && math.distance(e.Centroid, r.Centroid) > ReactNear + st.Range && !e.Climbed) e = null;
                         if (e == null)
                         {
                             r.ShootTarget = -1;
@@ -1907,6 +1913,7 @@ namespace HordeSimulator.War
                 }
                 // an enemy we can walk to: fight it
                 var reach = NearestReachableEnemy(r);
+                if (reach != null && !storm && math.distance(reach.Centroid, r.Centroid) > ReactNear) reach = null; // (a sally far off: the guard's)
                 if (reach != null)
                 {
                     if ((r.Order != RegimentOrder.Charge || r.ChargeTarget != reach.Id) && CmdOn(r, reach.Id)) OrderCharge(r, reach.Id);
@@ -1965,6 +1972,14 @@ namespace HordeSimulator.War
             float rad = 34f + 6f * waiting++;
             if (!SpotAround(r, access, rad, rad + 12f, out var wait, team) &&
                 !SpotAround(r, access, rad, rad + 50f, out wait, team)) return;
+            // not round the catapults (WarSim.SiegePlan): a sally at them should meet their guard, not the army
+            if (Phase(team) != SiegePhase.Storm && CatapultsAt(team, out var engines) && math.distance(wait, engines) < EngineRoom)
+            {
+                var side = math.normalizesafe(new float2(-(engines - access).y, (engines - access).x), new float2(1f, 0f));
+                if (math.dot(wait - engines, side) < 0f) side = -side;
+                var moved = SnapWalkable(engines + side * (EngineRoom + 4f) + math.normalizesafe(access - engines) * 6f);
+                if (SpotAround(r, moved, 0f, 14f, out var w2, team) && math.distance(w2, engines) >= EngineRoom - 2f) wait = w2;
+            }
             bool there = (r.Order == RegimentOrder.Move || r.Order == RegimentOrder.Hold) && math.distance(r.Destination, wait) < 10f;
             if (!there && Cmd(r, wait, true)) OrderMove(r, wait, math.normalizesafe(access - wait, r.Facing));
         }

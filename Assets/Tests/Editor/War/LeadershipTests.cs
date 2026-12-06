@@ -261,5 +261,27 @@ namespace HordeSimulator.Tests
             Assert.GreaterOrEqual((int)sim.Phase(1), (int)SiegePhase.Ram, "no towers: on to the ram");
             if (sim.Phase(1) == SiegePhase.Ram) Assert.AreEqual(gate.Id, ram.RamGate, "the ram goes for the gate");
         }
+        [Test]
+        public void Sally_AtTheCatapults_MeetsTheirGuard_NotTheWholeArmy_AndBurnsThem()
+        {
+            using var sim = Walled(out _);
+            sim.AddRegiment(0, UnitType.Cavalry, 40, new float2(30, 32), new float2(0, -1), 10);
+            sim.AddRegiment(1, UnitType.Catapult, 10, new float2(30, 10), new float2(0, 1), 5);
+            sim.AddRegiment(1, UnitType.Spear, 60, new float2(70, 20), new float2(0, 1), 12);
+            sim.AddRegiment(1, UnitType.Shield, 60, new float2(88, 42), new float2(0, 1), 12);
+            sim.Build();
+            sim.AiTeam[1] = true;
+            sim.CommandLimit = false;
+            sim.BombardTime = 1000f;
+            var cav = sim.Regiments[0];
+            var spears = sim.Regiments[2];
+            var shields = sim.Regiments[3];
+            Run(sim, 3f);
+            Assert.AreEqual(cav.Id, spears.ChargeTarget, "the spears guarding the catapults go for the raiders");
+            Assert.AreNotEqual(cav.Id, shields.ChargeTarget, "the rest of the army keeps its place");
+            foreach (int m in sim.Regiments[1].Members) sim.Alive[m] = 0; // the crew cut down
+            Run(sim, 1f);
+            Assert.IsTrue(sim.Alerts.Exists(a => a.Kind == AlertKind.EngineLost && a.Team == 1), "the burnt catapult is news");
+        }
     }
 }

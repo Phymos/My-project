@@ -260,6 +260,14 @@ Yavuz: "gerçek hayatta saldıran mı savunan mı çok olur, ona göre dengeleye
 - Testler 81/81 (yeni: toplanma noktasına koşup orada toparlanma, kuşatma planının sırası).
 - Açık: planlı saldırı daha etkili; YZ-YZ ölçümünde şehir 406. sn'de 1285'e 6261 gerideydi (önce kıl payı kaybediyordu). Denge sonraki iş. Oyuncu hiçbir şey yapmazsa ilk ~3 dakika durgun geçiyor (mancınık, surda adam yoksa kimseyi öldürmüyor).
 
+### Dövme evresini doldurmak (2026-12-06, gece)
+- [x] **Mancınıklar sura atıyor**: dövme evresinde kapıdan 10–35 hücre uzaktaki, mancınıklara en yakın sur parçasını dövüyorlar (önceden surun dışındaki bir bölüğe attıkları için sur hiç hasar almıyordu).
+- [x] **Çıkış baskını**: mancınıkların önünde bir **muhafız** (en yakın mızraklı bölük) duruyor ve 35 hücre içine gelen düşmana saldırıyor. Genel hücuma dek ordunun geri kalanı yalnızca 40 hücre içindeki düşmana tepki veriyor (`ReactNear`); bekleyen piyade mancınıklardan 24 hücre uzakta diziliyor (`EngineRoom`). Yani süvariyle çıkıp mancınıkları yakmak mümkün, ama muhafızı geçmek gerek. Tayfası ölen makine (mancınık, koç, kule) **yanıyor**: kömürleşmiş enkaz, bir dakika alev, sonra köz ve duman sütunu; "Düşmanın mancınığı yandı!" uyarısı.
+- [x] **Okçu atışmaları**: dövme sırasında saldıranın okçuları oran gözetmeden surdaki adamlarla ok atışıyor; üçte biri düşünce geri çekiliyor.
+- [x] **Sur hasarı görüntüsü** (`WarTrial.Siegeworks`, yalnızca görüntü): taş yiyen sur ve kule hücrelerinin açık yüzlerinde kırık taş yaması, koyu çatlaklar, üstte kopuk kenar; dibinde dökülmüş taşlar. Hasar arttıkça çoğalıyor.
+- Testler 82/82 (yeni: baskına muhafız çıkıyor, ordu yerinde kalıyor, yanan mancınık duyuruluyor).
+- Açık: 90 sn'lik dövmede yalnızca ~8 sur hücresi hasar alıyor (mancınıklar menzile girmek için yürüyor, taş dağılıyor); gedik açılmıyor. Baskın elle denenmedi; YZ-YZ'de savunan YZ baskın yapmıyor.
+
 ### Sonra
 - [ ] Moral: Cesur/Ürkek'in bölük moraline etkisi, ~~oyuncunun toplanma noktası~~ (yapıldı), seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.

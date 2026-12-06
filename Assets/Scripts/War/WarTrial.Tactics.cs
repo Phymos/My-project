@@ -248,6 +248,11 @@ namespace HordeSimulator.War
                     else if (a.Kind == AlertKind.CommanderFell) shown.Text = "Düşman komutanı düştü!";
                     else if (a.Kind == AlertKind.Oil) shown.Text = "Düşman kaynar yağ döktü";
                     else if (a.Kind == AlertKind.Yielded) shown.Text = "Düşman şehri teslim etti!";
+                    else if (a.Kind == AlertKind.EngineLost)
+                    {
+                        var t = a.Reg >= 0 ? _sim.Regiments[a.Reg].Type : UnitType.Catapult;
+                        shown.Text = t == UnitType.Catapult ? "Düşmanın mancınığı yandı!" : t == UnitType.Ram ? "Düşmanın koçbaşı yandı!" : "Düşmanın kuşatma kulesi yandı!";
+                    }
                     else if (a.Kind == AlertKind.Plan) shown.Text = "Düşman: " + a.Text.Substring(0, 1).ToLowerInvariant() + a.Text.Substring(1);
                     else continue;
                 }
@@ -255,7 +260,7 @@ namespace HordeSimulator.War
                 _alertList.Add(new Shown { A = shown, Until = Time.unscaledTime + AlertKeep });
                 bool crisis = a.Kind == AlertKind.GateBroken || a.Kind == AlertKind.Breach || a.Kind == AlertKind.EnemyOnWall ||
                               a.Kind == AlertKind.CommanderFell || a.Kind == AlertKind.GateLow || a.Kind == AlertKind.Yielded || (mine && a.Kind == AlertKind.Broke);
-                if (crisis || a.Kind == AlertKind.Oil || a.Kind == AlertKind.Rally || a.Kind == AlertKind.Plan) Toast(shown.Text);
+                if (crisis || a.Kind == AlertKind.Oil || a.Kind == AlertKind.Rally || a.Kind == AlertKind.Plan || a.Kind == AlertKind.EngineLost) Toast(shown.Text);
             }
             _alertList.RemoveAll(s => Time.unscaledTime > s.Until);
             while (_alertList.Count > AlertRows) _alertList.RemoveAt(0);
@@ -295,7 +300,7 @@ namespace HordeSimulator.War
                 var rect = new Rect(sw * 0.5f - 280f, y, 560f, 32f);
                 bool bad = a.Team == _player && (a.Kind == AlertKind.Wavering || a.Kind == AlertKind.Broke || a.Kind == AlertKind.GateBattered ||
                            a.Kind == AlertKind.GateLow || a.Kind == AlertKind.GateBroken || a.Kind == AlertKind.Breach ||
-                           a.Kind == AlertKind.EnemyOnWall || a.Kind == AlertKind.CommanderFell || a.Kind == AlertKind.Yielded) ||
+                           a.Kind == AlertKind.EnemyOnWall || a.Kind == AlertKind.CommanderFell || a.Kind == AlertKind.Yielded || a.Kind == AlertKind.EngineLost) ||
                            (a.Team != _player && a.Kind == AlertKind.Plan); // the enemy's next step: get ready
                 _alertStyle.normal.background = bad ? _redTex : _blueTex;
                 int m = Mathf.FloorToInt(a.Time / 60f), s = Mathf.FloorToInt(a.Time % 60f);
