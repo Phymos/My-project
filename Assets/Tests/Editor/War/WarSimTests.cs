@@ -464,7 +464,8 @@ namespace HordeSimulator.Tests
             Assert.IsTrue(sim.Regiments[0].Climbed);
             Assert.IsTrue(sim.OrderBombardRegiment(sim.Regiments[1], 0));
             for (int s = 0; s < 30 * 90; s++) sim.Step(1f / 30f);
-            Assert.Greater(sim.Losses[0], 3, "merlons stop arrows, not stones");
+            // (the walls hold several stones since 2026-12-06: these are men struck, not men fallen with a breach)
+            Assert.Greater(sim.Losses[0], 0, "merlons stop arrows, not stones");
         }
 
         [Test]

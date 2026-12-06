@@ -9,8 +9,14 @@ namespace HordeSimulator.War
     /// </summary>
     public partial class WarTrial
     {
-        /// <summary>Soldiers per side (the engines' crews come on top).</summary>
+        /// <summary>Soldiers per side in a field battle (the engines' crews come on top).</summary>
         private const int ArmyMen = 8000;
+        /// <summary>
+        /// A siege (2026-12-06, Yavuz: as in history): the attackers bring several times the town's soldiers (an
+        /// assault on walls wanted 3 to 1 at the least, often far more); the town makes up the rest with its walls,
+        /// gates, oil, the watch and its people under arms.
+        /// </summary>
+        private const int SiegeAttackers = 9000, SiegeDefenders = 3200;
         /// <summary>About this many men a regiment.</summary>
         private const int RegimentMen = 500;
         /// <summary>The town's defenders in a siege fight in its streets: smaller regiments (about 240, a block of
@@ -20,6 +26,11 @@ namespace HordeSimulator.War
         private static readonly (UnitType type, float share)[] ArmyMix =
         {
             (UnitType.Spear, 0.30f), (UnitType.Shield, 0.30f), (UnitType.Archer, 0.25f), (UnitType.Cavalry, 0.15f)
+        };
+        /// <summary>A town's garrison: more bows for the walls, few horse.</summary>
+        private static readonly (UnitType type, float share)[] TownMix =
+        {
+            (UnitType.Spear, 0.30f), (UnitType.Shield, 0.30f), (UnitType.Archer, 0.35f), (UnitType.Cavalry, 0.05f)
         };
         /// <summary>The attackers' engines in a siege (crews of 12, 16 and 10).</summary>
         private const int Rams = 1, SiegeTowers = 2, Catapults = 2;
@@ -37,10 +48,12 @@ namespace HordeSimulator.War
         private List<RegimentSpec> ArmyOf(int team, bool siege)
         {
             var byType = new Dictionary<UnitType, List<RegimentSpec>>();
-            foreach (var (type, share) in ArmyMix)
+            bool town = siege && team == 0;
+            int total = !siege ? ArmyMen : town ? SiegeDefenders : SiegeAttackers;
+            foreach (var (type, share) in town ? TownMix : ArmyMix)
             {
-                int men = (int)math.round(ArmyMen * share);
-                int per = siege && team == 0 ? TownRegimentMen : RegimentMen;
+                int men = (int)math.round(total * share);
+                int per = town ? TownRegimentMen : RegimentMen;
                 int n = math.max(1, (int)math.round(men / (float)per));
                 var l = new List<RegimentSpec>();
                 for (int i = 0; i < n; i++)

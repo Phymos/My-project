@@ -828,6 +828,7 @@ namespace HordeSimulator.War
                 if (kb.nKey.wasPressedThisFrame) ToggleWorkMode();
                 if (kb.oKey.wasPressedThisFrame) ToggleGate();
                 // developer keys (testing): command the other side / switch the opponent AI
+                if (kb.f1Key.wasPressedThisFrame) _showHelp = !_showHelp;
                 if (kb.f9Key.wasPressedThisFrame) SwitchSide();
                 if (kb.f10Key.wasPressedThisFrame) { _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; }
             }
@@ -1753,6 +1754,54 @@ namespace HordeSimulator.War
             _banner.normal.textColor = Color.white;
         }
 
+        private readonly List<Rect> _bannerRects = new List<Rect>();
+        private bool _showHelp;
+
+        /// <summary>Every key and click, one to a line (F1 or the panel's button): the panel had no room for them.</summary>
+        private const string HelpText = "Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı seç ve izle · R: özel hamle (okçu: hemen ateş · komutan muhafızı: haykırış · piyade, imleç sokakta: barikat · seçili kendi kapın: kaynar yağ) · J: son uyarıya git · F2: harita düzenleyici · Kendi kapına tık: kapıyı seç · O: seçili (ya da imleçteki) kapını aç / kapat (10 sn; kapanana dek açık sayılır) · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera";
+
+        private void HelpWindow(float sw, float sh)
+        {
+            if (!_showHelp) return;
+            var lines = HelpText.Split(new[] { " · " }, System.StringSplitOptions.None);
+            var r = new Rect(sw * 0.5f - 470f, sh * 0.5f - 290f, 940f, 580f);
+            Remember(r);
+            GUI.Box(r, GUIContent.none, _box);
+            GUILayout.BeginArea(new Rect(r.x + 16f, r.y + 12f, r.width - 32f, r.height - 24f));
+            GUILayout.Label("Tuşlar ve kontroller", _big);
+            GUILayout.BeginHorizontal();
+            int half = (lines.Length + 1) / 2;
+            for (int col = 0; col < 2; col++)
+            {
+                GUILayout.BeginVertical(GUILayout.Width(440f));
+                for (int k = col * half; k < math.min(lines.Length, (col + 1) * half); k++) GUILayout.Label("<size=13>• " + lines[k] + "</size>", _label);
+                GUILayout.EndVertical();
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Kapat [F1]", GUILayout.Width(160f))) _showHelp = false;
+            GUILayout.EndArea();
+        }
+
+        /// <summary>A regiment's banner moved up, clear of the ones already drawn this frame (with its morale bar).</summary>
+        private Rect Unclutter(Rect rect)
+        {
+            for (int tries = 0; tries < 8; tries++)
+            {
+                bool moved = false;
+                foreach (var o in _bannerRects)
+                {
+                    var hit = new Rect(o.x - 2f, o.y - 2f, o.width + 4f, o.height + 8f); // (the bar under it)
+                    if (!hit.Overlaps(rect)) continue;
+                    rect.y = o.y - rect.height - 7f;
+                    moved = true;
+                }
+                if (!moved) break;
+            }
+            _bannerRects.Add(rect);
+            return rect;
+        }
+
         private void Remember(Rect r) => _guiRects.Add(new Rect(r.x * _gui, r.y * _gui, r.width * _gui, r.height * _gui));
 
         private void OnGUI()
@@ -1780,6 +1829,7 @@ namespace HordeSimulator.War
 
             // banners over the regiments (click = select)
             var cam = Camera.main;
+            _bannerRects.Clear();
             if (cam != null)
             {
                 foreach (var r in _sim.Regiments)
@@ -1798,6 +1848,7 @@ namespace HordeSimulator.War
                     if (r.Routing) { mark = " KAÇIYOR"; rect.width = wid = 112f; rect.x = s.x / _gui - wid * 0.5f; }
                     else if (r.Wavering) { mark = " <color=#ffd84a>SALLANIYOR</color>"; rect.width = wid = 156f; rect.x = s.x / _gui - wid * 0.5f; }
                     if (r.Guard) { extra = " ★" + extra; }
+                    rect = Unclutter(rect); // not over another banner (2026-12-06: a crowd's banners piled up)
                     // morale: a bar under the banner, green (steady) through yellow to red (about to break)
                     if (!UnitStats.IsEngine(r.Type))
                     {
@@ -1838,7 +1889,7 @@ namespace HordeSimulator.War
             EditorPanel(sw);
 
             // left panel
-            var panel = new Rect(12f, 12f, 380f, 346f);
+            var panel = new Rect(12f, 12f, 380f, 280f);
             Remember(panel);
             GUI.Box(panel, GUIContent.none, _box);
             GUILayout.BeginArea(new Rect(panel.x + 14f, panel.y + 10f, panel.width - 28f, panel.height - 20f));
@@ -1853,16 +1904,12 @@ namespace HordeSimulator.War
             GUILayout.EndHorizontal();
             GUILayout.Label(TacticsLine(), _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı seç ve izle · R: özel hamle (okçu: hemen ateş · komutan muhafızı: haykırış · piyade, imleç sokakta: barikat · seçili kendi kapın: kaynar yağ) · J: son uyarıya git · F2: harita düzenleyici · Kendi kapına tık: kapıyı seç · O: seçili (ya da imleçteki) kapını aç / kapat (10 sn; kapanana dek açık sayılır) · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
+            if (GUILayout.Button(_showHelp ? "Tuşları gizle [F1]" : "Tuşlar ve kontroller [F1]")) _showHelp = !_showHelp;
             GUILayout.EndArea();
 
             // news (a commander fell, a new one named)
-            if (_toast != null && Time.unscaledTime < _toastUntil)
-            {
-                var tr = new Rect(sw * 0.5f - 230f, 70f, 460f, 34f);
-                _banner.normal.background = _selTex;
-                GUI.Box(tr, _toast, _banner);
-            }
+            NewsLine(sw); // (WarTrial.Tactics)
+            HelpWindow(sw, sh);
             AlertsPanel(sw);
 
             // the man picked (or the commander being followed): who he is
@@ -1870,7 +1917,7 @@ namespace HordeSimulator.War
             if (_selGate != null) GateCard();
             else if (man >= 0 && man < _sim.Count)
             {
-                var card = new Rect(12f, 366f, 300f, 150f);
+                var card = new Rect(12f, 300f, 300f, 150f);
                 Remember(card);
                 GUI.Box(card, GUIContent.none, _box);
                 GUILayout.BeginArea(new Rect(card.x + 12f, card.y + 8f, card.width - 24f, card.height - 16f));
@@ -1932,7 +1979,9 @@ namespace HordeSimulator.War
                 GUILayout.BeginArea(new Rect(rr.x + 16f, rr.y + 12f, rr.width - 32f, rr.height - 24f));
                 GUILayout.Label(_winner == _player ? "Zafer!" : _winner < 0 ? "Berabere" : "Yenilgi", _big);
                 if (_sim.Withdrawn[0] || _sim.Withdrawn[1])
-                    GUILayout.Label(_sim.Withdrawn[1] ? "Kırmızı ordu saldırıdan vazgeçip çekildi." : "Mavi ordu çekildi.", _label);
+                    GUILayout.Label(_sim.Structures.Count > 0 && _sim.Withdrawn[_sim.Structures[0].Team]
+                        ? "Şehir teslim oldu: düşman surların içinde, askerinin çoğu düştü ya da kaçtı."
+                        : _sim.Withdrawn[1] ? "Kırmızı ordu saldırıdan vazgeçip çekildi." : "Mavi ordu çekildi.", _label);
                 GUILayout.Label($"Kayıplar: Mavi {_sim.Losses[0]}, Kırmızı {_sim.Losses[1]}", _label);
                 var town = CivilianResult();
                 if (town != null) GUILayout.Label(town, _label);

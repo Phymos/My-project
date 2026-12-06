@@ -66,6 +66,7 @@ namespace HordeSimulator.War
             if (_blowAcc == null || _blowAcc.Length < _capacity) { _blowAcc = new int[_capacity]; _rearAcc = new int[_capacity]; }
             bool breaking = BreakOn && !RoutOn;
             if (breaking) StepLeadership();
+            YieldIfBeaten();
             if ((_guardTimer -= step) <= 0f)
             {
                 _guardTimer = 2f;
@@ -113,7 +114,7 @@ namespace HordeSimulator.War
                 if (breaking && !r.Routing)
                 {
                     // blows of fate: struck in the flank or the rear, or a sudden heap of dead (a stone, the oil)
-                    if (rear >= 3 && rear >= 0.3f * blows) Shake(r, "yandan/arkadan vuruldu");
+                    if (rear >= math.max(4, r.Alive / 40) && rear >= 0.35f * blows) Shake(r, "yandan/arkadan vuruldu"); // (a big block shrugs off a few: 2026-12-06)
                     if (lost >= math.max(4, (int)(r.Initial * 0.05f))) Shake(r, "ağır kayıp");
                 }
                 if (RoutOn)
@@ -200,5 +201,36 @@ namespace HordeSimulator.War
 
         /// <summary>The attackers give up when the foot still standing (not dead, not running) falls to this share.</summary>
         private const float WithdrawAt = 0.3f;
+
+        /// <summary>
+        /// The town gives up (2026-12-06): with the enemy inside the walls and its soldiers still standing (not
+        /// dead, not running; the townsfolk under arms not counted) down to YieldAt of those it began with, it
+        /// yields, as towns did once the walls were breached. The side that holds the walls, AI or player.
+        /// </summary>
+        private void YieldIfBeaten()
+        {
+            if (TownSide == null || Structures.Count == 0) return;
+            int team = Structures[0].Team;
+            if (Withdrawn[team] || Withdrawn[1 - team]) return;
+            int start = 0, standing = 0;
+            bool inside = false;
+            foreach (var r in Regiments)
+            {
+                if (r.Team != team)
+                {
+                    if (r.Alive > 0 && !r.Routing && !UnitStats.IsEngine(r.Type) && TownSide[CellOf(r.Centroid)]) inside = true;
+                    continue;
+                }
+                if (UnitStats.IsEngine(r.Type) || r.Type == UnitType.Militia) continue;
+                start += r.Initial;
+                if (!r.Routing) standing += r.Alive;
+            }
+            if (!inside || start == 0 || standing > start * YieldAt) return;
+            Withdrawn[team] = true;
+            Raise(AlertKind.Yielded, team, Structures[0].Center, -1, "Şehir teslim oldu", 0f);
+        }
+
+        /// <summary>The town yields when its soldiers still standing fall to this share (and the enemy is inside).</summary>
+        public const float YieldAt = 0.15f;
     }
 }

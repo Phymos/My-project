@@ -92,12 +92,13 @@ namespace HordeSimulator.War
         public const float TowerWallsArrows = 0.15f;
 
         /// <summary>A stone: damage to men at the point of impact (less further out) and to wall cells.</summary>
-        /// (A siege engine for walls: it wounds the men it lands on rather than killing a crowd; one or two stones
-        /// bring a wall cell down.)
+        /// (A siege engine for walls: it wounds the men it lands on rather than killing a crowd; a wall cell takes
+        /// several stones, see WallCellHp.)
         public const float StoneManDamage = 60f, StoneSplash = 1.0f, StoneWallDamage = 200f;
 
-        /// <summary>Hit points of one cell of wall / tower against stones.</summary>
-        public const float WallCellHp = 220f, TowerCellHp = 360f;
+        /// <summary>Hit points of one cell of wall / tower against stones: four or five good hits bring a cell down
+        /// (2026-12-06: was 220 / 360, two stones a cell; the walls were open long before the assault).</summary>
+        public const float WallCellHp = 700f, TowerCellHp = 1100f;
 
         /// <summary>A stone landing at a gate: damage to the gate.</summary>
         public const float StoneGateDamage = 220f;

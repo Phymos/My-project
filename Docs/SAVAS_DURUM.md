@@ -229,6 +229,29 @@ Yavuz: "hepsini birden yap". Tasarım kararlarının 1–4. maddeleri:
 - **Denge ölçümü** (Rothenburg, YZ-YZ, iki savaş): savaş 534–577 sn sürüyor, ikisinde de savunan kazanıyor (saldıran çekiliyor). Kayıplar 4328/4897 ve 5055/5347. Kaçan bölük 9/11 ve 8/10, sallanma uyarısı 23–30, kaynar yağ 1–4 kez. Bölükler artık yok olmadan önce kırılıyor (önceki sürümde ağır savaşta hiç sallanma olmadı).
 - Açık: kırılmalar çoğunlukla "yandan/arkadan vuruldu" ile; karışık göğüs göğüse savaşta bu neredeyse hep oluyor (eşik: arkadan gelen darbeler ≥3 ve ≥%30). Sallanma işareti kalabalık savaşta zor seçiliyor (bayraktaki yazı asıl işaret). Ses yok. Yağın görüntüsü basit (kahverengi leke + buhar).
 
+### Sayı dengesi ve cila (2026-12-06, akşam)
+Yavuz: "gerçek hayatta saldıran mı savunan mı çok olur, ona göre dengeleyelim". Tarihte surlu şehre saldırı en az 3'e 1 isterdi; şehir eksiğini sur, kapı, yağ, nöbet ve silahlanan halkla kapatır. Hedef: iyi oynanan savunma kazanır, boş duran kaybeder.
+- [x] **Kuşatmada sayılar** (`WarTrial.Armies`): saldıran 9000 (`SiegeAttackers`), şehir 3200 asker (`SiegeDefenders`, ~2,8'e 1), üstüne nöbet ve oyuncunun silahlandırabileceği ~1650 milis. Şehrin karışımı `TownMix`: %30 mızrak, %30 kalkan, %35 okçu, %5 atlı. Açık alan savaşı eskisi gibi 8000'e 8000.
+- [x] **Şehir teslim olur** (`WarSim.Morale.YieldIfBeaten`): düşman surların içindeyse ve şehrin askerlerinden ayakta kalan (ölmemiş, kaçmıyor; milis sayılmaz) başlangıcın %15'ine (`YieldAt`) düştüyse şehir teslim oluyor, savaş bitiyor. YZ'ye de oyuncuya da geçerli. Uyarı: "Şehir teslim oldu" / düşmanınkiyse "Düşman şehri teslim etti!".
+- [x] **Surlar daha dayanıklı** (`WarTypes`): sur hücresi 220 → 700, kule 360 → 1100 can (bir taş 200 vuruyor; eskiden tek taş gedik açıyordu, savaş başlamadan 2 gedik açılıyordu). Mancınık testi buna göre: surdakiler artık gedikle düşüp değil, taş isabetiyle ölüyor.
+- [x] **Yandan vurulma şoku** seyreldi: büyük bölük birkaç darbeyi kaldırıyor (arkadan gelen darbe ≥ max(4, ayakta/40) ve ≥%35). Önceki ölçümde kırılmaların 5/9'u bu sebepledi.
+- [x] **Uyarılar büyüdü**: 560×32'lik satırlar, 16 punto; kötü haber kırmızı ve "!" ile; yanında saat ve "tıkla: oraya bak". Haber satırı ve bildirimler (18 punto) de büyük.
+- [x] **Bayraklar** üst üste binmiyor: çakışan bayrak üstündekinin üstüne kaydırılıyor (`Unclutter`).
+- [x] **Sol panel** sadeleşti: uzun tuş listesi yerine "Tuşlar ve kontroller [F1]" düğmesi; F1 iki sütunlu bir yardım penceresi açıyor (`HelpWindow`, metin `HelpText`). Panel 380×280, asker/kapı kartı altında (y=300).
+- [x] **Kaynar yağ görüntüsü**: kapının üstünden dışarıya akan koyu yağ (1,6 sn), kapı önünde yayılan ve solan gölcük (birkaç disk), yükselen buhar bulutları. Leke kapının dış yüzüne düşüyor (`GateOutside`).
+- **Ölçümler** (Rothenburg, YZ-YZ; ölçümler adımlar RunCommand çağrıları arasında kaydığı için birebir tekrarlanmıyor):
+
+| Şehir | Değişiklik | Sonuç | Kayıp şehir/saldıran |
+|---|---|---|---|
+| 2400 | — | 405 sn, şehir teslim | 2026/1894 |
+| 3200 | eski sur canı | 585 sn, saldıran kazandı (17 gedik) | 2726/3280 |
+| 3200 | sur 700 | 435 sn, saldıran kazandı | 2721/2554 |
+| 3200 | sur 700 (ikinci) | 638 sn, saldıran kazandı | 2727/5379 |
+| 3200 | oyuncu hiçbir şey yapmıyor | 524 sn, saldıran kazandı | 2723/1896 |
+
+  YZ savunması kıl payı kaybediyor, boş duran açık ara kaybediyor; milis, yağ, barikat ve haykırışla iyi oynayan kazanabilmeli (Yavuz süvariyle üstten girip kazandı).
+- Açık: yağın akışı ekran görüntüsünde hiç yakalanmadı (1,6 sn sürüyor). İki yanı da şehir olan iç kapılarda (`GateOutside` dış taraf bulamıyor) leke kapının altına düşüyor. Ses yok. Kısayol grupları (1–9) sonraya.
+
 ### Sonra
 - [ ] Moral: Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.
@@ -254,6 +277,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | Düşman kapısına sağ tık | Kapıya yüklen (koçbaşı döver) |
 | Kule seçili + düşman suruna sağ tık | Yanaş, köprü indir |
 | Mancınık seçili + düşmana / sura / kapıya sağ tık | Taş at |
+| F1 | Tuşlar ve kontroller penceresi |
 | Kendi kapına tık | Kapıyı seç (kartında durum, yağın süresi, düğmeler) |
 | O | Seçili kapını (seçim yoksa imlecin altındakini) aç / kapat: 10 sn, kapanırken tamamen kapanana dek açık; üstünde ilerleme çubuğu |
 | Piyade seçiliyken kendi kulene sağ tık | Kuleye bin: köprü inince sura çık |

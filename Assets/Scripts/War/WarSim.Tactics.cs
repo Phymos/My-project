@@ -27,8 +27,11 @@ namespace HordeSimulator.War
 
         private float[] _oilReady;
         /// <summary>Where oil was poured this step (for the view: steam and a dark stain).</summary>
-        private readonly List<float2> _oilNow = new List<float2>();
-        public List<float2> TakeOil() { var l = new List<float2>(_oilNow); _oilNow.Clear(); return l; }
+        private readonly List<OilPour> _oilNow = new List<OilPour>();
+        public List<OilPour> TakeOil() { var l = new List<OilPour>(_oilNow); _oilNow.Clear(); return l; }
+
+        /// <summary>Oil poured (for the view): where it lands, the gate it fell from, the height it fell.</summary>
+        public struct OilPour { public float2 At, Gate; public float Height; }
 
 
         /// <summary>Seconds until boiling oil can be poured at this gate again (0: ready).</summary>
@@ -67,7 +70,7 @@ namespace HordeSimulator.War
                 if (Hurt(j, OilDamage * (1f - 0.5f * off))) killed++;
             }
             foreach (int r in shaken) Shake(Regiments[r], "kaynar yağ");
-            _oilNow.Add(GateOutside(gate));
+            _oilNow.Add(new OilPour { At = GateOutside(gate), Gate = gate.Center, Height = gate.Height });
             Raise(AlertKind.Oil, team, gate.Center, -1, $"Kaynar yağ döküldü: {killed} ölü, {hurt - killed} yaralı", 0f);
             return true;
         }

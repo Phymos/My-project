@@ -204,5 +204,24 @@ namespace HordeSimulator.Tests
             Assert.IsTrue(b.Built, "they put it up");
             Assert.IsFalse(sim.Walkable(49, 50), "the street is shut");
         }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Town_Yields_WhenItsSoldiersAreGone_AndTheEnemyIsIn(bool enemyInside)
+        {
+            using var sim = Walled(out _);
+            sim.AddRegiment(0, UnitType.Spear, 40, new float2(20, 80), new float2(0, -1), 10);
+            sim.AddRegiment(1, UnitType.Shield, 60, new float2(80, enemyInside ? 80 : 20), new float2(0, 1), 12);
+            sim.Build();
+            var town = sim.Regiments[0];
+            for (int k = 0; k < 36; k++) sim.Alive[town.Members[k]] = 0; // 4 of 40 left: 10%
+            Run(sim, 1f);
+            Assert.AreEqual(enemyInside, sim.Withdrawn[0], enemyInside ? "the enemy inside, the soldiers gone: it yields" : "the walls still hold: no");
+            if (enemyInside)
+            {
+                Assert.IsTrue(sim.Over(out int winner));
+                Assert.AreEqual(1, winner);
+            }
+        }
     }
 }

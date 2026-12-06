@@ -72,6 +72,28 @@ namespace HordeSimulator.War
             return said;
         }
 
+        /// <summary>Fast-forward the battle (as many steps as fit in `realSeconds`, or to its end) and sum it up.</summary>
+        public static string DevMeasure(float realSeconds)
+        {
+            var sim = DevSim;
+            if (sim == null) return "no battle";
+            float t0 = Time.realtimeSinceStartup;
+            int w = -1;
+            while (Time.realtimeSinceStartup - t0 < realSeconds && !sim.Over(out w)) sim.Step(1f / 30f);
+            bool over = sim.Over(out w);
+            var n = new Dictionary<AlertKind, int>();
+            foreach (var a in sim.Alerts) n[a.Kind] = (n.TryGetValue(a.Kind, out var c) ? c : 0) + 1;
+            int Of(AlertKind k) => n.TryGetValue(k, out var c) ? c : 0;
+            int s0 = 0, s1 = 0;
+            foreach (var r in sim.Regiments) if (!UnitStats.IsEngine(r.Type)) { if (r.Team == 0) s0 += r.Initial; else s1 += r.Initial; }
+            return $"t={sim.Time:0} over={over} winner={w} withdrawn={sim.Withdrawn[0]}/{sim.Withdrawn[1]} men {s0}/{s1} str {sim.Strength[0]}/{sim.Strength[1]} " +
+                   $"loss {sim.Losses[0]}/{sim.Losses[1]} wavering {Of(AlertKind.Wavering)} broke {Of(AlertKind.Broke)} rallied {Of(AlertKind.Rallied)} " +
+                   $"oil {Of(AlertKind.Oil)} gates {Of(AlertKind.GateBroken)} breach {Of(AlertKind.Breach)} onwall {Of(AlertKind.EnemyOnWall)} yielded {Of(AlertKind.Yielded)}";
+        }
+
+        /// <summary>Open / shut the keys window (F1).</summary>
+        public static void DevHelp(bool on) { var t = DevTrial; if (t != null) t._showHelp = on; }
+
         public static WarTrial DevTrial => FindAnyObjectByType<WarTrial>();
         public static WarSim DevSim => DevTrial != null ? DevTrial._sim : null;
         public static float2 DevWorldOff => DevTrial != null ? new float2(DevTrial._worldOff.x, DevTrial._worldOff.z) : 0f;
