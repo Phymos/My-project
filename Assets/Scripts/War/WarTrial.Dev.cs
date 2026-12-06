@@ -45,6 +45,18 @@ namespace HordeSimulator.War
                 if (w.GetType().Name == "GameView") w.maximized = on;
         }
 
+        /// <summary>Pick one regiment and press the special-move button: "its label -> the news it gave".</summary>
+        public static string DevAbility(int reg)
+        {
+            var t = DevTrial;
+            if (t == null || t._sim == null) return "no battle";
+            t.ClearSelection();
+            t.SelectRegiment(t._sim.Regiments[reg]);
+            string label = t.AbilityLabel();
+            t.Ability(false);
+            return $"{label} -> {t._toast} (now {t.AbilityLabel()})";
+        }
+
         public static WarTrial DevTrial => FindAnyObjectByType<WarTrial>();
         public static WarSim DevSim => DevTrial != null ? DevTrial._sim : null;
         public static float2 DevWorldOff => DevTrial != null ? new float2(DevTrial._worldOff.x, DevTrial._worldOff.z) : 0f;

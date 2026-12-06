@@ -1848,7 +1848,7 @@ namespace HordeSimulator.War
             GUILayout.EndHorizontal();
             GUILayout.Label(TacticsLine(), _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı seç ve izle · V: komutanın haykırışı (yakındakiler toparlanır) · Z: seçili okçular hemen ateş · X: imlecteki kapından kaynar yağ · T: seçili bölükler imlecteki kapıdan çıkış · R: seçili piyade imlece barikat kursun · J: son uyarıya git · F2: harita düzenleyici · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı seç ve izle · R: özel hamle (okçu: hemen ateş · komutan muhafızı: haykırış · piyade/süvari, imleç kendi kapında: çıkış · piyade, imleç sokakta: barikat · hiçbir şey seçili değil, imleç kendi kapında: kaynar yağ) · J: son uyarıya git · F2: harita düzenleyici · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // news (a commander fell, a new one named)
@@ -1885,7 +1885,7 @@ namespace HordeSimulator.War
             }
 
             // bottom bar
-            string[] labels = { "Dur [H]", "Böl [B]", "Birleştir [G]", _paused ? "Devam" : "Duraklat", $"Hız ×{Speeds[(_speedIndex + 1) % Speeds.Length]:0}", "Yeniden", "Çık" };
+            string[] labels = { AbilityLabel(), "Dur [H]", "Böl [B]", "Birleştir [G]", _paused ? "Devam" : "Duraklat", $"Hız ×{Speeds[(_speedIndex + 1) % Speeds.Length]:0}", "Yeniden", "Çık" };
             float bw = 130f, gap = 8f, total = labels.Length * bw + (labels.Length - 1) * gap;
             float bx = sw * 0.5f - total * 0.5f, by = sh - 54f;
             Remember(new Rect(bx, by, total, 42f));
@@ -1894,13 +1894,14 @@ namespace HordeSimulator.War
                 if (!GUI.Button(new Rect(bx + k * (bw + gap), by, bw, 42f), labels[k], _button)) continue;
                 switch (k)
                 {
-                    case 0: PrepareOrder(); ForSelected(r => _sim.OrderHold(r)); break;
-                    case 1: SplitSelected(); break;
-                    case 2: MergeSelected(); break;
-                    case 3: _paused = !_paused; break;
-                    case 4: _speedIndex = (_speedIndex + 1) % Speeds.Length; break;
-                    case 5: Stop(); Begin(); return;
-                    case 6: Stop(); return;
+                    case 0: Ability(false); break; // the special move (R; at the cursor's gate / street only by the key)
+                    case 1: PrepareOrder(); ForSelected(r => _sim.OrderHold(r)); break;
+                    case 2: SplitSelected(); break;
+                    case 3: MergeSelected(); break;
+                    case 4: _paused = !_paused; break;
+                    case 5: _speedIndex = (_speedIndex + 1) % Speeds.Length; break;
+                    case 6: Stop(); Begin(); return;
+                    case 7: Stop(); return;
                 }
             }
 

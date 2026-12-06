@@ -26,16 +26,93 @@ namespace HordeSimulator.War
         private Mesh _discMesh;
         private Material _oilMat, _steamMat;
 
-        /// <summary>The keys of the commander and the timed actions (called from HandleInput).</summary>
+        /// <summary>The ability key (2026-12-06, Yavuz: one key for every special move, what it does depends on what is picked).</summary>
+        private const string AbilityKey = "R";
+
+        /// <summary>The keys of the commander, the special moves and the alerts (called from HandleInput).</summary>
         private void TacticsKeys(Keyboard kb)
         {
             if (kb.cKey.wasPressedThisFrame) PickCommander();
-            if (kb.vKey.wasPressedThisFrame) Toast(_sim.RallyCry(_player, out var why) ? "Komutan haykırıyor: toparlanın!" : why);
-            if (kb.zKey.wasPressedThisFrame) FireNow();
-            if (kb.xKey.wasPressedThisFrame) PourOilAtCursor();
-            if (kb.tKey.wasPressedThisFrame) SortieAtCursor();
-            if (kb.rKey.wasPressedThisFrame) BarricadeAtCursor();
+            if (kb.rKey.wasPressedThisFrame) Ability(true);
             if (kb.jKey.wasPressedThisFrame && _alertList.Count > 0) LookAt(_alertList[_alertList.Count - 1].A.Pos);
+        }
+
+        /// <summary>
+        /// The special move (R, or the button): each picked regiment does its own: archers "fire now", the commander's
+        /// guard his rallying cry, foot and horse out through the gate under the cursor (a sortie) or foot a barricade
+        /// across the street under it. Nothing picked and the cursor on one of our gates: boiling oil.
+        /// `atCursor` false (the button): only the moves that need no place.
+        /// </summary>
+        private void Ability(bool atCursor)
+        {
+            var sel = Selected();
+            var gate = atCursor ? GateAtCursor(out _) : null;
+            var said = new List<string>();
+            string why = null;
+            if (sel.Count == 0)
+            {
+                if (gate != null) Toast(_sim.PourOil(_player, gate, out var w) ? "Kaynar yağ!" : w);
+                else Toast("Bir bölük seç (ya da imleci kendi kapına getir: kaynar yağ)");
+                return;
+            }
+            // archers: fire now
+            int fired = 0;
+            foreach (var r in sel)
+                if (r.Type == UnitType.Archer) { if (_sim.Volley(r, out var w)) fired++; else why = w; }
+            if (fired > 0) said.Add(fired == 1 ? "Okçular: ateş!" : $"{fired} okçu bölüğü: ateş!");
+            // the guard: the commander's cry
+            if (sel.Exists(r => r.Guard))
+            {
+                if (_sim.RallyCry(_player, out var w)) said.Add("Komutan haykırıyor: toparlanın!");
+                else why = w;
+            }
+            // the fighting men: a sortie at a gate, a barricade in a street
+            var fighters = sel.FindAll(r => !r.Guard && r.Type != UnitType.Archer && !UnitStats.IsEngine(r.Type));
+            if (fighters.Count > 0 && atCursor)
+            {
+                if (gate != null)
+                {
+                    PrepareOrder();
+                    if (_sim.Sortie(_player, gate, fighters, out var w)) said.Add("Kapı açılıyor: çıkış!");
+                    else why = w;
+                }
+                else
+                {
+                    Regiment by = null;
+                    foreach (var r in fighters)
+                        if (r.Type != UnitType.Cavalry && (by == null || r.Alive > by.Alive)) by = r;
+                    var mouse = Mouse.current;
+                    if (by == null) why ??= "Süvari barikat kuramaz (imleci kendi kapına getir: çıkış)";
+                    else if (mouse != null && GroundPoint(mouse.position.ReadValue(), out var p))
+                    {
+                        PrepareOrder();
+                        if (_sim.OrderBarricade(by, p, out var w) != null) said.Add("Askerler barikat kuruyor…");
+                        else why = w;
+                    }
+                }
+            }
+            if (fighters.Count > 0 && !atCursor) why ??= $"Çıkış ya da barikat: imleci kendi kapına ya da bir sokağa getirip {AbilityKey}'ye bas";
+            Toast(said.Count > 0 ? string.Join("  ", said) : why ?? "Bu bölüğün özel hamlesi yok");
+        }
+
+        /// <summary>What the move would do for the picked regiments (the button's label), and whether it is ready.</summary>
+        private string AbilityLabel()
+        {
+            var sel = Selected();
+            if (sel.Count == 0) return $"Hamle [{AbilityKey}]";
+            foreach (var r in sel)
+                if (r.Guard)
+                {
+                    float w = _sim.RallyReady[_player] - _sim.Time;
+                    return w > 0f ? $"Haykırış {w:0} sn" : $"Haykır [{AbilityKey}]";
+                }
+            foreach (var r in sel)
+                if (r.Type == UnitType.Archer)
+                {
+                    float w = r.VolleyReady - _sim.Time;
+                    return w > 0f ? $"Ateş {w:0} sn" : $"Ateş [{AbilityKey}]";
+                }
+            return $"Çıkış/Barikat [{AbilityKey}]";
         }
 
         /// <summary>C: the commander's guard picked and the camera on him (again: the camera lets go).</summary>
@@ -48,20 +125,6 @@ namespace HordeSimulator.War
             ClearSelection();
             SelectRegiment(g);
             _followCommander = true;
-        }
-
-        private void FireNow()
-        {
-            int fired = 0;
-            string why = null;
-            foreach (var r in Selected())
-            {
-                if (r.Type != UnitType.Archer) continue;
-                if (_sim.Volley(r, out var w)) fired++;
-                else why = w;
-            }
-            if (fired > 0) Toast(fired == 1 ? "Okçular: ateş!" : $"{fired} okçu bölüğü: ateş!");
-            else Toast(why ?? "Önce okçu bölüğü seç");
         }
 
         /// <summary>The player's own gate nearest the cursor (within 8 cells).</summary>
@@ -80,31 +143,6 @@ namespace HordeSimulator.War
             }
             any = best != null;
             return best;
-        }
-
-        private void PourOilAtCursor()
-        {
-            var g = GateAtCursor(out _);
-            Toast(_sim.PourOil(_player, g, out var why) ? "Kaynar yağ!" : why);
-        }
-
-        private void SortieAtCursor()
-        {
-            var g = GateAtCursor(out _);
-            PrepareOrder();
-            Toast(_sim.Sortie(_player, g, Selected(), out var why) ? "Kapı açılıyor: çıkış!" : why);
-        }
-
-        private void BarricadeAtCursor()
-        {
-            var mouse = Mouse.current;
-            if (mouse == null || !GroundPoint(mouse.position.ReadValue(), out var p)) return;
-            PrepareOrder();
-            Regiment by = null;
-            foreach (var r in Selected())
-                if (r.Type != UnitType.Cavalry && !UnitStats.IsEngine(r.Type) && (by == null || r.Alive > by.Alive)) by = r;
-            if (by == null) { Toast("Barikat için piyade seç"); return; }
-            Toast(_sim.OrderBarricade(by, p, out var why) != null ? "Askerler barikat kuruyor…" : why);
         }
 
         private void LookAt(float2 p)
@@ -163,12 +201,12 @@ namespace HordeSimulator.War
             }
         }
 
-        /// <summary>The commander's wait and the timed actions, a line in the left panel.</summary>
+        /// <summary>The commander's wait and the special move, a line in the left panel.</summary>
         private string TacticsLine()
         {
             float rally = math.max(0f, _sim.RallyReady[_player] - _sim.Time);
-            string r = _sim.CommanderOf(_player) < 0 ? "<color=#a0a0a0>komutan yok</color>" : rally > 0f ? $"haykırış {rally:0} sn" : "<b>haykırış hazır (V)</b>";
-            return $"<size=13>Komutan: {r} · Z ateş · X yağ · T çıkış · R barikat · J son uyarı</size>";
+            string r = _sim.CommanderOf(_player) < 0 ? "<color=#a0a0a0>komutan yok</color>" : rally > 0f ? $"haykırış {rally:0} sn" : "<b>haykırış hazır</b>";
+            return $"<size=13>Komutan: {r} (C: göster) · <b>{AbilityKey}: özel hamle</b> · J: son uyarı</size>";
         }
 
         /// <summary>Boiling oil: a dark spreading stain under the gate and a little steam rising from it, fading.</summary>
