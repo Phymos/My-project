@@ -70,9 +70,27 @@ namespace HordeSimulator.War
                 if (Hurt(j, OilDamage * (1f - 0.5f * off))) killed++;
             }
             foreach (int r in shaken) Shake(Regiments[r], "kaynar yağ");
-            _oilNow.Add(gate.Center);
+            _oilNow.Add(GateOutside(gate));
             Raise(AlertKind.Oil, team, gate.Center, -1, $"Kaynar yağ döküldü: {killed} ölü, {hurt - killed} yaralı", 0f);
             return true;
+        }
+
+        /// <summary>Where the oil lands: the open ground just outside the gate (the middle of the walkable cells off the
+        /// town side within 3 cells of it), the gate's centre if there is none.</summary>
+        public float2 GateOutside(Structure gate)
+        {
+            var sum = float2.zero;
+            int n = 0;
+            int cx = (int)gate.Center.x, cz = (int)gate.Center.y;
+            for (int z = cz - 3; z <= cz + 3; z++)
+                for (int x = cx - 3; x <= cx + 3; x++)
+                {
+                    if (!Walkable(x, z)) continue;
+                    if (TownSide != null && TownSide[z * W + x]) continue;
+                    sum += new float2(x + 0.5f, z + 0.5f);
+                    n++;
+                }
+            return n > 0 ? sum / n : gate.Center;
         }
 
         /// <summary>A man takes this much harm (outside the melee job); true if it kills him.</summary>
