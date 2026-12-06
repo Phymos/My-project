@@ -223,5 +223,43 @@ namespace HordeSimulator.Tests
                 Assert.AreEqual(1, winner);
             }
         }
+        [Test]
+        public void Broken_RunForTheRallyPoint_AndRallyThere()
+        {
+            using var sim = AtTheGate(out var gate, out var att);
+            var rally = new float2(15.5f, 15.5f);
+            sim.SetRallyPoint(1, rally);
+            att.Morale = 0.2f; // (still wavering after the wait: it gets back a little out of the fight)
+            Run(sim, WarSim.WaverGrace + 1f);
+            Assert.IsTrue(sim.PourOil(0, gate, out var why), why);
+            Run(sim, 0.6f);
+            Assert.IsTrue(att.Routing, "the oil breaks them");
+            Assert.Less(math.distance(att.Target, rally), 2f, "they run for the rally point, not home");
+            for (int s = 0; s < 30 * 60 && att.Routing; s++) sim.Step(1f / 30f);
+            Assert.IsFalse(att.Routing, "they pull themselves together");
+            Assert.Less(math.distance(att.Centroid, rally), WarSim.RallyRoom + 4f, "there, at the rally point");
+        }
+
+        [Test]
+        public void SiegePlan_BattersFirst_ThenTheRamGoes()
+        {
+            using var sim = Walled(out var gate);
+            sim.AddRegiment(0, UnitType.Spear, 30, new float2(20, 85), new float2(0, -1), 10);
+            sim.AddRegiment(1, UnitType.Ram, 12, new float2(50, 20), new float2(0, 1), 2);
+            sim.AddRegiment(1, UnitType.Shield, 60, new float2(70, 15), new float2(0, 1), 12);
+            sim.AddRegiment(1, UnitType.Catapult, 10, new float2(30, 10), new float2(0, 1), 5);
+            sim.Build();
+            sim.AiTeam[1] = true;
+            sim.CommandLimit = false;
+            sim.BombardTime = 12f;
+            var ram = sim.Regiments[1];
+            Run(sim, 6f);
+            Assert.AreEqual(SiegePhase.Bombard, sim.Phase(1), "the catapults batter first");
+            Assert.Less(ram.RamGate, 0, "the ram waits");
+            Assert.IsTrue(sim.Alerts.Exists(a => a.Kind == AlertKind.Plan && a.Team == 1), "the step is announced");
+            Run(sim, 10f);
+            Assert.GreaterOrEqual((int)sim.Phase(1), (int)SiegePhase.Ram, "no towers: on to the ram");
+            if (sim.Phase(1) == SiegePhase.Ram) Assert.AreEqual(gate.Id, ram.RamGate, "the ram goes for the gate");
+        }
     }
 }

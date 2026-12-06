@@ -64,7 +64,14 @@ namespace HordeSimulator.War
         /// <summary>The attackers' wait at the start (counting down in the panel).</summary>
         private string HoldText()
         {
-            if (_sim == null || _sim.Time >= _sim.AttackHold) return null;
+            if (_sim == null) return null;
+            if (_sim.Time >= _sim.AttackHold)
+            {
+                // the enemy's assault, step by step (WarSim.SiegePlan): what it is doing, what comes next
+                int foe = 1 - _player;
+                if (_sim.Structures.Count == 0 || !_sim.AiTeam[foe] || _sim.DefensePlans[foe] != null || _sim.Withdrawn[foe]) return null;
+                return $"<color=#ffb070>Düşman: {_sim.PhaseText(foe)}</color>";
+            }
             int s = Mathf.CeilToInt(_sim.AttackHold - _sim.Time);
             return $"<color=#ffd060>Saldırı {s / 60}:{s % 60:00} sonra başlıyor — sura adam çıkar, hazırlan</color>";
         }

@@ -1578,6 +1578,7 @@ namespace HordeSimulator.War
             // soldiers by team and look (spears go down when the line holds or fights)
             float now = Time.time;
             var rp = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
+            DrawRally(); // the rally point's banner (WarTrial.Rally)
             DrawOil(); // boiling oil poured at a gate (WarTrial.Tactics)
             DrawSoldiers(rp, now); // one pass, only those in view (WarTrial.DrawFast)
             DrawFarView(); // zoomed out: a wash and a banner per regiment (WarTrial.FarView)
@@ -1758,7 +1759,7 @@ namespace HordeSimulator.War
         private bool _showHelp;
 
         /// <summary>Every key and click, one to a line (F1 or the panel's button): the panel had no room for them.</summary>
-        private const string HelpText = "Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı seç ve izle · R: özel hamle (okçu: hemen ateş · komutan muhafızı: haykırış · piyade, imleç sokakta: barikat · seçili kendi kapın: kaynar yağ) · J: son uyarıya git · F2: harita düzenleyici · Kendi kapına tık: kapıyı seç · O: seçili (ya da imleçteki) kapını aç / kapat (10 sn; kapanana dek açık sayılır) · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera";
+        private const string HelpText = "Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı seç ve izle · R: özel hamle (okçu: hemen ateş · komutan muhafızı: haykırış · piyade, imleç sokakta: barikat · seçili kendi kapın: kaynar yağ) · T: imleçteki yere toplanma noktası (kaçan bölükler oraya koşar, orada çabuk toparlanır; üstüne yine T: kaldır) · J: son uyarıya git · F2: harita düzenleyici · Kendi kapına tık: kapıyı seç · O: seçili (ya da imleçteki) kapını aç / kapat (10 sn; kapanana dek açık sayılır) · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera";
 
         private void HelpWindow(float sw, float sh)
         {
@@ -1883,6 +1884,7 @@ namespace HordeSimulator.War
                     GUI.Box(rect, $"Kapı %{Mathf.CeilToInt(st.Hp / st.MaxHp * 100f)}", _banner);
                 }
 
+            RallyLabel(cam); // (WarTrial.Rally)
             GateBars(cam); // a gate opening / shutting, or the picked one (WarTrial.Tactics)
             CivilianLabels(cam);
             CivilianPanel(sw);

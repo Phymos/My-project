@@ -1809,12 +1809,19 @@ namespace HordeSimulator.War
         {
             if (!AiTeam[team]) return;
             if (DefensePlans[team] == null && Time < AttackHold) return; // the attackers wait: the town gets ready
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             BeginCommands(team); // it orders at a man's pace (WarSim.Command)
             _aiThinking = true;
             if (DefensePlans[team] != null) { RunDefenseAi(team); OilAi(team); }
             else RunAiTeam(team);
             _aiThinking = false;
+            float ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000f / System.Diagnostics.Stopwatch.Frequency;
+            AiMs[team] = ms;
+            AiMsMax[team] = math.max(AiMsMax[team], ms);
         }
+
+        /// <summary>The last and the longest thinking round of each side's AI (ms; for finding stutters, not part of the battle).</summary>
+        public readonly float[] AiMs = new float[2], AiMsMax = new float[2];
 
         /// <summary>
         /// A siege as one plan: the ram goes for the nearest gate; the foot and horse wait on the road to it out
@@ -1834,16 +1841,19 @@ namespace HordeSimulator.War
             }
             var gate = focus != null && !Passable(focus) ? focus : null;
             bool breached = focus != null && Passable(focus);
+            StepSiegePlan(team, gate, breached); // bombard, towers, ram, storm (WarSim.SiegePlan)
+            var phase = Phase(team);
 
             Regiment ram = null;
             foreach (var r in Regiments)
                 if (r.Team == team && r.Type == UnitType.Ram && r.Alive > 0) { ram = r; break; }
-            if (ram != null && gate != null && ram.RamGate != gate.Id && CmdCan(ram, gate.Center))
+            if (ram != null && gate != null && phase >= SiegePhase.Ram && ram.RamGate != gate.Id && CmdCan(ram, gate.Center))
             {
                 if (OrderRam(ram, gate)) CmdUse(ram, gate.Center);
                 else ram = null;
             }
             bool rammed = ram != null && ram.RamGate >= 0;
+            bool hold = phase < SiegePhase.Ram; // the foot wait out of bow shot until the ram goes in
             SiegeAi(team, gate);
             int archersAlive = 0;
             foreach (var r in Regiments) if (r.Team == team && r.Type == UnitType.Archer) archersAlive += r.Alive;
@@ -1853,7 +1863,7 @@ namespace HordeSimulator.War
             {
                 if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type) || r.Routing || r.Guard) continue;
                 var st = UnitStats.For(r.Type);
-                if (r.Type != UnitType.Archer && AiWallTask(team, r)) continue; // the tower's boarders, the wall clearer
+                if (r.Type != UnitType.Archer && phase >= SiegePhase.Towers && AiWallTask(team, r)) continue; // the tower's boarders, the wall clearer
                 if (r.Type != UnitType.Archer && AiBreakBarricade(r)) continue; // a barricade in the way: round it or through it
                 if (r.Type == UnitType.Archer)
                 {
@@ -1904,7 +1914,7 @@ namespace HordeSimulator.War
                 }
                 if (gate != null)
                 {
-                    if (rammed) WaitForTheBreach(r, gate, team, ref waiting);
+                    if (rammed || hold) WaitForTheBreach(r, gate, team, ref waiting);
                     else
                     {
                         // no ram: hack at the door

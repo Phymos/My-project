@@ -34,6 +34,7 @@ namespace HordeSimulator.War
         {
             if (kb.cKey.wasPressedThisFrame) PickCommander();
             if (kb.rKey.wasPressedThisFrame) Ability(true);
+            if (kb.tKey.wasPressedThisFrame) RallyKey(); // (WarTrial.Rally)
             if (kb.jKey.wasPressedThisFrame && _alertList.Count > 0) LookAt(_alertList[_alertList.Count - 1].A.Pos);
         }
 
@@ -247,13 +248,14 @@ namespace HordeSimulator.War
                     else if (a.Kind == AlertKind.CommanderFell) shown.Text = "Düşman komutanı düştü!";
                     else if (a.Kind == AlertKind.Oil) shown.Text = "Düşman kaynar yağ döktü";
                     else if (a.Kind == AlertKind.Yielded) shown.Text = "Düşman şehri teslim etti!";
+                    else if (a.Kind == AlertKind.Plan) shown.Text = "Düşman: " + a.Text.Substring(0, 1).ToLowerInvariant() + a.Text.Substring(1);
                     else continue;
                 }
                 if (deed && mine && a.Kind != AlertKind.Oil && a.Kind != AlertKind.Rally) continue; // the key's own message said it
                 _alertList.Add(new Shown { A = shown, Until = Time.unscaledTime + AlertKeep });
                 bool crisis = a.Kind == AlertKind.GateBroken || a.Kind == AlertKind.Breach || a.Kind == AlertKind.EnemyOnWall ||
                               a.Kind == AlertKind.CommanderFell || a.Kind == AlertKind.GateLow || a.Kind == AlertKind.Yielded || (mine && a.Kind == AlertKind.Broke);
-                if (crisis || a.Kind == AlertKind.Oil || a.Kind == AlertKind.Rally) Toast(shown.Text);
+                if (crisis || a.Kind == AlertKind.Oil || a.Kind == AlertKind.Rally || a.Kind == AlertKind.Plan) Toast(shown.Text);
             }
             _alertList.RemoveAll(s => Time.unscaledTime > s.Until);
             while (_alertList.Count > AlertRows) _alertList.RemoveAt(0);
@@ -293,7 +295,8 @@ namespace HordeSimulator.War
                 var rect = new Rect(sw * 0.5f - 280f, y, 560f, 32f);
                 bool bad = a.Team == _player && (a.Kind == AlertKind.Wavering || a.Kind == AlertKind.Broke || a.Kind == AlertKind.GateBattered ||
                            a.Kind == AlertKind.GateLow || a.Kind == AlertKind.GateBroken || a.Kind == AlertKind.Breach ||
-                           a.Kind == AlertKind.EnemyOnWall || a.Kind == AlertKind.CommanderFell || a.Kind == AlertKind.Yielded);
+                           a.Kind == AlertKind.EnemyOnWall || a.Kind == AlertKind.CommanderFell || a.Kind == AlertKind.Yielded) ||
+                           (a.Team != _player && a.Kind == AlertKind.Plan); // the enemy's next step: get ready
                 _alertStyle.normal.background = bad ? _redTex : _blueTex;
                 int m = Mathf.FloorToInt(a.Time / 60f), s = Mathf.FloorToInt(a.Time % 60f);
                 if (GUI.Button(rect, $"{(bad ? "<b>!</b>  " : "")}{a.Text}   <size=12><color=#d8d8d8>{m}:{s:00} · tıkla: oraya bak</color></size>", _alertStyle)) LookAt(a.Pos);
@@ -307,7 +310,7 @@ namespace HordeSimulator.War
         {
             float rally = math.max(0f, _sim.RallyReady[_player] - _sim.Time);
             string r = _sim.CommanderOf(_player) < 0 ? "<color=#a0a0a0>komutan yok</color>" : rally > 0f ? $"haykırış {rally:0} sn" : "<b>haykırış hazır</b>";
-            return $"<size=13>Komutan: {r} (C: göster) · <b>{AbilityKey}: özel hamle</b> · J: son uyarı</size>";
+            return $"<size=13>Komutan: {r} (C: göster) · <b>{AbilityKey}: özel hamle</b> · T: toplanma · J: son uyarı</size>";
         }
 
         /// <summary>

@@ -135,14 +135,16 @@ namespace HordeSimulator.War
                 // out of the fight: back up (with the older rules, never above what its losses leave it)
                 float ceiling = RoutOn ? 0.35f + 0.65f * r.Alive / (float)r.Initial : 1f;
                 bool calm = nearest > CalmNear;
+                bool atRally = r.Routing && AtRally(r); // at the rally point: they pull themselves together sooner (WarSim.Rally)
                 if (!r.Engaged && r.Morale < ceiling)
-                    r.Morale = math.min(ceiling, r.Morale + (calm ? RecoverCalm : Recover) * step);
+                    r.Morale = math.min(ceiling, r.Morale + (calm ? RecoverCalm : Recover) * (atRally ? RallyRecover : 1f) * step);
                 r.Morale = math.clamp(r.Morale, 0f, 1f);
 
                 if (breaking)
                 {
                     if (WaverOrBreak(r, nearCmd)) continue;
-                    if (r.Routing && !r.Engaged && nearest > RallyClear && r.Morale >= (nearCmd ? CommandRallyAt : RallyAt))
+                    if (r.Routing && !r.Engaged && nearest > RallyClear && (atRally || nearCmd || !_hasRally[r.Team] || Withdrawn[r.Team]) &&
+                        r.Morale >= (nearCmd || atRally ? CommandRallyAt : RallyAt)) // with a rally point: there (or by the commander)
                     {
                         Rally(r);
                         Raise(AlertKind.Rallied, r.Team, r.Centroid, r.Id, $"{UnitStats.NameTr(r.Type)} bölüğü toparlandı", 10f);
@@ -159,7 +161,7 @@ namespace HordeSimulator.War
         private void Rout(Regiment r)
         {
             if (r.Watch) { r.Morale = BreakAt + 0.05f; return; } // the town watch has nowhere to run: it stays on its wall
-            OrderRetreat(r);
+            RunForIt(r); // home, or the rally point (WarSim.Rally)
             r.Routing = true;
             foreach (var o in Regiments)
                 if (o != r && o.Team == r.Team && o.Alive > 0 && !o.Routing && math.distance(o.Centroid, r.Centroid) < RoutNear)

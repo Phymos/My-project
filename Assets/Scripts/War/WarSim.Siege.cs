@@ -346,7 +346,7 @@ namespace HordeSimulator.War
         {
             WalkVersion++;
             var owner = StructureAt(c);
-            if (owner != null) WallFell(owner.Team, new float2(c % W + 0.5f, c / W + 0.5f));
+            if (owner != null) { WallFell(owner.Team, new float2(c % W + 0.5f, c / W + 0.5f)); _wallsDown[owner.Team]++; }
             _cellHp[c] = 0f;
             _breached[c] = true;
             WallCellGone(c);
@@ -374,6 +374,7 @@ namespace HordeSimulator.War
         /// </summary>
         private void SiegeAi(int team, Structure gate)
         {
+            bool towersGo = Phase(team) >= SiegePhase.Towers; // (WarSim.SiegePlan)
             foreach (var r in Regiments)
             {
                 if (r.Team != team || r.Alive == 0) continue;
@@ -407,7 +408,7 @@ namespace HordeSimulator.War
                     else r.Bombarding = false;
                     continue;
                 }
-                if (r.Type != UnitType.SiegeTower || r.Docked || r.SiegeOn >= 0 || gate == null) continue;
+                if (r.Type != UnitType.SiegeTower || r.Docked || r.SiegeOn >= 0 || gate == null || !towersGo) continue;
                 // a spot on the enemy's wall 12..50 cells from the gate (not the gate itself), nearest the tower first
                 var spots = new List<(Structure st, float2 at, float d)>();
                 foreach (var st in Structures)
