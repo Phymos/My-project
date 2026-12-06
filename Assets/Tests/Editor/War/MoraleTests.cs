@@ -101,6 +101,7 @@ namespace HordeSimulator.Tests
             sim.AddRegiment(1, UnitType.Shield, 240, new float2(60, 40), new float2(0, 1), 24);
             sim.Build();
             var victim = sim.Regiments[0];
+            sim.Commander[0] = -1; // (his fall would shake them: WarSim.Leadership; here only the wear)
             sim.OrderCharge(sim.Regiments[1], victim.Id);
             float fought = 0f;
             for (int s = 0; s < 30 * 40 && victim.Alive > 0; s++)

@@ -113,6 +113,14 @@ namespace HordeSimulator.War
                 var f = speed > 0.55f ? v / speed : reg.Facing;
                 float flight = _sim.FlightHeight(i); // on the stairs up (or down) the wall
                 if (flight >= 0f) f = _sim.FlightFacing(i);
+                else if (reg.Wavering && speed <= 0.55f)
+                {
+                    // wavering: the men look back over their shoulders, now one way, now the other (the sign to see)
+                    float a = Mathf.Sin(now * 1.3f + i * 2.3f);
+                    a = Mathf.Sign(a) * Mathf.Pow(Mathf.Abs(a), 0.4f) * 1.9f; // most of the time turned well away
+                    float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                    f = new float2(f.x * ca - f.y * sa, f.x * sa + f.y * ca);
+                }
                 var fwd = new Vector3(f.x, 0f, f.y);
                 // a step's bob while walking, a short lunge when striking
                 bool horse = type == UnitType.Cavalry;

@@ -345,6 +345,8 @@ namespace HordeSimulator.War
         private void Breach(int c)
         {
             WalkVersion++;
+            var owner = StructureAt(c);
+            if (owner != null) WallFell(owner.Team, new float2(c % W + 0.5f, c / W + 0.5f));
             _cellHp[c] = 0f;
             _breached[c] = true;
             WallCellGone(c);

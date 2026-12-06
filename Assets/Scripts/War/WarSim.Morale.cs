@@ -44,7 +44,7 @@ namespace HordeSimulator.War
         /// <summary>The side gave up the attack and is marching off (the other side has won).</summary>
         public readonly bool[] Withdrawn = new bool[2];
 
-        private float _moraleTimer;
+        private float _moraleTimer, _guardTimer;
         private int[] _blowAcc, _rearAcc;
 
         /// <summary>How hard the regiment's men strike, by its morale (1 at full).</summary>
@@ -64,6 +64,13 @@ namespace HordeSimulator.War
             float step = MoraleEvery - _moraleTimer; // the time since the last update
             _moraleTimer = MoraleEvery;
             if (_blowAcc == null || _blowAcc.Length < _capacity) { _blowAcc = new int[_capacity]; _rearAcc = new int[_capacity]; }
+            bool breaking = BreakOn && !RoutOn;
+            if (breaking) StepLeadership();
+            if ((_guardTimer -= step) <= 0f)
+            {
+                _guardTimer = 2f;
+                for (int t = 0; t < 2; t++) if (AiTeam[t]) GuardAi(t);
+            }
 
             for (int k = 0; k < Regiments.Count; k++)
             {
@@ -100,8 +107,15 @@ namespace HordeSimulator.War
                 if (DefensePlans[r.Team] != null) steady *= 0.8f;
                 if (r.Type == UnitType.Militia) steady *= 1.3f;
 
+                bool nearCmd = breaking && NearCommander(r);
                 float rate = 0f, drain = 0f;
-                if (r.Engaged) rate += MeleeWear;
+                if (r.Engaged) rate += MeleeWear * (nearCmd ? CommandWear : 1f);
+                if (breaking && !r.Routing)
+                {
+                    // blows of fate: struck in the flank or the rear, or a sudden heap of dead (a stone, the oil)
+                    if (rear >= 3 && rear >= 0.3f * blows) Shake(r, "yandan/arkadan vuruldu");
+                    if (lost >= math.max(4, (int)(r.Initial * 0.05f))) Shake(r, "ağır kayıp");
+                }
                 if (RoutOn)
                 {
                     drain = LossShock * lost / r.Initial;
@@ -122,6 +136,16 @@ namespace HordeSimulator.War
                     r.Morale = math.min(ceiling, r.Morale + (calm ? RecoverCalm : Recover) * step);
                 r.Morale = math.clamp(r.Morale, 0f, 1f);
 
+                if (breaking)
+                {
+                    if (WaverOrBreak(r, nearCmd)) continue;
+                    if (r.Routing && !r.Engaged && nearest > RallyClear && r.Morale >= (nearCmd ? CommandRallyAt : RallyAt))
+                    {
+                        Rally(r);
+                        Raise(AlertKind.Rallied, r.Team, r.Centroid, r.Id, $"{UnitStats.NameTr(r.Type)} bölüğü toparlandı", 10f);
+                    }
+                    continue;
+                }
                 if (!RoutOn) continue;
                 if (!r.Routing && r.Morale <= BreakAt) Rout(r);
                 else if (r.Routing && !r.Engaged && nearest > RallyClear && r.Morale >= RallyAt) Rally(r);
@@ -136,7 +160,10 @@ namespace HordeSimulator.War
             r.Routing = true;
             foreach (var o in Regiments)
                 if (o != r && o.Team == r.Team && o.Alive > 0 && !o.Routing && math.distance(o.Centroid, r.Centroid) < RoutNear)
+                {
                     o.Morale -= RoutShock;
+                    Shake(o, "yanındaki bölük kaçtı");
+                }
         }
 
         /// <summary>Safe again: it stops where it is and takes orders.</summary>

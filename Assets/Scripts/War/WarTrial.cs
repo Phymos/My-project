@@ -115,7 +115,7 @@ namespace HordeSimulator.War
                 WorksChanged();
                 UpdateGateDoors();
                 StepDebris(Mathf.Min(Time.deltaTime, 0.05f) * Speeds[_speedIndex]);
-                WatchCommanders();
+                TakeAlerts(); // (a commander's fall is one of them: WarSim.Leadership)
             }
             Draw();
         }
@@ -192,6 +192,9 @@ namespace HordeSimulator.War
             if (forts && _sim.Structures.Count > 0) SetupCivilians(walk);
             // no watch along the walls any more: the walls start empty, the player mans them (2026-12-06)
             _sim.Build();
+            // each commander with a guard of his own (the player moves him like a regiment: C)
+            _sim.FormGuard(0);
+            _sim.FormGuard(1);
             if (_sim.Structures.Count > 0) _sim.AttackHold = DefenseRules.AttackHold;
             OpenInnerGates(walk);
             // the town's men take up their posts at once (the gate manned, the reserve back); the ones meant for the
@@ -816,9 +819,12 @@ namespace HordeSimulator.War
                 if (kb.kKey.wasPressedThisFrame && _soldierSel.Count == 1)
                 {
                     foreach (int i in _soldierSel) _sim.SetCommander(_player, i);
+                    foreach (var g in _sim.Regiments) if (g.Team == _player) g.Guard = false;
+                    _soldierSel.Clear();
+                    _sim.FormGuard(_player); // a guard of a dozen forms round him
                     Toast($"Yeni komutan: {Names.Of(_sim.Commander[_player], _player)}");
                 }
-                if (kb.cKey.wasPressedThisFrame) _followCommander = !_followCommander && _sim.Commander[_player] >= 0;
+                TacticsKeys(kb); // the commander, the timed actions, the alerts (WarTrial.Tactics)
                 if (kb.nKey.wasPressedThisFrame) ToggleWorkMode();
                 if (kb.oKey.wasPressedThisFrame) ToggleGateUnderCursor();
                 // developer keys (testing): command the other side / switch the opponent AI
@@ -1567,6 +1573,7 @@ namespace HordeSimulator.War
             // soldiers by team and look (spears go down when the line holds or fights)
             float now = Time.time;
             var rp = new RenderParams(_soldierMat) { shadowCastingMode = ShadowCastingMode.On, receiveShadows = true };
+            DrawOil(); // boiling oil poured at a gate (WarTrial.Tactics)
             DrawSoldiers(rp, now); // one pass, only those in view (WarTrial.DrawFast)
             DrawFarView(); // zoomed out: a wash and a banner per regiment (WarTrial.FarView)
             DrawCivilians(rp);
@@ -1785,6 +1792,8 @@ namespace HordeSimulator.War
                     string mark = r.Order == RegimentOrder.Charge ? "»" : r.Order == RegimentOrder.Retreat ? "«" : r.Engaged ? " !" : "";
                     string extra = outside > 0 ? $" (+{outside})" : "";
                     if (r.Routing) { mark = " KAÇIYOR"; rect.width = wid = 112f; rect.x = s.x / _gui - wid * 0.5f; }
+                    else if (r.Wavering) { mark = " <color=#ffd84a>SALLANIYOR</color>"; rect.width = wid = 128f; rect.x = s.x / _gui - wid * 0.5f; }
+                    if (r.Guard) { extra = " ★" + extra; }
                     // morale: a bar under the banner, green (steady) through yellow to red (about to break)
                     if (!UnitStats.IsEngine(r.Type))
                     {
@@ -1837,8 +1846,9 @@ namespace HordeSimulator.War
             GUILayout.Label($"Sen: <b>{(_player == 0 ? "Mavi" : "Kırmızı")}</b>{SideName(_player)}{(_aiOn ? "" : "   (rakip YZ kapalı)")}", _label);
             if (GUILayout.Button(_sim.Structures.Count > 0 ? (_player == 0 ? "Saldır" : "Savun") : "Taraf değiştir", GUILayout.Width(110f))) SwitchSide();
             GUILayout.EndHorizontal();
+            GUILayout.Label(TacticsLine(), _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı takip et · F2: harita düzenleyici · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı seç ve izle · V: komutanın haykırışı (yakındakiler toparlanır) · Z: seçili okçular hemen ateş · X: imlecteki kapından kaynar yağ · T: seçili bölükler imlecteki kapıdan çıkış · R: seçili piyade imlece barikat kursun · J: son uyarıya git · F2: harita düzenleyici · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // news (a commander fell, a new one named)
@@ -1848,6 +1858,7 @@ namespace HordeSimulator.War
                 _banner.normal.background = _selTex;
                 GUI.Box(tr, _toast, _banner);
             }
+            AlertsPanel(sw);
 
             // the man picked (or the commander being followed): who he is
             int man = _soldierSel.Count == 1 ? First(_soldierSel) : _followCommander ? _sim.Commander[_player] : -1;

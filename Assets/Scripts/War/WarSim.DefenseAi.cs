@@ -277,14 +277,14 @@ namespace HordeSimulator.War
         }
 
         private static bool IsGroundType(Regiment r) => r.Type != UnitType.Archer && !UnitStats.IsEngine(r.Type);
-        private bool IsGround(Regiment r, int team) => r.Team == team && r.Alive > 0 && IsGroundType(r) && !r.Watch;
+        private bool IsGround(Regiment r, int team) => r.Team == team && r.Alive > 0 && IsGroundType(r) && !r.Watch && !r.Guard;
 
         /// <summary>Regiments not seen before: archers to the walls, the rest to the fronts (the reserve is picked each round).</summary>
         private void NewRegiments(int team)
         {
             foreach (var r in Regiments)
             {
-                if (r.Team != team || UnitStats.IsEngine(r.Type) || r.Watch || _defRole[team].ContainsKey(r.Id)) continue;
+                if (r.Team != team || UnitStats.IsEngine(r.Type) || r.Watch || r.Guard || _defRole[team].ContainsKey(r.Id)) continue;
                 _defStartAlive[team][r.Id] = r.Alive;
                 _defRole[team][r.Id] = r.Type == UnitType.Archer ? DefRole.Wall : DefRole.Front;
             }
@@ -760,7 +760,7 @@ namespace HordeSimulator.War
             Regiment pick = null;
             foreach (var r in Regiments)
             {
-                if (r.Team != team || r.Alive < DefenseRules.SortieMinMen || !IsGroundType(r)) continue;
+                if (r.Team != team || r.Guard || r.Alive < DefenseRules.SortieMinMen || !IsGroundType(r)) continue;
                 if (!_defRole[team].TryGetValue(r.Id, out var role) || role != DefRole.Reserve || r.Alive < guards * DefenseRules.SortieOdds(style)) continue;
                 // horse first, then the strongest
                 if (pick == null || (r.Type == UnitType.Cavalry && pick.Type != UnitType.Cavalry) ||

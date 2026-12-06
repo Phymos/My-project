@@ -566,6 +566,7 @@ namespace HordeSimulator.War
                 BuildFormField(r);
             }
             _brokenNow.Add(st.Id);
+            GateFell(st);
         }
 
         /// <summary>A walkable cell next to the structure that this regiment can reach (its side of the wall).</summary>
@@ -977,6 +978,7 @@ namespace HordeSimulator.War
                 if (st.Hp <= 0f) BreakGate(st);
             }
             StepGates(dt);
+            StepTactics(dt);
             StepBoarding(dt);
             HackBarricades(dt);
             Batter(dt);
@@ -1742,7 +1744,7 @@ namespace HordeSimulator.War
                     if (d > range) continue;
                     float spread = (0.5f + d * 0.05f) * (TraitsOf[i].HasFlag(Trait.Keen) ? 0.8f : 1f);
                     var land = Pos[tgt] + Vel[tgt] * (0.5f + d / 18f) + _rng.NextFloat2Direction() * _rng.NextFloat(0f, spread);
-                    Arrows.Add(new Arrow { From = Pos[i], To = land, T = 0f, Duration = 0.5f + d / 18f, Team = (byte)r.Team, Damage = st.ArrowDamage * Might(r), Shooter = i });
+                    Arrows.Add(new Arrow { From = Pos[i], To = land, T = 0f, Duration = 0.5f + d / 18f, Team = (byte)r.Team, Damage = st.ArrowDamage * Might(r) * VolleyDamage(r, e), Shooter = i });
                 }
             }
         }
@@ -1809,7 +1811,7 @@ namespace HordeSimulator.War
             if (DefensePlans[team] == null && Time < AttackHold) return; // the attackers wait: the town gets ready
             BeginCommands(team); // it orders at a man's pace (WarSim.Command)
             _aiThinking = true;
-            if (DefensePlans[team] != null) RunDefenseAi(team);
+            if (DefensePlans[team] != null) { RunDefenseAi(team); OilAi(team); }
             else RunAiTeam(team);
             _aiThinking = false;
         }
@@ -1849,7 +1851,7 @@ namespace HordeSimulator.War
             int waiting = 0;
             foreach (var r in Regiments)
             {
-                if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type) || r.Routing) continue;
+                if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type) || r.Routing || r.Guard) continue;
                 var st = UnitStats.For(r.Type);
                 if (r.Type != UnitType.Archer && AiWallTask(team, r)) continue; // the tower's boarders, the wall clearer
                 if (r.Type != UnitType.Archer && AiBreakBarricade(r)) continue; // a barricade in the way: round it or through it

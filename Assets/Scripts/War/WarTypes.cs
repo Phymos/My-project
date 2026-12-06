@@ -181,6 +181,17 @@ namespace HordeSimulator.War
         public float Morale = 1f;
         public bool Routing;
         public int MoraleSeen = -1;      // men alive at the last morale update (the losses since)
+        // breaking (WarSim.Leadership): worn down it wavers (a sign the player can see); a blow of fate breaks it
+        public bool Wavering;
+        public int Shock;                // the shocks of this morale update (flank/rear, a stone, a friend running, a gate falling...)
+        public string ShockWhy;          // the last of them (for the player: why it broke)
+        public bool Guard;               // the commander's guard (the commander among them): the AI leaves it to follow the army
+        // timed actions (WarSim.Tactics)
+        public float VolleyUntil = -1f;  // archers: "fire now": a hard volley until then
+        public float VolleyReady;
+        public bool VolleyShook;         // archers: the volley has shaken the regiment it fell on        // archers: the next volley can be called from then
+        public int BuildBarricade = -1;  // foot: the barricade its men are throwing up
+        public float BuildProgress;
         public float2 SiegeAccess;       // where it docks
         public bool Docked;              // against the wall, bridge down
         public readonly System.Collections.Generic.List<int> Bridge = new System.Collections.Generic.List<int>();
