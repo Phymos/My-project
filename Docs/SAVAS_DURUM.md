@@ -126,7 +126,7 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
 - [x] **Saldıran YZ'nin sur işi** (`WarSim.AttackAi.cs`)
   - Kulesi varsa en küçük kalkanlı (yoksa mızraklı, en az 20 kişi) bölük kuleye biniyor. Köprü inince sura çıkıyor, surdaki düşmana sur yolu boyunca ilerliyor; 15 hücre içinde düşman kalmayınca şehrin içine iniyor.
   - Şehrin içine giren bir bölük, 60 hücre içinde surda ok atan düşman varsa merdivenden onların yanına çıkıyor; temizleyince iniyor.
-- [x] **Kapı açma / kapama** (`WarSim.Gates.cs`): açmak da kapamak da 4,5 sn sürüyor. Geçit yalnızca tam açıkken yürünebilir. İçinde adam varken kapanmıyor. Açık kapıdan düşman da geçer. Oyuncu O tuşuyla imlecin altındaki kendi kapısını açıp kapatıyor; kapı kanadı kemere doğru kalkıyor.
+- [x] **Kapı açma / kapama** (`WarSim.Gates.cs`): açmak da kapamak da 10 sn sürüyor (2026-12-06, Yavuz; önce 4,5). Geçit yalnızca tam açıkken yürünebilir, kapanırken tamamen kapanana dek açık sayılır. İçinde adam varken kapanmıyor. Açık kapıdan düşman da geçer. Oyuncu kendi kapısına tıklayıp seçiyor (kart: sağlamlık, durum, yağın süresi, Aç/Kapat ve Yağ dök düğmeleri); O seçili kapıyı (seçim yoksa imlecin altındakini) açıp kapatıyor. Açılan / kapanan kapının üstünde ilerleme çubuğu var. İç surun kapıları savaş başında hemen açık. Kapı kanadı kemere doğru kalkıyor.
 - [x] **Sura çıkış ve kuşatma kulesine binme** (`WarSim.Boarding.cs`)
   - Merdivenine yürüyebilen her bölük her sura çıkabiliyor; düşmanın surunda merdiven yalnızca şehrin içinde (`TownSide`). İçeri giren saldıran düşman suruna sağ tıkla çıkıyor.
   - Piyade seçiliyken kendi kulene sağ tık: kuleye bin. Kule yanaşana kadar arkasında bekliyorlar; köprü inince köprünün sura indiği yerin etrafına diziliyorlar (atlı binemez).
@@ -222,7 +222,7 @@ Yavuz: "hepsini birden yap". Tasarım kararlarının 1–4. maddeleri:
 - [x] **Zamanlamalı hamleler** (`WarSim.Tactics`):
   - **X kaynar yağ**: imleçteki kendi kapında, kapıda adamın varsa (surda ya da kapının arkasında, 7 hücre). Kapı önündeki düşmanlara 130 hasar (kapıdan uzaklaştıkça yarıya iner); koç tayfası da yanıyor; vurulan bölükler şok alıyor. Kapı başına 45 sn'de bir. Savunan YZ, kapıda koç varsa ya da 15+ düşman yığılmışsa döküyor.
   - **Z şimdi ateş**: seçili okçuların hepsi birden atıyor, oklar ×1,6, vurulan bölük şok alıyor. 30 sn'de bir.
-  - **T çıkış**: seçili piyade/süvari imleçteki kendi kapına yürüyor (+0,15 moral), kapı açılınca en yakın düşmana hücum ediyor; hepsi içeri dönünce (en az 8 sn sonra) kapı kendiliğinden kapanıyor.
+  - ~~T çıkış~~ (kaldırıldı, 2026-12-06): çıkış artık elle: kapıyı O ile aç, bölükleri gönder, kapat.
   - **R asker barikatı**: seçili piyade imleçteki sokağa (ya da gediğe, moloz olur) uçtan uca barikat kuruyor; yanındayken ve savaşmıyorken ~12 sn. Halkın barikatıyla aynı (kırılabilir).
 - [x] **Uyarılar**: sallanma, kaçma, toparlanma, kapı zorlanıyor / dayanmıyor / kırıldı, gedik, düşman surda, komutan düştü; düşmanın kaçan bölükleri ve komutanı da. Haber satırının altında son 5 uyarı (14 sn kalıyor, tıkla ya da J: kamera oraya). Büyük krizler ayrıca haber satırına düşüyor.
 - Testler 78/78 (yeni `LeadershipTests` 10; `MoraleTests` "kimse kaçmaz" testi "önce sallanır, sonra kırılır" oldu).
@@ -254,7 +254,8 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | Düşman kapısına sağ tık | Kapıya yüklen (koçbaşı döver) |
 | Kule seçili + düşman suruna sağ tık | Yanaş, köprü indir |
 | Mancınık seçili + düşmana / sura / kapıya sağ tık | Taş at |
-| O | İmlecin altındaki kendi kapını aç / kapat (4,5 sn) |
+| Kendi kapına tık | Kapıyı seç (kartında durum, yağın süresi, düğmeler) |
+| O | Seçili kapını (seçim yoksa imlecin altındakini) aç / kapat: 10 sn, kapanırken tamamen kapanana dek açık; üstünde ilerleme çubuğu |
 | Piyade seçiliyken kendi kulene sağ tık | Kuleye bin: köprü inince sura çık |
 | İçerideyken düşman suruna sağ tık | Merdivenden sura çık |
 | N | İş modu (savunan): sağ sürükle barikat, sağ tık kapı/gedik onar ya da barikatı kaldır |
@@ -263,7 +264,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | H / B / G | Dur / ayır-böl / birleştir |
 | K | Seçili askeri komutan yap (etrafında 12 kişilik muhafız birliği kurulur) |
 | C | Komutanın muhafızını seç, kamera onu izlesin (tekrar: bırak) |
-| R (ya da alt çubuktaki ilk düğme) | **Özel hamle**: ne yapacağı seçili olana göre değişir. Okçu: "şimdi ateş!" (hepsi birden, oklar ×1,6; 30 sn'de bir). Komutan muhafızı: haykırış (18 hücre içindeki bölüklere +0,25 moral, kaçanlar durur; dakikada bir). Piyade/süvari + imleç kendi kapında: çıkış (kapı açılınca hücum; hepsi dönünce kapı kapanır). Piyade + imleç sokakta / gedikte: barikat (~12 sn). Hiçbir şey seçili değil + imleç kendi kapında: kaynar yağ (kapıda adamın olmalı; 45 sn'de bir). Karışık seçimde her bölük kendi hamlesini yapar. Düğme hamlenin adını ve bekleme süresini gösterir; yer isteyen hamleler (çıkış, barikat, yağ) yalnızca tuşla, imleçle yapılır. |
+| R (ya da alt çubuktaki ilk düğme) | **Özel hamle**: ne yapacağı seçili olana göre değişir. Okçu: "şimdi ateş!" (hepsi birden, oklar ×1,6; 30 sn'de bir). Komutan muhafızı: haykırış (18 hücre içindeki bölüklere +0,25 moral, kaçanlar durur; dakikada bir). Piyade + imleç sokakta / gedikte: barikat (~12 sn). Seçili kendi kapın: kaynar yağ (kapıda adamın olmalı; 45 sn'de bir). Karışık seçimde her bölük kendi hamlesini yapar. Düğme hamlenin adını ve bekleme süresini gösterir; barikat yer istediği için yalnızca tuşla, imleçle yapılır. |
 | J / uyarıya tık | Kamerayı son uyarının yerine götür |
 | Boşluk | Duraklat |
 | F2 | Harita düzenleyici |
@@ -297,8 +298,8 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarTrial.Debris.cs` | Taş çarpınca düşen parçalar (yalnızca görüntü) |
 | `WarSim.Morale.cs` | Moral, kırılma, toparlanma, saldıranın çekilme kararı |
 | `WarSim.Leadership.cs` | Sallanma, şokla kırılma, komutan (muhafız, haykırış, düşüşü), uyarılar (`Alerts`) |
-| `WarSim.Tactics.cs` | Zamanlamalı hamleler: kaynar yağ, şimdi ateş, çıkış, asker barikatı (+ YZ yağı) |
-| `WarTrial.Tactics.cs` | Özel hamle (R), C, J; uyarı listesi, yağ görüntüsü |
+| `WarSim.Tactics.cs` | Zamanlamalı hamleler: kaynar yağ, şimdi ateş, asker barikatı (+ YZ yağı) |
+| `WarTrial.Tactics.cs` | Özel hamle (R), kapı seçimi / kartı / çubuğu (O), C, J; uyarı listesi, yağ görüntüsü |
 | `WarTrial.FarView.cs` | Uzak görünüm (renk lekesi, sancak) ve evleri alçaltma |
 | `SoldierMeshes.cs` | Kutulardan modeller: askerler, koç, kule, köprü, mancınık, taş, yıldız |
 

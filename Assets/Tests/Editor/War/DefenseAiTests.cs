@@ -46,14 +46,15 @@ namespace HordeSimulator.Tests
             sim.Build();
             Assert.IsFalse(sim.Walkable(InGate));
             Assert.IsTrue(sim.OrderGate(gate, true));
-            Run(sim, 3f);
+            float t = DefenseRules.GateOpenTime; // (10 s, 2026-12-06)
+            Run(sim, t - 1f);
             Assert.IsFalse(sim.Walkable(InGate), "still swinging open");
-            Run(sim, 2f);
-            Assert.IsTrue(sim.Walkable(InGate), "open after ~4.5 s");
+            Run(sim, 1.5f);
+            Assert.IsTrue(sim.Walkable(InGate), "open after GateOpenTime");
             sim.OrderGate(gate, false);
-            Run(sim, 3f);
-            Assert.IsTrue(sim.Walkable(InGate), "still coming down");
-            Run(sim, 2f);
+            Run(sim, t - 1f);
+            Assert.IsTrue(sim.Walkable(InGate), "still coming down: open until it is fully shut");
+            Run(sim, 1.5f);
             Assert.IsFalse(sim.Walkable(InGate), "shut");
         }
 

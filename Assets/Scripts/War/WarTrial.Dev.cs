@@ -57,6 +57,21 @@ namespace HordeSimulator.War
             return $"{label} -> {t._toast} (now {t.AbilityLabel()})";
         }
 
+        /// <summary>Pick our gate at p (as a click there would), then press O and / or R: "what happened".</summary>
+        public static string DevGate(float2 p, bool toggle, bool oil)
+        {
+            var t = DevTrial;
+            if (t == null || t._sim == null) return "no battle";
+            t.ClearSelection();
+            var g = t.OwnGateAt(p);
+            if (g == null) return "no gate of ours there";
+            t._selGate = g;
+            string said = $"gate {g.Id} label '{t.AbilityLabel()}'";
+            if (toggle) { t.ToggleGate(); said += $" | O: {t._toast}"; }
+            if (oil) { t.Ability(false); said += $" | R: {t._toast}"; }
+            return said;
+        }
+
         public static WarTrial DevTrial => FindAnyObjectByType<WarTrial>();
         public static WarSim DevSim => DevTrial != null ? DevTrial._sim : null;
         public static float2 DevWorldOff => DevTrial != null ? new float2(DevTrial._worldOff.x, DevTrial._worldOff.z) : 0f;

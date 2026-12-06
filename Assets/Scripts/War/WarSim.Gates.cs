@@ -4,7 +4,7 @@ using Unity.Mathematics;
 namespace HordeSimulator.War
 {
     /// <summary>
-    /// Opening and shutting a gate on purpose (a sortie, letting your own men in or out). Either takes
+    /// Opening and shutting a gate on purpose (a sortie, letting your own men in or out; O, the gate picked or under the cursor). Either takes
     /// DefenseRules.GateOpenTime; the passage is open ground only while the gate stands fully open, and it cannot
     /// shut on men standing in it. An open gate lets anyone through: the enemy too.
     /// </summary>
@@ -16,6 +16,15 @@ namespace HordeSimulator.War
             if (st == null || st.Kind != Fortification.Gate || st.Broken) return false;
             st.WantOpen = open;
             return true;
+        }
+
+        /// <summary>The gate stands open from the start (an inner ring's gates: the town on both sides).</summary>
+        public void OpenNow(Structure st)
+        {
+            if (st == null || st.Kind != Fortification.Gate || st.Broken) return;
+            st.WantOpen = true;
+            st.OpenFrac = 1f;
+            if (!st.Open) SetGateOpen(st, true);
         }
 
         /// <summary>How far open the gate is: 0 shut .. 1 open (for drawing the door).</summary>

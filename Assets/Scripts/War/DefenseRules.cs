@@ -11,7 +11,7 @@ namespace HordeSimulator.War
     {
         // ---- gates
         /// <summary>Opening a gate (or shutting it) takes this long; it is passable only when fully open.</summary>
-        public const float GateOpenTime = 4.5f;
+        public const float GateOpenTime = 10f;
 
         /// <summary>At the start the attacking AI waits this long (s): the town mans its walls.</summary>
         public const float AttackHold = 60f;

@@ -37,24 +37,52 @@ namespace HordeSimulator.War
             if (kb.jKey.wasPressedThisFrame && _alertList.Count > 0) LookAt(_alertList[_alertList.Count - 1].A.Pos);
         }
 
+        /// <summary>The gate of ours the player picked (a click on it): O opens / shuts it, R pours the oil.</summary>
+        private WarSim.Structure _selGate;
+
+        /// <summary>Our gate at p (a click on the gateway or the gatehouse over it), null if none.</summary>
+        private WarSim.Structure OwnGateAt(float2 p)
+        {
+            WarSim.Structure best = null;
+            float bd = 2.2f * 2.2f;
+            foreach (var st in _sim.Structures)
+            {
+                if (st.Kind != Fortification.Gate || st.Team != _player || st.Broken) continue;
+                foreach (int c in st.Cells)
+                {
+                    float d = math.distancesq(new float2(c % _w + 0.5f, c / _w + 0.5f), p);
+                    if (d < bd) { bd = d; best = st; }
+                }
+            }
+            return best;
+        }
+
+        /// <summary>O: the picked gate, else the one under the cursor, opens (or shuts): DefenseRules.GateOpenTime.</summary>
+        private void ToggleGate()
+        {
+            var g = _selGate != null && !_selGate.Broken ? _selGate : GateUnderCursor();
+            if (g == null) { Toast("Bir kapını seç (ya da imleci kapına getir)"); return; }
+            bool open = !g.WantOpen;
+            _sim.OrderGate(g, open);
+            Toast(open ? $"Kapı açılıyor ({DefenseRules.GateOpenTime:0} sn)…" : $"Kapı kapanıyor ({DefenseRules.GateOpenTime:0} sn; kapanana dek açık)…");
+        }
+
         /// <summary>
-        /// The special move (R, or the button): each picked regiment does its own: archers "fire now", the commander's
-        /// guard his rallying cry, foot and horse out through the gate under the cursor (a sortie) or foot a barricade
-        /// across the street under it. Nothing picked and the cursor on one of our gates: boiling oil.
-        /// `atCursor` false (the button): only the moves that need no place.
+        /// The special move (R, or the button), for what is picked: our gate: boiling oil; archers: "fire now"; the
+        /// commander's guard: his rallying cry; foot: a barricade across the street under the cursor (by the key only,
+        /// `atCursor`). Mixed: each regiment its own.
         /// </summary>
         private void Ability(bool atCursor)
         {
-            var sel = Selected();
-            var gate = atCursor ? GateAtCursor(out _) : null;
-            var said = new List<string>();
-            string why = null;
-            if (sel.Count == 0)
+            if (_selGate != null)
             {
-                if (gate != null) Toast(_sim.PourOil(_player, gate, out var w) ? "Kaynar yağ!" : w);
-                else Toast("Bir bölük seç (ya da imleci kendi kapına getir: kaynar yağ)");
+                Toast(_sim.PourOil(_player, _selGate, out var w) ? "Kaynar yağ!" : w);
                 return;
             }
+            var sel = Selected();
+            var said = new List<string>();
+            string why = null;
+            if (sel.Count == 0) { Toast("Bir bölük ya da kendi kapını seç"); return; }
             // archers: fire now
             int fired = 0;
             foreach (var r in sel)
@@ -66,38 +94,32 @@ namespace HordeSimulator.War
                 if (_sim.RallyCry(_player, out var w)) said.Add("Komutan haykırıyor: toparlanın!");
                 else why = w;
             }
-            // the fighting men: a sortie at a gate, a barricade in a street
-            var fighters = sel.FindAll(r => !r.Guard && r.Type != UnitType.Archer && !UnitStats.IsEngine(r.Type));
-            if (fighters.Count > 0 && atCursor)
+            // foot: a barricade in the street under the cursor
+            Regiment by = null;
+            foreach (var r in sel)
+                if (!r.Guard && r.Type != UnitType.Archer && r.Type != UnitType.Cavalry && !UnitStats.IsEngine(r.Type) && (by == null || r.Alive > by.Alive)) by = r;
+            if (by != null)
             {
-                if (gate != null)
+                var mouse = Mouse.current;
+                if (!atCursor) why ??= $"Barikat: imleci bir sokağa getirip {AbilityKey}'ye bas";
+                else if (mouse != null && GroundPoint(mouse.position.ReadValue(), out var p))
                 {
                     PrepareOrder();
-                    if (_sim.Sortie(_player, gate, fighters, out var w)) said.Add("Kapı açılıyor: çıkış!");
+                    if (_sim.OrderBarricade(by, p, out var w) != null) said.Add("Askerler barikat kuruyor…");
                     else why = w;
                 }
-                else
-                {
-                    Regiment by = null;
-                    foreach (var r in fighters)
-                        if (r.Type != UnitType.Cavalry && (by == null || r.Alive > by.Alive)) by = r;
-                    var mouse = Mouse.current;
-                    if (by == null) why ??= "Süvari barikat kuramaz (imleci kendi kapına getir: çıkış)";
-                    else if (mouse != null && GroundPoint(mouse.position.ReadValue(), out var p))
-                    {
-                        PrepareOrder();
-                        if (_sim.OrderBarricade(by, p, out var w) != null) said.Add("Askerler barikat kuruyor…");
-                        else why = w;
-                    }
-                }
             }
-            if (fighters.Count > 0 && !atCursor) why ??= $"Çıkış ya da barikat: imleci kendi kapına ya da bir sokağa getirip {AbilityKey}'ye bas";
             Toast(said.Count > 0 ? string.Join("  ", said) : why ?? "Bu bölüğün özel hamlesi yok");
         }
 
-        /// <summary>What the move would do for the picked regiments (the button's label), and whether it is ready.</summary>
+        /// <summary>What the move would do for what is picked (the button's label), and its wait.</summary>
         private string AbilityLabel()
         {
+            if (_selGate != null)
+            {
+                float w = _sim.OilWait(_selGate);
+                return w > 0f ? $"Yağ {w:0} sn" : $"Kaynar yağ [{AbilityKey}]";
+            }
             var sel = Selected();
             if (sel.Count == 0) return $"Hamle [{AbilityKey}]";
             foreach (var r in sel)
@@ -112,7 +134,66 @@ namespace HordeSimulator.War
                     float w = r.VolleyReady - _sim.Time;
                     return w > 0f ? $"Ateş {w:0} sn" : $"Ateş [{AbilityKey}]";
                 }
-            return $"Çıkış/Barikat [{AbilityKey}]";
+            foreach (var r in sel)
+                if (r.Type != UnitType.Cavalry && !UnitStats.IsEngine(r.Type)) return $"Barikat [{AbilityKey}]";
+            return $"Hamle [{AbilityKey}]";
+        }
+
+        /// <summary>The picked gate's card: its state, the oil's wait, open / shut and pour buttons.</summary>
+        private void GateCard()
+        {
+            var g = _selGate;
+            if (g == null) return;
+            if (g.Broken) { _selGate = null; return; }
+            var card = new Rect(12f, 366f, 320f, 160f);
+            Remember(card);
+            GUI.Box(card, GUIContent.none, _box);
+            GUILayout.BeginArea(new Rect(card.x + 12f, card.y + 8f, card.width - 24f, card.height - 16f));
+            GUILayout.Label($"<b>Kapı</b>{(g.Inner ? " (iç sur)" : "")}", _label);
+            GUILayout.Label($"Sağlamlık %{Mathf.CeilToInt(g.Hp / g.MaxHp * 100f)}", _label);
+            GUILayout.Label(GateState(g), _label);
+            float oil = _sim.OilWait(g);
+            GUILayout.Label(oil > 0f ? $"Kaynar yağ: {oil:0} sn sonra" : "Kaynar yağ: <b>hazır</b>", _label);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(g.WantOpen ? "Kapat [O]" : "Aç [O]")) ToggleGate();
+            if (GUILayout.Button($"Yağ dök [{AbilityKey}]")) Ability(false);
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+        }
+
+        private string GateState(WarSim.Structure g)
+        {
+            int pct = Mathf.RoundToInt(_sim.GateOpening(g) * 100f);
+            if (g.WantOpen) return g.Open ? "<color=#ffd060>Açık</color>" : $"Açılıyor %{pct}";
+            return g.Open ? $"<color=#ffd060>Kapanıyor %{100 - pct}, kapanana dek açık</color>" : pct > 0 ? $"Kapanıyor %{100 - pct}" : "Kapalı";
+        }
+
+        /// <summary>A gate on the move (opening or shutting), or the picked one: a bar over it.</summary>
+        private void GateBars(Camera cam)
+        {
+            if (cam == null) return;
+            foreach (var st in _sim.Structures)
+            {
+                if (st.Kind != Fortification.Gate || st.Broken) continue;
+                float f = _sim.GateOpening(st);
+                bool moving = st.WantOpen ? !st.Open : f > 0f;
+                bool picked = st == _selGate;
+                if (!moving && !picked) continue;
+                var s = cam.WorldToScreenPoint(_worldOff + new Vector3(st.Center.x, st.Height + 1f, st.Center.y));
+                if (s.z <= 0f) continue;
+                float x = s.x / _gui - 60f, y = (Screen.height - s.y) / _gui + 14f;
+                var rect = new Rect(x, y, 120f, 20f);
+                _banner.normal.background = picked ? _selTex : _blueTex;
+                GUI.Box(rect, GUIContent.none, _banner);
+                if (moving)
+                {
+                    float shown = st.WantOpen ? f : 1f - f; // how far along the move
+                    _banner.normal.background = _redTex;
+                    GUI.Box(new Rect(x + 2f, y + 2f, 116f * Mathf.Clamp01(shown), 16f), GUIContent.none, _banner);
+                }
+                _banner.normal.background = null;
+                GUI.Label(rect, moving ? (st.WantOpen ? "Açılıyor" : "Kapanıyor") : st.Open ? "Kapı · açık" : "Kapı · kapalı", _banner);
+            }
         }
 
         /// <summary>C: the commander's guard picked and the camera on him (again: the camera lets go).</summary>
@@ -127,21 +208,19 @@ namespace HordeSimulator.War
             _followCommander = true;
         }
 
-        /// <summary>The player's own gate nearest the cursor (within 8 cells).</summary>
-        private WarSim.Structure GateAtCursor(out bool any)
+        /// <summary>The player's own sound gate nearest the cursor (within 8 cells).</summary>
+        private WarSim.Structure GateUnderCursor()
         {
-            any = false;
             var mouse = Mouse.current;
             if (mouse == null || !GroundPoint(mouse.position.ReadValue(), out var p)) return null;
             WarSim.Structure best = null;
             float bd = 8f * 8f;
             foreach (var st in _sim.Structures)
             {
-                if (st.Kind != Fortification.Gate || st.Inner) continue;
+                if (st.Kind != Fortification.Gate || st.Team != _player || st.Broken) continue;
                 float d = math.distancesq(st.Center, p);
                 if (d < bd) { bd = d; best = st; }
             }
-            any = best != null;
             return best;
         }
 
@@ -159,7 +238,7 @@ namespace HordeSimulator.War
             {
                 bool mine = a.Team == _player;
                 bool deed = a.Kind == AlertKind.Oil || a.Kind == AlertKind.Volley || a.Kind == AlertKind.Rally ||
-                            a.Kind == AlertKind.Barricade || a.Kind == AlertKind.Sortie;
+                            a.Kind == AlertKind.Barricade;
                 var shown = a;
                 if (!mine)
                 {

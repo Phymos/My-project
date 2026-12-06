@@ -8,14 +8,14 @@ namespace HordeSimulator.War
     /// Timed actions (2026-12-06, Yavuz: "we give the order and only watch"): a few tools that turn a fight when used
     /// at the right moment, each with its wait. The question they put to the player is "when?".
     ///
-    /// - Boiling oil (X, cursor on your gate): the men under the gate burn: OilDamage, less further out, the
+    /// All by the special-move key R (WarTrial.Tactics) on what is picked.
+    /// - Boiling oil (your gate picked): the men under the gate burn: OilDamage, less further out, the
     ///   rams' crews too (the roof does not stop it); the regiments hit are shaken. Someone of yours must be at the
     ///   gate (up on the wall by it, or behind it). Every OilEvery seconds per gate.
-    /// - "Fire now!" (Z, archers picked): every archer of the regiment looses at once, the arrows VolleyMul as hard;
+    /// - "Fire now!" (archers picked): every archer of the regiment looses at once, the arrows VolleyMul as hard;
     ///   the regiment struck is shaken. Every VolleyEvery seconds per regiment.
-    /// - Sortie (T, cursor on your gate, regiments picked): the gate opens and the regiments, heartened, charge the
-    ///   nearest enemy outside as soon as it stands open; once they are all back in (or dead) it shuts by itself.
-    /// - Barricade (R, foot picked): the men throw up a barricade across the street (or a breach: rubble is fine)
+    /// (A sortie is by hand: open the gate (O, WarSim.Gates), send them out, shut it.)
+    /// - Barricade (foot picked, the cursor in a street): the men throw up a barricade across the street (or a breach: rubble is fine)
     ///   under the cursor: SoldierBarricadeTime seconds of work with them beside it, not while fighting.
     /// Deterministic: battle time only.
     /// </summary>
@@ -23,7 +23,6 @@ namespace HordeSimulator.War
     {
         public const float OilEvery = 45f, OilDamage = 130f, OilReach = 4.5f, OilManNear = 7f;
         public const float VolleyEvery = 30f, VolleyTime = 2.5f, VolleyMul = 1.6f;
-        public const float SortieLift = 0.15f, SortieShutAfter = 8f;
         public const float SoldierBarricadeTime = 12f;
 
         private float[] _oilReady;
@@ -31,8 +30,6 @@ namespace HordeSimulator.War
         private readonly List<float2> _oilNow = new List<float2>();
         public List<float2> TakeOil() { var l = new List<float2>(_oilNow); _oilNow.Clear(); return l; }
 
-        private class Sally { public int Gate; public List<int> Regs = new List<int>(); public bool Out; public float OpenSince = -1f; }
-        private readonly List<Sally> _sallies = new List<Sally>();
 
         /// <summary>Seconds until boiling oil can be poured at this gate again (0: ready).</summary>
         public float OilWait(Structure gate) => _oilReady == null || gate == null ? 0f : math.max(0f, _oilReady[gate.Id] - Time);
@@ -131,33 +128,6 @@ namespace HordeSimulator.War
         }
 
         /// <summary>
-        /// A sortie: the gate opens, and once it stands open the regiments charge the nearest enemy outside.
-        /// False and why if it cannot be.
-        /// </summary>
-        public bool Sortie(int team, Structure gate, IList<Regiment> regs, out string why)
-        {
-            why = null;
-            if (gate == null || gate.Kind != Fortification.Gate) { why = "İmleç bir kapının üstünde değil"; return false; }
-            if (gate.Team != team) { why = "Bu kapı senin değil"; return false; }
-            var s = new Sally { Gate = gate.Id };
-            foreach (var r in regs)
-                if (r.Team == team && r.Alive > 0 && !r.Routing && !UnitStats.IsEngine(r.Type) && r.Type != UnitType.Archer) s.Regs.Add(r.Id);
-            if (s.Regs.Count == 0) { why = "Çıkış için piyade ya da süvari seç"; return false; }
-            _sallies.RemoveAll(x => x.Gate == gate.Id);
-            _sallies.Add(s);
-            if (!gate.Broken) OrderGate(gate, true);
-            foreach (int id in s.Regs)
-            {
-                var r = Regiments[id];
-                if (r.Climbed) LeaveWall(r);
-                r.Morale = math.min(1f, r.Morale + SortieLift);
-                OrderMove(r, AccessPoint(r, gate), r.Facing); // to the gate while it opens
-            }
-            Raise(AlertKind.Sortie, team, gate.Center, -1, "Kapıdan çıkış!", 0f);
-            return true;
-        }
-
-        /// <summary>
         /// The soldiers throw up a barricade across the street (or the breach) at `at`. Null and why if they cannot.
         /// </summary>
         public Barricade OrderBarricade(Regiment r, float2 at, out string why)
@@ -228,42 +198,9 @@ namespace HordeSimulator.War
             return st == null || (IsBreached(c) && st.Kind != Fortification.Gate);
         }
 
-        /// <summary>Per step: the sorties (charge once the gate is open, shut it when all are back) and the barricades going up.</summary>
+        /// <summary>Per step: the barricades going up.</summary>
         private void StepTactics(float dt)
         {
-            for (int k = _sallies.Count - 1; k >= 0; k--)
-            {
-                var s = _sallies[k];
-                var gate = Structures[s.Gate];
-                bool through = Passable(gate);
-                if (!s.Out && through)
-                {
-                    s.Out = true;
-                    s.OpenSince = Time;
-                    foreach (int id in s.Regs)
-                    {
-                        var r = Regiments[id];
-                        if (r.Alive == 0 || r.Routing) continue;
-                        var e = NearestEnemy(r);
-                        if (e != null) OrderCharge(r, e.Id);
-                    }
-                }
-                if (!s.Out) continue;
-                // all back inside (or dead), a while after it opened: the gate shuts behind them
-                bool back = true;
-                foreach (int id in s.Regs)
-                {
-                    var r = Regiments[id];
-                    if (r.Alive == 0) continue;
-                    if (TownSide == null || !TownSide[CellOf(r.Centroid)] || math.distance(r.Centroid, gate.Center) < 3f) { back = false; break; }
-                }
-                if (back && Time - s.OpenSince > SortieShutAfter)
-                {
-                    if (!gate.Broken) OrderGate(gate, false);
-                    _sallies.RemoveAt(k);
-                }
-            }
-
             foreach (var r in Regiments)
             {
                 if (r.BuildBarricade < 0) continue;

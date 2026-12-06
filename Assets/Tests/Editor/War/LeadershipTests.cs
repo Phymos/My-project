@@ -8,7 +8,7 @@ namespace HordeSimulator.Tests
     /// <summary>
     /// Breaking slowly, the commander and the timed actions (WarSim.Leadership, WarSim.Tactics): a regiment wavers
     /// before it breaks and only a shock breaks it; the commander holds the ones near him and his fall shakes the
-    /// army; boiling oil, "fire now", the sortie and the soldiers' barricade.
+    /// army; boiling oil, "fire now" and the soldiers' barricade.
     /// </summary>
     public class LeadershipTests
     {
@@ -203,25 +203,6 @@ namespace HordeSimulator.Tests
             Run(sim, 40f);
             Assert.IsTrue(b.Built, "they put it up");
             Assert.IsFalse(sim.Walkable(49, 50), "the street is shut");
-        }
-
-        [Test]
-        public void Sortie_TheGateOpens_AndTheyChargeOut()
-        {
-            using var sim = Walled(out var gate);
-            sim.AddRegiment(0, UnitType.Spear, 40, new float2(50, 62), new float2(0, -1), 10);
-            sim.AddRegiment(1, UnitType.Archer, 40, new float2(50, 32), new float2(0, 1), 10);
-            sim.Build();
-            var us = sim.Regiments[0];
-            Assert.IsTrue(sim.Sortie(0, gate, new[] { us }, out var why), why);
-            bool outside = false;
-            for (int s = 0; s < 30 * 40 && !outside; s++)
-            {
-                sim.Step(1f / 30f);
-                outside = us.Centroid.y < 48f;
-            }
-            Assert.IsTrue(outside, "out through the gate");
-            Assert.AreEqual(RegimentOrder.Charge, us.Order, "at the enemy");
         }
     }
 }

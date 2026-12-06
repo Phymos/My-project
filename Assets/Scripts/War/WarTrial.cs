@@ -481,7 +481,7 @@ namespace HordeSimulator.War
                 GateSides(st, walk, inside, out var ins, out var outs);
                 if (ins.Count == 0 || outs.Count > 0) continue;
                 st.Inner = true;
-                _sim.OrderGate(st, true);
+                _sim.OpenNow(st);
             }
         }
 
@@ -826,7 +826,7 @@ namespace HordeSimulator.War
                 }
                 TacticsKeys(kb); // the commander, the timed actions, the alerts (WarTrial.Tactics)
                 if (kb.nKey.wasPressedThisFrame) ToggleWorkMode();
-                if (kb.oKey.wasPressedThisFrame) ToggleGateUnderCursor();
+                if (kb.oKey.wasPressedThisFrame) ToggleGate();
                 // developer keys (testing): command the other side / switch the opponent AI
                 if (kb.f9Key.wasPressedThisFrame) SwitchSide();
                 if (kb.f10Key.wasPressedThisFrame) { _aiOn = !_aiOn; _sim.AiTeam[1 - _player] = _aiOn; }
@@ -956,6 +956,7 @@ namespace HordeSimulator.War
         {
             foreach (var r in _sim.Regiments) r.Selected = false;
             _soldierSel.Clear();
+            _selGate = null;
         }
 
         /// <summary>The regiment a man belongs to for the player: a detachment's own regiment (its parent).</summary>
@@ -986,9 +987,12 @@ namespace HordeSimulator.War
             if (i < 0)
             {
                 if (!add) ClearSelection();
+                var gate = OwnGateAt(p); // a click on our gate picks it (O opens / shuts, R oil: WarTrial.Tactics)
+                if (gate != null) { ClearSelection(); _selShelter = null; _selGate = gate; return; }
                 PickShelter(p);
                 return;
             }
+            _selGate = null;
             _selShelter = null;
             var reg = Root(_sim.Regiments[_sim.Reg[i]]);
             bool dbl = Time.unscaledTime - _lastClickTime < 0.35f && _lastClickRegiment == reg.Id;
@@ -1828,6 +1832,7 @@ namespace HordeSimulator.War
                     GUI.Box(rect, $"Kapı %{Mathf.CeilToInt(st.Hp / st.MaxHp * 100f)}", _banner);
                 }
 
+            GateBars(cam); // a gate opening / shutting, or the picked one (WarTrial.Tactics)
             CivilianLabels(cam);
             CivilianPanel(sw);
             EditorPanel(sw);
@@ -1848,7 +1853,7 @@ namespace HordeSimulator.War
             GUILayout.EndHorizontal();
             GUILayout.Label(TacticsLine(), _label);
             GUILayout.Space(4f);
-            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı seç ve izle · R: özel hamle (okçu: hemen ateş · komutan muhafızı: haykırış · piyade/süvari, imleç kendi kapında: çıkış · piyade, imleç sokakta: barikat · hiçbir şey seçili değil, imleç kendi kapında: kaynar yağ) · J: son uyarıya git · F2: harita düzenleyici · O: imlecin altındaki kendi kapını aç / kapat · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
+            GUILayout.Label("<size=13>Sol tık: asker seç · Çift tık / etikete tık: bölüğü seç · Sol sürükle: kutudaki askerler (bölüğün çoğu kutudaysa bölük) · Sağ tık: yürü · Sağ sürükle: cephe çiz · Ctrl + sağ sürükle: rota çiz · Düşmana sağ tık: saldır · Düşman kapısına sağ tık: kapıya yüklen (koçbaşı döver) · Kule seçiliyken düşman suruna sağ tık: yanaş, köprü indir · Piyade seçiliyken kendi kulene sağ tık: kuleye bin (köprü inince sura çıkar) · İçerideyken düşman suruna sağ tık: merdivenden çık · Mancınık seçiliyken düşmana / sura sağ tık: taş at · H dur · B: seçili askerleri ayrı bölük yap / bölüğü ikiye böl · G birleştir · K: seçili askeri komutan yap · C: komutanı seç ve izle · R: özel hamle (okçu: hemen ateş · komutan muhafızı: haykırış · piyade, imleç sokakta: barikat · seçili kendi kapın: kaynar yağ) · J: son uyarıya git · F2: harita düzenleyici · Kendi kapına tık: kapıyı seç · O: seçili (ya da imleçteki) kapını aç / kapat (10 sn; kapanana dek açık sayılır) · N: barikat / onarım (sağ sürükle barikat, sağ tık onar) · Sığınağa tık: halkı silahlandır · Orta tuş: kamera</size>", _label);
             GUILayout.EndArea();
 
             // news (a commander fell, a new one named)
@@ -1862,7 +1867,8 @@ namespace HordeSimulator.War
 
             // the man picked (or the commander being followed): who he is
             int man = _soldierSel.Count == 1 ? First(_soldierSel) : _followCommander ? _sim.Commander[_player] : -1;
-            if (man >= 0 && man < _sim.Count)
+            if (_selGate != null) GateCard();
+            else if (man >= 0 && man < _sim.Count)
             {
                 var card = new Rect(12f, 366f, 300f, 150f);
                 Remember(card);

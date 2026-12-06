@@ -90,24 +90,5 @@ namespace HordeSimulator.War
                 go.transform.localScale = new Vector3(1f, 1f - 0.88f * f, 1f);
             }
         }
-
-        /// <summary>O: open (or shut) the player's own gate nearest the cursor.</summary>
-        private void ToggleGateUnderCursor()
-        {
-            var mouse = Mouse.current;
-            if (mouse == null || !GroundPoint(mouse.position.ReadValue(), out var p)) return;
-            WarSim.Structure best = null;
-            float bd = 8f * 8f;
-            foreach (var st in _sim.Structures)
-            {
-                if (st.Kind != Fortification.Gate || st.Team != _player || st.Broken) continue;
-                float d = math.distancesq(st.Center, p);
-                if (d < bd) { bd = d; best = st; }
-            }
-            if (best == null) { Toast("Yakında senin sağlam bir kapın yok"); return; }
-            bool open = !best.WantOpen;
-            _sim.OrderGate(best, open);
-            Toast(open ? "Kapı açılıyor…" : "Kapı kapanıyor…");
-        }
     }
 }
