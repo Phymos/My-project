@@ -1398,18 +1398,21 @@ namespace HordeSimulator.War
                 var run = s.Foot - s.Landing;
                 float len = math.length(run);
                 var dir = run / math.max(1e-4f, len);
-                var toWall = math.normalizesafe(s.Top - s.Landing) * 0.08f;
+                var outward = math.normalizesafe(s.Landing - s.Top);
+                // wide flights (men three abreast) reach into the second row of ground beside the wall
+                float width = s.Lanes > 1 ? 1.45f : 0.8f;
+                var toWall = outward * (s.Lanes > 1 ? 0.22f : -0.08f);
                 float yaw = math.degrees(math.atan2(dir.x, dir.y));
                 for (int k = 0; k < steps; k++)
                 {
                     float top = h * (1f - (float)k / steps);
                     var c = s.Landing + dir * (len * (k + 0.5f) / steps) + toWall;
                     var col = k % 2 == 0 ? Stone : Color.Lerp(Stone, StoneDark, 0.4f);
-                    stone.Box(new Vector3(c.x, top * 0.5f, c.y), new Vector3(0.8f, top, len / steps + 0.02f), new Vector3(0f, yaw, 0f), col);
+                    stone.Box(new Vector3(c.x, top * 0.5f, c.y), new Vector3(width, top, len / steps + 0.02f), new Vector3(0f, yaw, 0f), col);
                 }
                 // the landing at the top, level with the wall walk
                 var l = s.Landing - dir * 0.25f + toWall;
-                stone.Box(new Vector3(l.x, h * 0.5f, l.y), new Vector3(0.8f, h, 0.5f), new Vector3(0f, yaw, 0f), StoneDark);
+                stone.Box(new Vector3(l.x, h * 0.5f, l.y), new Vector3(width, h, 0.5f), new Vector3(0f, yaw, 0f), StoneDark);
             }
         }
 

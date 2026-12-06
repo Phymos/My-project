@@ -22,6 +22,25 @@ namespace HordeSimulator.War
             public float2 Landing; // its top end: the ground cell against the wall (the man is up at wall height)
             public float2 Top;     // the wall cell he steps onto
             public int Struct;     // the wall it climbs
+            public int Lanes;      // men abreast on it (3 where there is room beside it, else 1)
+        }
+
+        /// <summary>Most men abreast on a flight (2026-12-06, Yavuz: "make the stairs a bit bigger, two or three abreast").</summary>
+        private const int MaxLanes = 3;
+
+        /// <summary>A lane of a flight: off its middle line, away from the wall.</summary>
+        private static float2 LaneOffset(Stair s, int lane)
+        {
+            if (s.Lanes <= 1) return 0f;
+            var outward = math.normalizesafe(s.Landing - s.Top);
+            return outward * (0.25f + (lane - (s.Lanes - 1) * 0.5f) * 0.45f);
+        }
+
+        /// <summary>A lane of the flight free for the next man now (-1 none).</summary>
+        private int FreeLane(int stair)
+        {
+            for (int l = 0; l < Stairs[stair].Lanes; l++) if (_stairFree[stair * MaxLanes + l] <= Time) return l;
+            return -1;
         }
 
         /// <summary>The flights up the walls (built with the walls; drawn by WarTrial).</summary>
@@ -34,7 +53,8 @@ namespace HordeSimulator.War
         /// <summary>A man of the regiment this near the foot of its flight may take it.</summary>
         private const float StairReach = 3.5f;
 
-        private float[] _stairFree;      // per flight: battle time it takes the next man
+        private float[] _stairFree;      // per flight and lane: battle time it takes the next man
+        private int[] _flightLane;
         private int[] _flight;           // per man: the flight he is on (-1 none)
         private bool[] _flightUp;
         private float[] _flightT;        // 0..1 up (or down) the flight
@@ -96,6 +116,7 @@ namespace HordeSimulator.War
             _flightUp = new bool[n];
             _flightT = new float[n];
             _flightPlace = new int[n];
+            _flightLane = new int[n];
             _downStair = new int[n];
             _manStair = new int[n];
             _waitAt = new float2[n];
@@ -136,7 +157,12 @@ namespace HordeSimulator.War
                             foreach (var g in Structures)
                                 if (g.Kind == Fortification.Gate && math.distancesq(g.Center, stair.Top) < 8f * 8f) nearGate = true;
                             if (nearGate) continue;
-                            bool roomy = true;
+                            // room for a wide flight: a second row of open ground beside the first
+                            bool wide = true;
+                            for (int k = 0; k <= StairRun && wide; k++)
+                                wide = StairGround(gx + nrm.x + a.x * k, gz + nrm.y + a.y * k);
+                            stair.Lanes = wide ? MaxLanes : 1;
+                            bool roomy = wide;
                             for (int dz = -1; dz <= 1 && roomy; dz++)
                             for (int dx = -1; dx <= 1 && roomy; dx++)
                                 roomy = StairGround((int)foot.x + dx, (int)foot.y + dz);
@@ -153,7 +179,7 @@ namespace HordeSimulator.War
                     if (math.distancesq(s.Top, c.Top) < StairEvery * StairEvery) { far = false; break; }
                 if (far) Stairs.Add(c);
             }
-            _stairFree = new float[Stairs.Count];
+            _stairFree = new float[Stairs.Count * MaxLanes];
         }
 
         private bool StairGround(int x, int z)
@@ -404,8 +430,9 @@ namespace HordeSimulator.War
             var s = Stairs[stair];
             var away = math.normalizesafe(s.Foot - s.Landing, new float2(0f, 1f));
             var side = new float2(away.y, -away.x);
-            int row = math.min(n / 4, 6);
-            var p = s.Foot + away * (0.6f + row * 0.5f) + side * ((n % 4) - 1.5f) * 0.5f;
+            int per = s.Lanes <= 1 ? 3 : 4;
+            int row = math.min(n / per, 6);
+            var p = s.Foot + LaneOffset(s, 1) + away * (0.6f + row * 0.5f) + side * ((n % per) - (per - 1) * 0.5f) * 0.45f;
             return Walkable(p) ? p : s.Foot;
         }
 
@@ -477,7 +504,7 @@ namespace HordeSimulator.War
                 {
                     _flightT[i] += dt / math.max(0.05f, ClimbTime);
                     float t = math.saturate(_flightT[i]);
-                    Pos[i] = _flightUp[i] ? math.lerp(s.Foot, s.Landing, t) : math.lerp(s.Landing, s.Foot, t);
+                    Pos[i] = (_flightUp[i] ? math.lerp(s.Foot, s.Landing, t) : math.lerp(s.Landing, s.Foot, t)) + LaneOffset(s, _flightLane[i]);
                     Vel[i] = 0f;
                     done = _flightT[i] >= 1f;
                     if (done && _flightUp[i])
@@ -507,11 +534,12 @@ namespace HordeSimulator.War
                 if (Alive[i] == 0 || OnWall[i] == 0 || k < 0) { _downStair[i] = -1; _descending.RemoveAt(q--); continue; }
                 var s = Stairs[k];
                 Slot[i] = s.Top;
-                if (_stairFree[k] > Time || math.distancesq(Pos[i], s.Top) > 0.8f * 0.8f) continue;
+                int downLane = FreeLane(k);
+                if (downLane < 0 || math.distancesq(Pos[i], s.Top) > 0.8f * 0.8f) continue;
                 if (_wallWalk[CellOf(s.Top)] == 0) { int other = NearestStair(Pos[i]); if (other >= 0) _downStair[i] = other; continue; }
-                _stairFree[k] = Time + StairGap;
+                _stairFree[k * MaxLanes + downLane] = Time + StairGap;
                 OnWall[i] = 0;
-                StartFlight(i, k, false, 0);
+                StartFlight(i, k, false, 0, downLane);
                 _downStair[i] = -1;
                 _descending.RemoveAt(q--);
             }
@@ -545,9 +573,11 @@ namespace HordeSimulator.War
                         foreach (int i in r.Members) if (_manStair[i] == fq.Stair) _manStair[i] = -1;
                         continue;
                     }
-                    if (_stairFree[fq.Stair] > Time) continue;
                     var s = Stairs[fq.Stair];
                     if (_wallWalk[CellOf(s.Top)] == 0) continue;
+                    // a man onto each free lane (two or three abreast)
+                    for (int lane = FreeLane(fq.Stair); lane >= 0 && fq.Places.Count > 0; lane = FreeLane(fq.Stair))
+                    {
                     int best = -1, called = 0, far = -1;
                     float bd = StairReach * StairReach, fd = float.MaxValue;
                     foreach (int i in r.Members)
@@ -562,23 +592,25 @@ namespace HordeSimulator.War
                         if (_manStair[i] < 0 && d < fd) { fd = d; far = i; }
                     }
                     // nobody at the foot: the ranks behind are called up to it (a few at a time)
-                    if (best < 0 && far >= 0 && called < 4)
+                    if (best < 0 && far >= 0 && called < 4 * s.Lanes)
                     {
                         _manStair[far] = fq.Stair;
                         _waitAt[far] = Slot[far] = WaitSpot(fq.Stair, called);
                     }
-                    if (best < 0) continue;
-                    _stairFree[fq.Stair] = Time + StairGap;
+                    if (best < 0) break;
+                    _stairFree[fq.Stair * MaxLanes + lane] = Time + StairGap;
                     _manStair[best] = -1;
                     fq.Since = Time;
-                    StartFlight(best, fq.Stair, true, fq.Places[0]);
+                    StartFlight(best, fq.Stair, true, fq.Places[0], lane);
                     fq.Places.RemoveAt(0);
+                    }
                 }
             }
         }
 
-        private void StartFlight(int i, int stair, bool up, int place)
+        private void StartFlight(int i, int stair, bool up, int place, int lane)
         {
+            _flightLane[i] = lane;
             _flight[i] = stair;
             _flightUp[i] = up;
             _flightT[i] = 0f;
