@@ -110,7 +110,7 @@ Moral ve ikmal sonra gelecek. Geri çekilme (R) moralle birlikte ordu başına b
     - Şehir modunda mahalle işgücü.
 
 ### M3 — Rothenburg senaryosu
-- [ ] Yarı senaryolu saldıran (tarihi kuşatma), sabit seviye.
+- [x] Yarı senaryolu saldıran (tarihi kuşatma): evre evre plan (2026-12-06). Sabit seviye hâlâ yok.
 - [x] **Savunan YZ** (yalnızca askerler; `WarSim.DefenseAi.cs`, ayarlar `DefenseRules.cs`)
   - **Başlangıç dizilişi:** savaş başlarken savunanın askerleri, kimin yönettiğinden bağımsız olarak bir kez bu düzene göre diziliyor (`ArrangeDefense`). Oyuncu savunuyorsa bu yalnızca başlangıç; sonra bölükleri oyuncu yönetiyor. Savunan YZ'yi izlemek için "Saldır" düğmesiyle saldıran tarafa geçmek gerekiyor.
   - Senaryoya bağlı: `DefensePlan` şehrin ortasını, beklenen kapıyı, yedeğin yerini, dışarı çıkış iznini ve huyu söylüyor. Rothenburg'da plan saldırılan kapıdan kuruluyor, huy her maçta rastgele.
@@ -252,8 +252,16 @@ Yavuz: "gerçek hayatta saldıran mı savunan mı çok olur, ona göre dengeleye
   YZ savunması kıl payı kaybediyor, boş duran açık ara kaybediyor; milis, yağ, barikat ve haykırışla iyi oynayan kazanabilmeli (Yavuz süvariyle üstten girip kazandı).
 - Açık: yağın akışı ekran görüntüsünde hiç yakalanmadı (1,6 sn sürüyor). İki yanı da şehir olan iç kapılarda (`GateOutside` dış taraf bulamıyor) leke kapının altına düşüyor. Ses yok. Kısayol grupları (1–9) sonraya.
 
+### Toplanma noktası ve tarihi kuşatma planı (2026-12-06, gece)
+- [x] **Toplanma noktası** (`WarSim.Rally`, `WarTrial.Rally`): T imleçteki yere tarafın toplanma noktasını koyuyor (üstünde yine T: kaldırır). Kırılan bölükler başlangıç yerlerine değil oraya koşuyor; vardıklarında moral iki kat hızlı geliyor ve 0,3'te (komutanın yanındaki gibi) toparlanıp orada duruyorlar. Nokta varken yolda toparlanmıyorlar (yalnızca orada ya da komutanın yanında). Yerde tarafın renginde direkli sancak, üstünde "Toplanma noktası" etiketi. YZ'nin noktası yok.
+- [x] **Saldıran YZ evre evre kuşatıyor** (`WarSim.SiegePlan`; M3'ün "yarı senaryolu saldıran"ı): 1) **Dövme** (`BombardTime` 90 sn): mancınıklar atıyor, ordu ok menzili dışında bekliyor; 2) **Kuleler** (en çok `TowersTime` 80 sn ya da bir kule yanaşana dek): kuleler ve binecek bölük yola çıkıyor; 3) **Koçbaşı**: koç kapıya gidiyor, piyade arkasında toplanıyor; 4) **Genel hücum**: kapı ya da bir sur yıkılınca (ya da koç ölünce) herkes saldırıyor (eski YZ). Sur yıkılırsa ara evreler atlanıyor; eksik makine (kule yok) evreyi atlatıyor. Her evre uyarı olarak çıkıyor ("Düşman: …", kırmızı, haber satırında); sol panelde "Düşman: kuleler surlara yanaşıyor (sırada koçbaşı)". Açık alan savaşında plan yok.
+  - Rothenburg YZ-YZ: dövme 60. sn, kuleler 151, koç 232, genel hücum 252 (kapı kırıldı).
+- [x] **YZ takılması ölçüldü**: tarafların düşünme turu ölçülüyor (`AiMs`, `AiMsMax`). Rothenburg YZ-YZ, 400 sn: en uzun tur savunanda 21 ms, saldıranda 26 ms. Eski ~170 ms'lik takılma artık yok (sonradan gelen değişikliklerle gitmiş); iş gerekmedi.
+- Testler 81/81 (yeni: toplanma noktasına koşup orada toparlanma, kuşatma planının sırası).
+- Açık: planlı saldırı daha etkili; YZ-YZ ölçümünde şehir 406. sn'de 1285'e 6261 gerideydi (önce kıl payı kaybediyordu). Denge sonraki iş. Oyuncu hiçbir şey yapmazsa ilk ~3 dakika durgun geçiyor (mancınık, surda adam yoksa kimseyi öldürmüyor).
+
 ### Sonra
-- [ ] Moral: Cesur/Ürkek'in bölük moraline etkisi, oyuncunun toplanma noktası, seviyeli bölüklerin daha dayanıklı olması.
+- [ ] Moral: Cesur/Ürkek'in bölük moraline etkisi, ~~oyuncunun toplanma noktası~~ (yapıldı), seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.
 - [ ] Serbest mod (şehir seçimi, mahalleler, takviye).
 - [ ] Çevrim içi (belki).
@@ -289,6 +297,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | K | Seçili askeri komutan yap (etrafında 12 kişilik muhafız birliği kurulur) |
 | C | Komutanın muhafızını seç, kamera onu izlesin (tekrar: bırak) |
 | R (ya da alt çubuktaki ilk düğme) | **Özel hamle**: ne yapacağı seçili olana göre değişir. Okçu: "şimdi ateş!" (hepsi birden, oklar ×1,6; 30 sn'de bir). Komutan muhafızı: haykırış (18 hücre içindeki bölüklere +0,25 moral, kaçanlar durur; dakikada bir). Piyade + imleç sokakta / gedikte: barikat (~12 sn). Seçili kendi kapın: kaynar yağ (kapıda adamın olmalı; 45 sn'de bir). Karışık seçimde her bölük kendi hamlesini yapar. Düğme hamlenin adını ve bekleme süresini gösterir; barikat yer istediği için yalnızca tuşla, imleçle yapılır. |
+| T | İmleçteki yere toplanma noktası (kaçanlar oraya koşar, orada çabuk toparlanır); üstüne yine T: kaldır |
 | J / uyarıya tık | Kamerayı son uyarının yerine götür |
 | Boşluk | Duraklat |
 | F2 | Harita düzenleyici |
@@ -364,7 +373,7 @@ Temel ölçüler:
 
 - **Büyük ordular** (`WarTrial.Armies.cs`): taraf başına 5000 asker (`ArmyMen`; 10000 ile denendi, editörde ağır), ~400 kişilik bölükler (`RegimentMen`), %30 mızraklı, %30 kalkanlı, %25 okçu, %15 atlı; saldıranın 1 koçbaşı, 2 kulesi, 2 mancınığı var. Bölük yeri bulunamazsa aralıklar daralıyor, yine olmazsa sıra sıra diziliş.
   - Performans (640×640, 20000 asker, editörde): adım ortalama ~22 ms (önceden ~148 ms). Burst işlerinde güvenlik denetimi kapalı (`DisableSafetyChecks`); hareket ve saldırıdaki yol haritaları adım sonunda tüm çekirdeklerde birlikte hesaplanıyor (`WarSim.Fields.cs`); saldırı hedefi 2 hücreden az kıpırdadıysa harita yenilenmiyor.
-  - Hâlâ 1,5 sn'de bir YZ turunda ~170 ms takılma var: yürüme emirleri yolu hemen planladığı için haritayı sırayla hesaplıyor. Gerekirse sonraki iş.
+  - ~~1,5 sn'de bir YZ turunda ~170 ms takılma~~: 2026-12-06 ölçümünde en uzun tur 26 ms, takılma yok (`AiMsMax`).
   - Bölük başına iki tam harita tutuluyor: ~60 bölükte ~200 MB bellek.
   - Çizim (`WarTrial.DrawFast.cs`): askerler tek turda görünüme göre kovalara ayrılıyor (eskiden 16 tur); yalnızca kameranın yerde gördüğü alan (+8 hücre) çiziliyor; görünürde 4000'den çok asker varsa gölge düşürmüyorlar; cesetlerin konumu bir kez hesaplanıp saklanıyor.
   - Bir karede en çok 3 simülasyon adımı (`MaxStepsPerFrame`): yük ağırsa savaş yavaşlıyor, kare hızı çökmüyor.
