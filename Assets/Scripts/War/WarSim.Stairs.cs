@@ -200,6 +200,7 @@ namespace HordeSimulator.War
         private void BuildWallGraph()
         {
             _wallGraphDirty = false;
+            _reserve.Clear(); // the ground by the feet may have changed (rubble)
             int S = math.max(1, Structures.Count);
             if (!_cellStruct.IsCreated)
             {
@@ -311,7 +312,7 @@ namespace HordeSimulator.War
                 {
                     if (s.SlotOwner[k] >= 0 || _wallWalk[CellOf(s.Slots[k])] == 0) continue;
                     float d = math.distance(s.Slots[k], r.WallAt);
-                    if (d < 45f) free.Add((s.Id, k, d));
+                    if (d < 70f) free.Add((s.Id, k, d)); // (a big regiment lines a long stretch)
                 }
             }
             free.Sort((a, b) => a.d != b.d ? a.d.CompareTo(b.d) : (a.s * 65536 + a.k).CompareTo(b.s * 65536 + b.k));
@@ -402,7 +403,7 @@ namespace HordeSimulator.War
                     {
                         if (Alive[i] == 0 || OnWall[i] == 1 || _flight[i] >= 0 || _manStair[i] >= 0) continue;
                         float d = math.distancesq(Pos[i], foot);
-                        if (d < bd) { bd = d; best = i; }
+                        if (d < bd && WalksOver(i, fq.Stair, n)) { bd = d; best = i; }
                     }
                     if (best < 0) break;
                     _manStair[best] = fq.Stair;
@@ -433,7 +434,70 @@ namespace HordeSimulator.War
             int per = s.Lanes <= 1 ? 3 : 4;
             int row = math.min(n / per, 6);
             var p = s.Foot + LaneOffset(s, 1) + away * (0.6f + row * 0.5f) + side * ((n % per) - (per - 1) * 0.5f) * 0.45f;
-            return Walkable(p) ? p : s.Foot;
+            return Walkable(p) ? p : SnapWalkable(p);
+        }
+
+        /// <summary>Per flight: places on the ground nearest its foot, the nearest first (four to a cell).</summary>
+        private readonly Dictionary<int, List<float2>> _reserve = new Dictionary<int, List<float2>>();
+
+        /// <summary>
+        /// Where the n-th man of a regiment left below its flight stands: the open ground nearest its foot, filled
+        /// outwards cell by cell (round a house, up an alley: never two men on one spot, wherever the foot is).
+        /// </summary>
+        private float2 ReserveSpot(int stair, int n)
+        {
+            if (!_reserve.TryGetValue(stair, out var spots)) _reserve[stair] = spots = new List<float2>();
+            if (n >= spots.Count) FillReserve(Stairs[stair], spots, n + 1);
+            return spots[math.min(n, spots.Count - 1)];
+        }
+
+        private void FillReserve(Stair s, List<float2> spots, int want)
+        {
+            spots.Clear();
+            want = math.max(want, 64);
+            int start = CellOf(s.Foot);
+            bool town = TownSide == null || TownSide[start];
+            var seen = new HashSet<int> { start };
+            var queue = new Queue<int>();
+            queue.Enqueue(start);
+            while (queue.Count > 0 && spots.Count < want)
+            {
+                int c = queue.Dequeue();
+                int x = c % W, z = c / W;
+                // the landing's row up against the wall stays clear for the men stepping off the flight
+                if (c != CellOf(s.Landing))
+                    for (int q = 0; q < 4; q++)
+                        spots.Add(new float2(x + 0.25f + (q & 1) * 0.5f, z + 0.25f + (q >> 1) * 0.5f));
+                for (int d = 0; d < 4; d++)
+                {
+                    int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), nz = z + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                    if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
+                    int nc = nz * W + nx;
+                    if (seen.Contains(nc) || !Walkable(nx, nz) || _wallWalk[nc] == 1) continue;
+                    if (TownSide != null && TownSide[nc] != town) continue;
+                    seen.Add(nc);
+                    queue.Enqueue(nc);
+                }
+            }
+            if (spots.Count == 0) spots.Add(s.Foot);
+        }
+
+        /// <summary>A straight walk on open ground from a to b (the way MoveJob takes a man to a place he can see).</summary>
+        private bool GroundSight(float2 a, float2 b)
+        {
+            float len = math.distance(a, b);
+            var d = (b - a) / math.max(len, 1e-4f);
+            for (float t = 0.4f; t < len; t += 0.4f)
+                if (!Walkable(a + d * t)) return false;
+            return true;
+        }
+
+        /// <summary>Whether man i can walk straight over to the n-th waiting spot of a flight (in legs of 16).</summary>
+        private bool WalksOver(int i, int stair, int n)
+        {
+            var to = WaitSpot(stair, n) - Pos[i];
+            float l = math.length(to);
+            return GroundSight(Pos[i], l > 16f ? Pos[i] + to / l * 16f : Pos[i] + to);
         }
 
         /// <summary>The regiment is not going up any more: its flights given up, its men below back in its ranks.</summary>
@@ -558,12 +622,21 @@ namespace HordeSimulator.War
                         if (fq.Stair == _manStair[i]) { _waitAt[i] = WaitSpot(fq.Stair, fq.Waiting++); break; }
                     var to = _waitAt[i] - Pos[i];
                     float l = math.length(to);
-                    Slot[i] = l > 16f ? Pos[i] + to / l * 16f : _waitAt[i];
+                    var leg = l > 16f ? Pos[i] + to / l * 16f : _waitAt[i];
+                    // a house or a corner in the way (the regiment's road map would only lead him back to its own
+                    // flight, where he would stand in the crowd at its foot): back to the ranks
+                    if (!GroundSight(Pos[i], leg)) { _manStair[i] = -1; continue; }
+                    Slot[i] = leg;
                 }
                 for (int f = 0; f < queues.Count; f++)
                 {
                     var fq = queues[f];
-                    if (fq.Places.Count == 0) continue;
+                    if (fq.Places.Count == 0)
+                    {
+                        // nothing more up there by this flight: the men still sent to it go back to the ranks
+                        foreach (int i in r.Members) if (_manStair[i] == fq.Stair && _flight[i] < 0) _manStair[i] = -1;
+                        continue;
+                    }
                     if (f > 0 && Time - fq.Since > FlightGiveUp)
                     {
                         // nobody got to this one (houses in the way, the men killed): its places to the regiment's own
@@ -589,7 +662,7 @@ namespace HordeSimulator.War
                         if (_manStair[i] == fq.Stair) called++;
                         float d = math.distancesq(Pos[i], s.Foot);
                         if (d < bd) { bd = d; best = i; }
-                        if (_manStair[i] < 0 && d < fd) { fd = d; far = i; }
+                        if (_manStair[i] < 0 && d < fd && WalksOver(i, fq.Stair, called)) { fd = d; far = i; }
                     }
                     // nobody at the foot: the ranks behind are called up to it (a few at a time)
                     if (best < 0 && far >= 0 && called < 4 * s.Lanes)

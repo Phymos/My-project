@@ -1473,10 +1473,15 @@ namespace HordeSimulator.War
         private void AssignSlots(Regiment r)
         {
             var st = UnitStats.For(r.Type);
-            var right = new float2(r.Facing.y, -r.Facing.x);
+            var anchor = r.Anchor;
+            var facing = r.Facing;
             int files = math.max(1, math.min(r.FilesNow, math.max(1, r.Alive)));
-            int k = 0;
             bool snake = r.Snake && r.Trail.Count > 1;
+            // the men left below a regiment on the wall (no room up there, or waiting their turn): on the open
+            // ground nearest the foot of its flight, ready to go up when a place frees (WarSim.Stairs)
+            bool below = r.Climbed && r.Stair >= 0 && r.Stair < Stairs.Count;
+            var right = new float2(facing.y, -facing.x);
+            int k = 0;
             // walking the trail: the segment the current rank stands on, and the length up to its start
             int seg = 0;
             float segStart = 0f;
@@ -1488,6 +1493,12 @@ namespace HordeSimulator.War
                 int inRank = math.min(files, r.Alive - rank * files);
                 float x = (file - (inRank - 1) * 0.5f) * st.Spacing;
                 float2 s;
+                if (below)
+                {
+                    Slot[i] = ReserveSpot(r.Stair, k);
+                    k++;
+                    continue;
+                }
                 if (snake)
                 {
                     // the rank stands across the way the head came, this far back along it
@@ -1505,15 +1516,15 @@ namespace HordeSimulator.War
                     var side = new float2(fwd.y, -fwd.x);
                     s = at + side * x;
                 }
-                else s = r.Anchor + right * x - r.Facing * (rank * st.Spacing + 0.25f);
+                else s = anchor + right * x - facing * (rank * st.Spacing + 0.25f);
                 if (!Walkable(s))
                 {
                     // pull the slot towards the anchor line until it is on open ground
-                    for (int t = 1; t <= 6 && !Walkable(s); t++) s = math.lerp(s, r.Anchor - r.Facing * (rank * st.Spacing + 0.4f), t / 6f);
+                    for (int t = 1; t <= 6 && !Walkable(s); t++) s = math.lerp(s, anchor - facing * (rank * st.Spacing + 0.4f), t / 6f);
                     if (!Walkable(s)) s = SnapWalkable(s);
                 }
                 // a slot the regiment cannot walk to (a closed courtyard behind a facade) goes back to the column
-                if (!Reachable(r, s)) s = SnapReachable(r, r.Anchor - r.Facing * (rank * st.Spacing + 0.25f));
+                if (!Reachable(r, s)) s = SnapReachable(r, anchor - facing * (rank * st.Spacing + 0.25f));
                 Slot[i] = s;
                 k++;
             }
