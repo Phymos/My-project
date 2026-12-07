@@ -115,18 +115,33 @@ namespace HordeSimulator.War
         {
             public override string Id => "gate";
             public override string Name => "Kapıyı onar";
-            public override string Help => "Kırılan kapıyı kalaslarla yeniden kapatır (eskisinin %60'ı).";
+            public override string Help => "Kırık kapıyı kalaslarla yeniden kapatır (gücünün %60'ı); hırpalanmış kapıyı güçlendirir (+%40).";
             public override bool Town => true;
-            public override bool Available(WarSim s, int team)
+            public override bool Available(WarSim s, int team) => GateToMend(s, team) != null;
+            private static Structure GateToMend(WarSim s, int team)
             {
-                foreach (var st in s.Structures) if (st.Kind == Fortification.Gate && st.Broken && st.Team == team) return true;
-                return false;
+                Structure worst = null;
+                foreach (var st in s.Structures)
+                {
+                    if (st.Kind != Fortification.Gate || st.Team != team || st.Inner) continue;
+                    if (st.Broken) return st;
+                    if (st.Hp < st.MaxHp * 0.7f && (worst == null || st.Hp < worst.Hp)) worst = st;
+                }
+                return worst;
             }
             public override void Resolve(WarSim s, int team, List<string> foe, ref Random rng)
             {
-                var g = s.RebuildGate();
-                s.Tell(team, g != null ? "Kırık kapı kalaslarla yeniden kapatıldı." : "Kapı onarılamadı.", g == null);
-                if (g != null) s.Tell(1 - team, "Kırdığımız kapı gece yeniden kapatılmış.", true);
+                var g = GateToMend(s, team);
+                if (g == null) return;
+                if (!g.Broken)
+                {
+                    g.Hp = math.min(g.MaxHp, g.Hp + g.MaxHp * 0.4f);
+                    s.Tell(team, $"Kapı gece güçlendirildi (%{(int)(g.Hp / g.MaxHp * 100f)}).");
+                    return;
+                }
+                var done = s.RebuildGate();
+                s.Tell(team, done != null ? "Kırık kapı kalaslarla yeniden kapatıldı." : "Kapı onarılamadı.", done == null);
+                if (done != null) s.Tell(1 - team, "Kırdığımız kapı gece yeniden kapatılmış.", true);
             }
         }
 

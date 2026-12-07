@@ -108,7 +108,7 @@ namespace HordeSimulator.War
         {
             int team = _player;
             bool town = team == _sim.TownTeam;
-            var r = new Rect(sw * 0.5f - 300f, sh * 0.5f - 260f, 600f, 520f);
+            var r = new Rect(sw * 0.5f - 300f, math.max(330f, sh * 0.5f - 200f), 600f, 520f); // (below the alerts)
             Remember(r);
             GUI.Box(r, GUIContent.none, _box);
             GUILayout.BeginArea(new Rect(r.x + 18f, r.y + 12f, r.width - 36f, r.height - 24f));
@@ -159,13 +159,26 @@ namespace HordeSimulator.War
             if (_sim.Over(out _winner)) _over = true;
         }
 
+        private void AutoNight()
+        {
+            if (_sim.SiegeDays && _sim.Night && !_over && _sim.AiTeam[0] && _sim.AiTeam[1]) EndNight();
+        }
+
+        /// <summary>Dev: the siege preset for the next battle (-1: a single battle).</summary>
+        public static void DevSiege(int preset, float dayLength = -1f)
+        {
+            _siegePreset = math.clamp(preset, -1, 2);
+            _siegeSetup = _siegePreset < 0 ? null : SiegeSettings.Presets()[_siegePreset];
+            if (_siegeSetup != null && dayLength > 0f) _siegeSetup.DayLength = dayLength;
+        }
+
         private void MorningNews(float sw)
         {
             var lines = new List<string>();
             foreach (var n in _sim.News)
                 if (n.Team < 0 || n.Team == _player) lines.Add((n.Bad ? "<color=#ff9a8a>• " : "• ") + n.Text + (n.Bad ? "</color>" : ""));
             if (lines.Count == 0) return;
-            var r = new Rect(sw * 0.5f - 280f, 70f, 560f, 40f + lines.Count * 24f);
+            var r = new Rect(sw - 572f, 220f, 560f, 44f + lines.Count * 26f); // (under the town panel, clear of the alerts)
             Remember(r);
             GUI.Box(r, GUIContent.none, _box);
             GUILayout.BeginArea(new Rect(r.x + 14f, r.y + 8f, r.width - 28f, r.height - 16f));

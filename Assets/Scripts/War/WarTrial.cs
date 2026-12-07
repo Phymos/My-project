@@ -110,6 +110,7 @@ namespace HordeSimulator.War
                     dt -= step;
                 }
                 if (_sim.Over(out _winner)) _over = true;
+                AutoNight(); // both sides on the AI: no one to choose the night's work (WarTrial.SiegeDays)
                 GatesBroken();
                 StonesLanded();
                 WorksChanged();

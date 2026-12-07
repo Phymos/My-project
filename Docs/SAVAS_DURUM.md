@@ -294,6 +294,20 @@ Yavuz "daha stratejik bir şey lazım" dedi. Plan sırası: **1) görüş + alda
 - Testler 84/84 (yeni: sur şehri gizliyor, kapı kulesi dışarıyı görüyor, YZ görmediğine gitmiyor; koru içindekiler ancak yaklaşınca görünüyor).
 - YZ-YZ: şehir 584. sn'de teslim oldu. Savunanın baskını bu kez koçbaşını yaktı.
 - [x] **Aldatma / sahte saldırı** (`WarSim.Feint.cs`, 2026-12-08; Yavuz: "her seferinde yapmasın, her seferinde aynı yere yapmasın"): saldıran YZ savaşların ~%55'inde (`FeintChance`) yayanın ~%30'unu başka bir dış kapıya ya da gerçek kapıdan ≥70 hücre uzak bir sur parçasına yollar; ok menzilinin hemen dışında, surun tam karşısında görünür biçimde durur. Yer ve zaman `BattleSeed`'den (oyun her savaşta yenisini verir): her savaş farklı, aynı tohum aynı. En çok 200 adım yürünecek yer seçilir. Vardıktan en az 45 sn sonra, koçbaşı 20–60 sn çalışınca, genel hücumda, %40 kayıpta ya da 260 sn'de biter; birlikler gerçek kapıya döner. Savunan YZ onları gördüğü için (sis) tehdit sayar ve oraya adam kaydırır. Haritaya özel hiçbir şey yok: kapılar/surlar yapı listesinden, yollar yol bulmadan. Testler: `FeintTests` (her savaş değil + farklı yerler; doğuya yürür, şehir oraya adam yollar).
+- [x] **Uzun kuşatma (kuşatma günleri)** (`WarSim.SiegeDays.cs`, `WarSim.Night.cs`, ekranda `WarTrial.SiegeDays.cs`; 2026-12-08). Başlangıç ekranında "Tek savaş ▸" düğmesi Kısa (2 gün × 6 dk), Klasik (3 × 7 dk) ve Uzun (5 × 8 dk) arasında döner; "Ayarla" ile gün, gündüz süresi, erzak, yardım ordusu (var/yok, günü) elle değişir.
+  - Aynı `WarSim` günler boyu sürer: ölüler, gedikler, yanan makineler kalır.
+  - Gün, güneş batınca (`DayLength`) ya da saldıran o günün sabahki ayakta yayasının %45'ini yitirip çekilince biter. Sim gece durur, iki tarafın emirlerini bekler (`Morning`).
+  - Sabah: saldıranlar ilk günkü ordugâh yerlerine, şehrin dışarıdaki askerleri içeri döner; moral yerine gelir; dış kapılar kapanır; saldıran YZ planı (kapı, dövme, sahte saldırı) yeniden kurar; 25 sn sakin bekler.
+  - **Gece işleri modüler:** her iş bir `NightAction` sınıfı (ad, taraf, ekip, şart, olasılık, sonuç). Yenisi `NightActions` listesine bir sınıf eklemektir. Taraf başına 3 ekip.
+    - Şehir: gediği ör (taştan zayıf), kapıyı onar (kırık: %60 ile kapanır; hırpalanmış: +%40), karşı lağım (%60), gece baskını (makine yakar; %50, devriye varsa %25), haberci (yardımı bir gün erken getirir; %65 / %35), yarım pay.
+    - Ordugâh: devriye, sahte saldırı planla, kuşatma makinesi yap (2 ekip), lağım kaz (2 gece; şehir ilk gece sesini duyar; sur 10 parça çöker), erzak topla (%75, +1,5 gece).
+  - İki taraf gizli seçer, sonuçlar birlikte ve savaşın tohumundan çözülür (online'a uygun). YZ tarafları için `NightAi`.
+  - **Erzak:** her gece biri gider (yarım payda yarım). Şehrin biterse ertesi gün moral %60'tan başlar; bir gece daha giderse şehir teslim olur. Ordugâhınki biterse kuşatma kalkar.
+  - **Yardım ordusu:** Build'den önce eklenir, savaşın dışında bekler (`Parked`). Günü gelince öğleye doğru ordugâhın arkasındaki harita kenarından çıkar, kendi basit aklıyla en yakın düşmana saldırır (şehrin YZ'si ona dokunmaz). Gün sonunda saldıranın yarısından güçlüyse kuşatma kalkar.
+  - **Bitiş:** son güneş batışına dayanan ya da yardımı gelen şehir kazanır; saldıranlar ilk ordunun %30'una düşerse kuşatma kalkar. Şehir düşer, teslim olur ya da aç kalırsa saldıran kazanır.
+  - Testler: `SiegeDaysTests` (lağım suru yıkar, şehir örer, koçbaşı ordugâha döner; baskın makine yakar, ordugâh yeniden yapar; açlıkla teslim; son güne dayanınca zafer; yardım gününde gelir ve saldırır).
+  - Rothenburg YZ-YZ deneme (Klasik, 300 sn gün): 1. gece haberci yakalandı, lağım başladı, erzak toplandı. 3. gün yardım geldi, gün sonunda kuşatma kalktı (kayıp 2494 / 4459).
+  - Açık: ilk günler kısa gündüzde koçbaşı ancak gün sonuna doğru kapıya varıyor (90 sn dövme + 80 sn kule). Gece görsel olarak karanlık değil. Oyuncu saldıran olunca yardım ordusu uyarısı yalnızca savunan tarafta görünüyor (bilerek). Online için gece emirleri ağdan geçmeli.
 - Açık: sol paneldeki düşman toplam asker sayısı hâlâ görünüyor. Siviller sisten etkilenmiyor. Sahte saldırı oyuncuya duyurulmuyor (savunan oyuncu kendisi görüp anlamalı).
 
 ### Sonra
@@ -362,6 +376,9 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarSim.Boarding.cs` | Kuleye binme, şehrin içi (`TownSide`), saldıranın başta beklemesi (`AttackHold`) |
 | `WarSim.AttackAi.cs` | Saldıran YZ: kuleye binen bölük, içeriden sur temizleme, sur yolunda ilerleme |
 | `WarSim.DefenseAi.cs` | `DefensePlan` (senaryo) ve savunan YZ: sur, kapı safı, yedek, dışarı çıkış |
+| `WarSim.SiegeDays.cs` | Uzun kuşatma: ayarlar, gün/gece, sabah toplama, erzak, yardım ordusu, onarım/diriltme yardımcıları |
+| `WarSim.Night.cs` | Modüler gece işleri (`NightAction`) ve gece YZ'si |
+| `WarTrial.SiegeDays.cs` | Kuşatma seçimi/ayar paneli, gün satırı, gece ekranı, sabah haberleri |
 | `WarSim.Feint.cs` | Saldıran YZ'nin sahte saldırısı: olup olmayacağı, yeri, zamanı, bitişi |
 | `WarSim.Vision.cs` | Görüş alanı / savaş sisi: kim neyi görüyor, son görülen yer |
 | `WarTrial.Fog.cs` | Sisin ekranı: görülmeyeni çizmeme, görülmeyen zemini karartma, "?" sancakları, korular |
