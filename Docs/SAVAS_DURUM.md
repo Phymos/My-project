@@ -266,7 +266,14 @@ Yavuz: "gerçek hayatta saldıran mı savunan mı çok olur, ona göre dengeleye
 - [x] **Okçu atışmaları**: dövme sırasında saldıranın okçuları oran gözetmeden surdaki adamlarla ok atışıyor; üçte biri düşünce geri çekiliyor.
 - [x] **Sur hasarı görüntüsü** (`WarTrial.Siegeworks`, yalnızca görüntü): taş yiyen sur ve kule hücrelerinin açık yüzlerinde kırık taş yaması, koyu çatlaklar, üstte kopuk kenar; dibinde dökülmüş taşlar. Hasar arttıkça çoğalıyor.
 - Testler 82/82 (yeni: baskına muhafız çıkıyor, ordu yerinde kalıyor, yanan mancınık duyuruluyor).
-- Açık: 90 sn'lik dövmede yalnızca ~8 sur hücresi hasar alıyor (mancınıklar menzile girmek için yürüyor, taş dağılıyor); gedik açılmıyor. Baskın elle denenmedi; YZ-YZ'de savunan YZ baskın yapmıyor.
+- Açık: 90 sn'lik dövmede yalnızca ~8 sur hücresi hasar alıyor (mancınıklar menzile girmek için yürüyor, taş dağılıyor); gedik açılmıyor. Baskın elle denenmedi; savunan YZ'nin baskını için aşağıya bak.
+
+### Savunan YZ araçları kullanıyor (2026-12-07)
+- [x] **Baskın**: savunan YZ'nin süvarisi de mancınıklara çıkıyor (`SortieRange` 70→110; süvari için cesaret eşiği yarı). Kapı baskın için açılınca saldıran artık bunu "gedik" sayıp genel hücuma geçmiyor (yalnızca kırık kapı sayılıyor).
+- [x] **Barikat** (`WarSim.DefenseTools.cs`): her gediğe, ve dayanamayan kapının arkasına, 45 hücre içindeki boşta bir piyade bölüğü barikat kuruyor (8 sn'de bir, orada yoksa).
+- [x] **Halkı silahlandırma**: düşman şehre girince ya da ayaktaki asker başlangıcın %60'ına inince, kavgaya en yakın sığınağın halkı silahlanıyor (15 sn'de bir sığınak); "…: halk silahlandı" uyarısı.
+- YZ-YZ Rothenburg (589 sn, şehir teslim oldu): baskın 106. sn'de çıktı, 119/160 ile döndü, mancınık yakamadı (kapı önündeki bekleyen piyadeye takıldı). 4 barikat, 8 milis bölüğü (520 kişi). YZ düşünme en çok ~42 ms. Testler 82/82.
+- Açık: baskın mancınıklara ulaşamıyor; bazı piyade hâlâ mancınıklara 15 hücre yakın duruyor.
 
 ### Sonra
 - [ ] Moral: Cesur/Ürkek'in bölük moraline etkisi, ~~oyuncunun toplanma noktası~~ (yapıldı), seviyeli bölüklerin daha dayanıklı olması.
@@ -334,6 +341,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarSim.Boarding.cs` | Kuleye binme, şehrin içi (`TownSide`), saldıranın başta beklemesi (`AttackHold`) |
 | `WarSim.AttackAi.cs` | Saldıran YZ: kuleye binen bölük, içeriden sur temizleme, sur yolunda ilerleme |
 | `WarSim.DefenseAi.cs` | `DefensePlan` (senaryo) ve savunan YZ: sur, kapı safı, yedek, dışarı çıkış |
+| `WarSim.DefenseTools.cs` | Savunan YZ'nin barikat kurması ve halkı silahlandırması |
 | `WarTrial.Defense.cs` | Rothenburg'un savunma planı, kapı kanadı, O tuşu, taraf adı |
 | `WarTrial.MapEditor.cs` / `WarTrial.MapDecor.cs` | Harita düzenleyici (F2) ve elle yapılan süsün kaydı (`.decor.json`) |
 | `WarTrial.Debris.cs` | Taş çarpınca düşen parçalar (yalnızca görüntü) |

@@ -93,6 +93,8 @@ namespace HordeSimulator.War
         private const float GuardAhead = 9f, GuardReach = 35f;
         /// <summary>The foot waiting for the breach keep this far (cells) from the catapults.</summary>
         private const float EngineRoom = 24f;
+        /// <summary>Men in the catapults' guard (split off a spear regiment).</summary>
+        private const int EngineGuardMen = 150;
 
         private readonly int[] _engineGuard = { -1, -1 };
         private readonly HashSet<int> _burned = new HashSet<int>();
@@ -130,6 +132,16 @@ namespace HordeSimulator.War
                     if (d < bd) { bd = d; pick = o; }
                 }
                 if (pick == null) return false;
+                // a detachment of it, not the whole regiment (a sally of the town's few horse must stand a chance)
+                if (pick.Alive > EngineGuardMen + 40)
+                {
+                    var men = new List<int>();
+                    foreach (int i in pick.Members) if (Alive[i] == 1) men.Add(i);
+                    var at = engines;
+                    men.Sort((a, b) => math.distancesq(Pos[a], at).CompareTo(math.distancesq(Pos[b], at)));
+                    var det = Detach(pick, men.GetRange(0, EngineGuardMen));
+                    if (det != null) pick = det;
+                }
                 g = _engineGuard[team] = pick.Id;
             }
             if (r.Id != g) return false;

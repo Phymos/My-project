@@ -1841,7 +1841,7 @@ namespace HordeSimulator.War
             }
             var gate = focus != null && !Passable(focus) ? focus : null;
             bool breached = focus != null && Passable(focus);
-            StepSiegePlan(team, gate, breached); // bombard, towers, ram, storm (WarSim.SiegePlan)
+            StepSiegePlan(team, focus, focus != null && focus.Broken); // bombard, towers, ram, storm (WarSim.SiegePlan); (a gate opened for a sally is not a way in)
             var phase = Phase(team);
             bool storm = phase == SiegePhase.Storm;
 

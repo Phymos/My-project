@@ -210,14 +210,17 @@ namespace HordeSimulator.War
             bool failing = main.Gate.Broken || main.Gate.Hp < DefenseRules.SecondLineHp * main.Gate.MaxHp || RamAt(team, main.Gate);
             var reserveMid = plan.Reserve ?? main.Gate.Center + inDir *
                 (failing ? DefenseRules.LineDepth(style) + DefenseRules.SecondLineDepth : DefenseRules.ReserveDepth);
+            if (!lastStand) BarricadeAi(team, fronts, main, failing, inDir); // (WarSim.DefenseTools)
+            MilitiaAi(team, plan, main);
             var standers = new List<Regiment>();
             if (lastStand) foreach (var r in Regiments) if (IsGround(r, team)) standers.Add(r);
 
             foreach (var r in Regiments)
             {
                 if (!IsGround(r, team)) continue;
-                var role = _defRole[team][r.Id];
+                if (!_defRole[team].TryGetValue(r.Id, out var role)) continue; // new this round (a militia band): placed next round
                 if (role == DefRole.Sortie) continue;
+                if (r.BuildBarricade >= 0) continue; // throwing up a barricade (WarSim.DefenseTools)
 
                 float2 home, face;
                 float leash;
@@ -761,7 +764,9 @@ namespace HordeSimulator.War
             foreach (var r in Regiments)
             {
                 if (r.Team != team || r.Guard || r.Alive < DefenseRules.SortieMinMen || !IsGroundType(r)) continue;
-                if (!_defRole[team].TryGetValue(r.Id, out var role) || role != DefRole.Reserve || r.Alive < guards * DefenseRules.SortieOdds(style)) continue;
+                // (horse at engines: in, cut down the crews, out: half the odds will do)
+                float odds = DefenseRules.SortieOdds(style) * (r.Type == UnitType.Cavalry ? 0.5f : 1f);
+                if (!_defRole[team].TryGetValue(r.Id, out var role) || role != DefRole.Reserve || r.Alive < guards * odds) continue;
                 // horse first, then the strongest
                 if (pick == null || (r.Type == UnitType.Cavalry && pick.Type != UnitType.Cavalry) ||
                     (r.Type == pick.Type && r.Alive > pick.Alive)) pick = r;

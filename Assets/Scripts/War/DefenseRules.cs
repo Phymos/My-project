@@ -73,7 +73,7 @@ namespace HordeSimulator.War
 
         // ---- sorties
         /// <summary>A sortie goes only for an enemy engine this near (cells) the gate.</summary>
-        public const float SortieRange = 70f;
+        public const float SortieRange = 110f; // (the catapults stand ~75..90 from the gate: 2026-12-07)
         /// <summary>Enemy men this near (cells) an engine guard it.</summary>
         public const float SortieGuardRadius = 14f;
         /// <summary>The smallest regiment that rides out.</summary>
