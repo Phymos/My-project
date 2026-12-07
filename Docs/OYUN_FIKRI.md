@@ -63,6 +63,7 @@ Kural: **önce tek bir savaş keyifli olmalı.** Tek savaş keyifli değilse kam
 5. **Kontrolleri sadeleştir.** İlk adım ✅ (2026-12-06, Yavuz'un önerisi): bütün özel hamleler tek tuşta, R; ne yapacağı seçili bölüğe göre (okçu ateş, muhafız haykırış, piyade sokakta barikat, seçili kapı yağ). Alt çubukta adını ve bekleme süresini gösteren düğmesi var. Kapılar tıklanıp seçiliyor; O aç/kapa (10 sn, üstünde çubuk); ayrı çıkış komutu kalktı (kapıyı aç, gönder, kapat). 1–9 ileride kontrol grupları için boş.
 6. **Görsel deney** (eski harita / gravür görünümü, şimdikiyle yan yana). 2'den sonra herhangi bir anda.
 7. **Uzun kuşatma modu** (tek harita, kuşatma günleri), sonra **kampanya** (seviyeler, kalıcı kayıplar, şehirler arası).
+8. **Harita düzenleyici** (`Docs/specs/2026-12-08-harita-duzenleyici-plan.md`): önce veri dosyası (tarihi katman: sur, kapı, kule, hendek, başlangıç bölgeleri), Claude kabasını yazar, Yavuz F2'de düzeltir; ikinci surlu şehirle birlikte. Oyunculara açmak (Workshop) sona doğru.
 
 ---
 
