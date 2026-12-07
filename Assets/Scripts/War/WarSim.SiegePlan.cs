@@ -127,7 +127,7 @@ namespace HordeSimulator.War
                 float bd = float.MaxValue;
                 foreach (var o in Regiments)
                 {
-                    if (o.Team != team || o.Alive < 20 || o.Routing || o.Guard || UnitStats.IsEngine(o.Type) || o.Type == UnitType.Archer || o.Type == UnitType.Cavalry) continue;
+                    if (o.Team != team || o.Alive < 20 || o.Routing || o.Guard || UnitStats.IsEngine(o.Type) || o.Type == UnitType.Archer || o.Type == UnitType.Cavalry || OnFeint(o)) continue;
                     float d = math.distance(o.Centroid, engines) - (o.Type == UnitType.Spear ? 1000f : 0f);
                     if (d < bd) { bd = d; pick = o; }
                 }

@@ -55,7 +55,7 @@ namespace HordeSimulator.War
             Regiment pick = null;
             foreach (var r in Regiments)
             {
-                if (r.Team != team || r.Guard || r.Alive < BoarderMinMen || (r.Type != UnitType.Shield && r.Type != UnitType.Spear) || r.Parent >= 0) continue;
+                if (r.Team != team || r.Guard || r.Alive < BoarderMinMen || (r.Type != UnitType.Shield && r.Type != UnitType.Spear) || r.Parent >= 0 || OnFeint(r)) continue;
                 bool better = pick == null || (r.Type == UnitType.Shield && pick.Type != UnitType.Shield) ||
                               (r.Type == pick.Type && r.Alive < pick.Alive);
                 if (better) pick = r;

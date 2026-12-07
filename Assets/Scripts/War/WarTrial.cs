@@ -188,6 +188,7 @@ namespace HordeSimulator.War
             if (widened != null) for (int i = 0; i < walk.Length; i++) walk[i] |= widened[i];
             CityView.HiddenVersion++; // redraw the plain city (no safe-zone colours, the cut houses)
             _sim = new WarSim(walk, _w, _w);
+            _sim.BattleSeed = (uint)System.Environment.TickCount | 1u; // each battle its own (whether and where the AI feints)
             SetupFog(walk); // each side sees only what it can (WarTrial.Fog)
             if (forts) AddFortifications();
             Deploy(walk);

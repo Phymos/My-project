@@ -293,7 +293,8 @@ Yavuz "daha stratejik bir şey lazım" dedi. Plan sırası: **1) görüş + alda
 - Sis testlerde kapalı (`WarSim.Fog`, varsayılan false), savaşta açık. Geliştirici: `WarTrial.DevNoFog`, `DevView(team)` (o tarafın gözünden bak), `DevShotGui` (arayüzlü ekran görüntüsü).
 - Testler 84/84 (yeni: sur şehri gizliyor, kapı kulesi dışarıyı görüyor, YZ görmediğine gitmiyor; koru içindekiler ancak yaklaşınca görünüyor).
 - YZ-YZ: şehir 584. sn'de teslim oldu. Savunanın baskını bu kez koçbaşını yaktı.
-- Açık: aldatma (saldıran YZ'nin sahte saldırısı) henüz yok; oyuncu, savunan YZ'ye karşı yapabiliyor. Sol paneldeki düşman toplam asker sayısı hâlâ görünüyor. Siviller sisten etkilenmiyor.
+- [x] **Aldatma / sahte saldırı** (`WarSim.Feint.cs`, 2026-12-08; Yavuz: "her seferinde yapmasın, her seferinde aynı yere yapmasın"): saldıran YZ savaşların ~%55'inde (`FeintChance`) yayanın ~%30'unu başka bir dış kapıya ya da gerçek kapıdan ≥70 hücre uzak bir sur parçasına yollar; ok menzilinin hemen dışında, surun tam karşısında görünür biçimde durur. Yer ve zaman `BattleSeed`'den (oyun her savaşta yenisini verir): her savaş farklı, aynı tohum aynı. En çok 200 adım yürünecek yer seçilir. Vardıktan en az 45 sn sonra, koçbaşı 20–60 sn çalışınca, genel hücumda, %40 kayıpta ya da 260 sn'de biter; birlikler gerçek kapıya döner. Savunan YZ onları gördüğü için (sis) tehdit sayar ve oraya adam kaydırır. Haritaya özel hiçbir şey yok: kapılar/surlar yapı listesinden, yollar yol bulmadan. Testler: `FeintTests` (her savaş değil + farklı yerler; doğuya yürür, şehir oraya adam yollar).
+- Açık: sol paneldeki düşman toplam asker sayısı hâlâ görünüyor. Siviller sisten etkilenmiyor. Sahte saldırı oyuncuya duyurulmuyor (savunan oyuncu kendisi görüp anlamalı).
 
 ### Sonra
 - [ ] Moral: Cesur/Ürkek'in bölük moraline etkisi, ~~oyuncunun toplanma noktası~~ (yapıldı), seviyeli bölüklerin daha dayanıklı olması.
@@ -361,6 +362,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarSim.Boarding.cs` | Kuleye binme, şehrin içi (`TownSide`), saldıranın başta beklemesi (`AttackHold`) |
 | `WarSim.AttackAi.cs` | Saldıran YZ: kuleye binen bölük, içeriden sur temizleme, sur yolunda ilerleme |
 | `WarSim.DefenseAi.cs` | `DefensePlan` (senaryo) ve savunan YZ: sur, kapı safı, yedek, dışarı çıkış |
+| `WarSim.Feint.cs` | Saldıran YZ'nin sahte saldırısı: olup olmayacağı, yeri, zamanı, bitişi |
 | `WarSim.Vision.cs` | Görüş alanı / savaş sisi: kim neyi görüyor, son görülen yer |
 | `WarTrial.Fog.cs` | Sisin ekranı: görülmeyeni çizmeme, görülmeyen zemini karartma, "?" sancakları, korular |
 | `WarSim.DefenseTools.cs` | Savunan YZ'nin barikat kurması ve halkı silahlandırması |

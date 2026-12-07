@@ -1843,6 +1843,7 @@ namespace HordeSimulator.War
             var gate = focus != null && !Passable(focus) ? focus : null;
             bool breached = focus != null && Passable(focus);
             StepSiegePlan(team, focus, focus != null && focus.Broken); // bombard, towers, ram, storm (WarSim.SiegePlan); (a gate opened for a sally is not a way in)
+            StepFeint(team, gate); // some battles a part of the army makes as if to attack elsewhere (WarSim.Feint)
             var phase = Phase(team);
             bool storm = phase == SiegePhase.Storm;
 
@@ -1866,6 +1867,7 @@ namespace HordeSimulator.War
                 if (r.Team != team || r.Alive == 0 || UnitStats.IsEngine(r.Type) || r.Routing || r.Guard) continue;
                 var st = UnitStats.For(r.Type);
                 if (GuardEngines(team, r, gate)) continue; // the catapults' guard (WarSim.SiegePlan)
+                if (FeintTask(team, r)) continue; // the feint (WarSim.Feint)
                 if (r.Type != UnitType.Archer && phase >= SiegePhase.Towers && AiWallTask(team, r)) continue; // the tower's boarders, the wall clearer
                 if (r.Type != UnitType.Archer && AiBreakBarricade(r)) continue; // a barricade in the way: round it or through it
                 if (r.Type == UnitType.Archer)
