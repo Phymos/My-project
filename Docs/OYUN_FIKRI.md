@@ -44,8 +44,8 @@ Kimlik: **sürü oyunu değil, kuşatma oyunu.** Kule kurma yok; sur, kapı, ged
 
 ## 3. Açık sorular
 
-- **Savaşlar arası yapı:** (a) ayrı savaşlar ve aralarda hazırlık ekranı (Dark Omen, Ultimate General: Civil War, Bad North) mı, (b) "kuşatma günleri" mi: gündüz gerçek zamanlı saldırı, gece kısa karar ekranı (onarım, yiyecek, terfi, gece baskını), düşman da gece hazırlanır (yeni mancınık, tünel). Öneri (b). Karar kampanya adımına kadar ertelendi; Yavuz örnek oyunlara bakacak.
-- Kampanyanın sonu: kaç gün ya da dalga, ne zaman kazanılır (düşman çekilince, yardım ordusu gelince...)?
+- **Savaşlar arası yapı — karar (2026-12-08):** önce **tek haritada uzun kuşatma modu**: bir şehir seçilir, kuşatma birkaç gün sürer (gündüz gerçek zamanlı saldırı, gece kısa karar ekranı; hasar ve kayıplar günden güne kalır, düşman da gece hazırlanır). Bir maç = bir kuşatma, bu yüzden online'a da uyar (biri saldırır biri savunur). Çok şehirli kampanya sonra; tek kişilik kampanyanın biçimi (bölüm listesi, düğüm haritası, gezme) oyun oturunca düşünülecek. Konuşulan adaylar: düğüm haritası (bölgede 4–6 şehir, her tur birini kendin savunursun) ve ayrı tarihi bölümler.
+- Uzun kuşatmanın süresi açık: kaç gün, gün kaç dakika (endişe: tek haritada 1,5 saat sıkar; öneri 3 gün ≈ 40 dk, ya da oyuncu seçsin). Nasıl kazanılır: yardım ordusu gelene kadar dayanmak / düşmanın kuşatmayı kaldırması / şehrin düşmesi ya da teslimi.
 - Tek kişilikte saldıran taraf da oynanacak mı (bugünkü denemede var)?
 - Kontroller: temel emirleri 3–4'e indirmek (yürü, saldır, tut, + bir özel). Şu an çok fazla özel emir var (kuleye bin, merdiven, O ile kapı, iş modu, sığınak...). Hangileri otomatiğe/YZ'ye gider?
 - Yiyecek, halkın morali, salgın gibi kuşatma olayları olacak mı?
@@ -62,7 +62,7 @@ Kural: **önce tek bir savaş keyifli olmalı.** Tek savaş keyifli değilse kam
 4. **Oyuncuya izlemekten fazlası** (2026-12-06 kararı): yavaş ama dramatik kırılma (sallanma işareti + olay tetikler), sahada oyuncunun yönettiği bir **komutan** (yanındakini tutar, sallananı toparlar, ölürse ordu sarsılır), az sayıda **zamanlamalı hamle** (kızgın yağ, "şimdi ateş", çıkış, barikat). Surlar başta boş; oyuncu merdivenlerden kendisi çıkarır ✅. İlk sürüm ✅ (2026-12-06): sallanma + şokla kırılma, muhafızlı komutan ve haykırışı, yağ / ateş / çıkış / asker barikatı, uyarı listesi. Denge ✅ (2026-12-06): kuşatmada saldıran 9000, şehir 3200 asker + milis (tarihteki gibi ~3'e 1), surlar daha dayanıklı, şehir askerinin %85'ini yitirip düşman içerideyse teslim oluyor. Cila ✅: büyük uyarılar, çakışmayan bayraklar, F1 yardım penceresi, yağ görüntüsü. Toplanma noktası (T) ✅ ve evre evre kuşatan saldıran (dövme → kuleler → koçbaşı → genel hücum, her evre duyuruluyor) ✅ (2026-12-06). Dövme evresi doldu ✅: mancınıklar sura atıyor, muhafızlı mancınıklara çıkış baskını (yanan enkaz), okçu atışmaları, görünür sur hasarı. Sırada: denge (birkaç YZ-YZ savaşının ortalaması), ses, kısayol grupları.
 5. **Kontrolleri sadeleştir.** İlk adım ✅ (2026-12-06, Yavuz'un önerisi): bütün özel hamleler tek tuşta, R; ne yapacağı seçili bölüğe göre (okçu ateş, muhafız haykırış, piyade sokakta barikat, seçili kapı yağ). Alt çubukta adını ve bekleme süresini gösteren düğmesi var. Kapılar tıklanıp seçiliyor; O aç/kapa (10 sn, üstünde çubuk); ayrı çıkış komutu kalktı (kapıyı aç, gönder, kapat). 1–9 ileride kontrol grupları için boş.
 6. **Görsel deney** (eski harita / gravür görünümü, şimdikiyle yan yana). 2'den sonra herhangi bir anda.
-7. **Kampanya:** kuşatma günleri ya da ayrı savaşlar, seviyeler, kalıcı kayıplar.
+7. **Uzun kuşatma modu** (tek harita, kuşatma günleri), sonra **kampanya** (seviyeler, kalıcı kayıplar, şehirler arası).
 
 ---
 
