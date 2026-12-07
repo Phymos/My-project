@@ -150,7 +150,7 @@ namespace HordeSimulator.War
             float fd = GuardReach;
             foreach (var e in Regiments)
             {
-                if (e.Team == team || e.Alive == 0 || e.Climbed) continue;
+                if (e.Team == team || e.Alive == 0 || e.Climbed || Hidden(team, e)) continue;
                 float d = math.distance(e.Centroid, engines);
                 if (d < fd) { fd = d; foe = e; }
             }

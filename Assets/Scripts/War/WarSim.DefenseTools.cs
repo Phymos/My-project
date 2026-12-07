@@ -71,7 +71,7 @@ namespace HordeSimulator.War
             {
                 if (r.Team != team)
                 {
-                    if (r.Alive > 0 && !r.Routing && !UnitStats.IsEngine(r.Type) && TownSide != null && TownSide[CellOf(r.Centroid)])
+                    if (r.Alive > 0 && !r.Routing && !UnitStats.IsEngine(r.Type) && !Hidden(team, r) && TownSide != null && TownSide[CellOf(r.Centroid)])
                     {
                         inside = true;
                         trouble = r.Centroid;

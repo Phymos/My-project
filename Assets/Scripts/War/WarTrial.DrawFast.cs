@@ -102,6 +102,7 @@ namespace HordeSimulator.War
                 var type = (UnitType)typeOf[i];
                 if (UnitStats.IsEngine(type)) continue; // crews are under the shed / inside the tower / at the winch
                 var reg = _sim.Regiments[regOf[i]];
+                if (!InSight(reg)) continue; // out of our sight (WarTrial.Fog)
                 bool fighting = free[i] == 1 || reg.Engaged;
                 var look = type == UnitType.Shield ? SoldierMeshes.Look.Shield
                     : type == UnitType.Archer ? SoldierMeshes.Look.Archer

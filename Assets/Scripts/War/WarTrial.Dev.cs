@@ -38,6 +38,12 @@ namespace HordeSimulator.War
             _dev.Shots.Enqueue((path, focus, distance, pitch, yaw));
         }
 
+        /// <summary>Screenshots with the labels and panels on.</summary>
+        public static bool DevShotGui;
+
+        /// <summary>Look at the battle as this side (its fog of war, WarSim.Vision): view only, the AI stays as it is.</summary>
+        public static void DevView(int team) { var t = DevTrial; if (t != null) t._player = team; }
+
         /// <summary>Maximise (or restore) the Game view: the editor's other windows, the Scene view above all, cost a lot of frame time.</summary>
         public static void DevMaximize(bool on)
         {
@@ -215,7 +221,7 @@ namespace HordeSimulator.War
                 return;
             }
             _shotFrame++;
-            if (_shotFrame == 2) WarTrial.DevHideGui = true;
+            if (_shotFrame == 2) WarTrial.DevHideGui = !WarTrial.DevShotGui;
             if (_shotFrame == 6) ScreenCapture.CaptureScreenshot(_shot.path, 2);
             if (_shotFrame == 8) WarTrial.DevHideGui = false;
             if (_shotFrame >= 10)

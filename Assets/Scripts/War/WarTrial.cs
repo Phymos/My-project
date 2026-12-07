@@ -187,6 +187,7 @@ namespace HordeSimulator.War
             if (widened != null) for (int i = 0; i < walk.Length; i++) walk[i] |= widened[i];
             CityView.HiddenVersion++; // redraw the plain city (no safe-zone colours, the cut houses)
             _sim = new WarSim(walk, _w, _w);
+            SetupFog(walk); // each side sees only what it can (WarTrial.Fog)
             if (forts) AddFortifications();
             Deploy(walk);
             if (forts && _sim.Structures.Count > 0) SetupCivilians(walk);
@@ -1588,7 +1589,7 @@ namespace HordeSimulator.War
             // rams: the shed over the crew, the log swinging at the door
             foreach (var r in _sim.Regiments)
             {
-                if (r.Type != UnitType.Ram || r.Alive == 0) continue;
+                if (r.Type != UnitType.Ram || r.Alive == 0 || !InSight(r)) continue;
                 var f = new Vector3(r.Facing.x, 0f, r.Facing.y);
                 var rot = Quaternion.LookRotation(f);
                 // the shed's nose a little behind the front of the crew
@@ -1601,6 +1602,7 @@ namespace HordeSimulator.War
             foreach (var r in _sim.Regiments)
             {
                 if (r.Alive == 0 && !(r.Type == UnitType.SiegeTower && r.Docked)) continue;
+                if (r.Alive > 0 && !InSight(r)) continue;
                 var f = new Vector3(r.Facing.x, 0f, r.Facing.y);
                 var rot = Quaternion.LookRotation(f);
                 if (r.Type == UnitType.SiegeTower)
@@ -1838,6 +1840,7 @@ namespace HordeSimulator.War
                 {
                     if (r.Alive == 0 || Root(r) != r) continue; // a detachment is shown with its regiment
                     if (r.Watch && !r.Selected) continue;        // the town watch along the walls: no banner (there are many)
+                    if (!InSight(r)) { GhostBanner(cam, r); continue; } // out of sight: where it was last seen (WarTrial.Fog)
                     var s = cam.WorldToScreenPoint(_worldOff + new Vector3(r.Centroid.x, 3f, r.Centroid.y));
                     if (s.z <= 0f) continue;
                     int outside = 0;

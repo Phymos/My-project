@@ -74,6 +74,7 @@ namespace HordeSimulator.War
         {
             BuildCamp();
             BuildScenery(); // the country around (WarTrial.Scenery), kept clear of the camp
+            SetupCover();   // its woods hide men (WarTrial.Fog)
         }
 
         private void DestroyAmbience()

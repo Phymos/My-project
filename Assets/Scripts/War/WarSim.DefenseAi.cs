@@ -337,7 +337,7 @@ namespace HordeSimulator.War
         {
             foreach (var e in Regiments)
             {
-                if (e.Team == team || e.Alive == 0) continue;
+                if (e.Team == team || e.Alive == 0 || Hidden(team, e)) continue; // (unseen: not known to be there, WarSim.Vision)
                 if (e.Type == UnitType.Catapult) continue; // nothing to meet from inside
                 Front f = null;
                 float w = 1f;
@@ -661,7 +661,7 @@ namespace HordeSimulator.War
             float2 c = 0f;
             int n = 0;
             foreach (var r in Regiments)
-                if (r.Team != team && r.Alive > 0) { c += r.Centroid * r.Alive; n += r.Alive; }
+                if (r.Team != team && r.Alive > 0 && !Hidden(team, r)) { c += r.Centroid * r.Alive; n += r.Alive; }
             if (n > 0) c /= n;
             int best = -1;
             float bd = float.MaxValue;
@@ -783,12 +783,12 @@ namespace HordeSimulator.War
                 // enemy foot at the door: opening it would let them in
                 bool blocked = false;
                 foreach (var e in Regiments)
-                    if (e.Team != team && e.Alive > 0 && !UnitStats.IsEngine(e.Type) && math.distance(e.Centroid, gate.Center) < DefenseRules.SortieGateClear) blocked = true;
+                    if (e.Team != team && e.Alive > 0 && !UnitStats.IsEngine(e.Type) && !Hidden(team, e) && math.distance(e.Centroid, gate.Center) < DefenseRules.SortieGateClear) blocked = true;
                 if (blocked) { SortieWhy += $" g{gate.Id}:door"; continue; }
                 var outside = gate.Center - InDir(plan, gate) * 4f;
                 foreach (var e in Regiments)
                 {
-                    if (e.Team == team || e.Alive == 0 || !UnitStats.IsEngine(e.Type)) continue;
+                    if (e.Team == team || e.Alive == 0 || !UnitStats.IsEngine(e.Type) || Hidden(team, e)) continue;
                     float d = math.distance(e.Centroid, gate.Center);
                     if (d > DefenseRules.SortieRange) continue;
                     int g = EnemyMenNear(team, e.Centroid, DefenseRules.SortieGuardRadius);
@@ -824,7 +824,7 @@ namespace HordeSimulator.War
             int men = 0;
             foreach (var e in Regiments)
             {
-                if (e.Team == team || e.Alive == 0 || UnitStats.IsEngine(e.Type) || e.Climbed) continue;
+                if (e.Team == team || e.Alive == 0 || UnitStats.IsEngine(e.Type) || e.Climbed || Hidden(team, e)) continue;
                 if (SegDist(e.Centroid, from, dir, stop) > rad + 30f) continue;
                 foreach (int i in e.Members)
                     if (Alive[i] == 1 && OnWall[i] == 0 && SegDist(Pos[i], from, dir, stop) < rad) men++;
@@ -845,7 +845,7 @@ namespace HordeSimulator.War
             int n = 0;
             foreach (var e in Regiments)
             {
-                if (e.Team == team || e.Alive == 0 || UnitStats.IsEngine(e.Type) || e.Id == except) continue;
+                if (e.Team == team || e.Alive == 0 || UnitStats.IsEngine(e.Type) || e.Id == except || Hidden(team, e)) continue;
                 if (math.distance(e.Centroid, p) > radius + 10f) continue;
                 foreach (int i in e.Members)
                     if (Alive[i] == 1 && OnWall[i] == 0 && math.distancesq(Pos[i], p) < radius * radius) n++;

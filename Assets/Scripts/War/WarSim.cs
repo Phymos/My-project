@@ -869,7 +869,7 @@ namespace HordeSimulator.War
             float bd = float.MaxValue;
             foreach (var e in Regiments)
             {
-                if (e.Team == r.Team || e.Alive == 0 || (only.HasValue && e.Type != only.Value)) continue;
+                if (e.Team == r.Team || e.Alive == 0 || (only.HasValue && e.Type != only.Value) || Hidden(r.Team, e)) continue;
                 float d = math.distancesq(e.Centroid, r.Centroid);
                 if (d < bd) { bd = d; best = e; }
             }
@@ -897,6 +897,7 @@ namespace HordeSimulator.War
             if (!_built || dt <= 0f) return;
             Time += dt;
             if (_wallGraphDirty) BuildWallGraph();
+            StepVision(dt); // what each side sees (WarSim.Vision): before the AI thinks
             if (AiTeam[0] || AiTeam[1])
             {
                 _aiTimer -= dt;
@@ -1722,7 +1723,7 @@ namespace HordeSimulator.War
                 float range = st.Range + (r.Climbed ? 8f : 0f); // from the wall walk they see and shoot further
                 // the chosen target while it is in range, else whoever is nearest
                 var e = r.ShootTarget >= 0 && r.ShootTarget < Regiments.Count ? Regiments[r.ShootTarget] : null;
-                if (e == null || e.Alive == 0 || e.Team == r.Team || math.distance(r.Centroid, e.Centroid) > range + 2f) e = NearestEnemy(r);
+                if (e == null || e.Alive == 0 || e.Team == r.Team || Hidden(r.Team, e) || math.distance(r.Centroid, e.Centroid) > range + 2f) e = NearestEnemy(r);
                 if (e == null) continue;
                 float dist = math.distance(r.Centroid, e.Centroid);
                 if (dist > range + 4f) continue;
@@ -1961,7 +1962,7 @@ namespace HordeSimulator.War
             float bd = float.MaxValue;
             foreach (var e in Regiments)
             {
-                if (e.Team == r.Team || e.Alive == 0 || e.Climbed) continue;
+                if (e.Team == r.Team || e.Alive == 0 || e.Climbed || Hidden(r.Team, e)) continue;
                 float d = math.distancesq(e.Centroid, r.Centroid);
                 if (d < bd) { bd = d; best = e; }
             }
@@ -1998,7 +1999,7 @@ namespace HordeSimulator.War
             float bd = maxDist * maxDist;
             foreach (var e in Regiments)
             {
-                if (e.Team == team || e.Alive == 0 || (onWall && !e.Climbed)) continue;
+                if (e.Team == team || e.Alive == 0 || (onWall && !e.Climbed) || Hidden(team, e)) continue;
                 float d = math.distancesq(e.Centroid, at);
                 if (d < bd) { bd = d; best = e; }
             }
@@ -2085,7 +2086,7 @@ namespace HordeSimulator.War
             float bd = float.MaxValue;
             foreach (var e in Regiments)
             {
-                if (e.Team == r.Team || e.Alive == 0) continue;
+                if (e.Team == r.Team || e.Alive == 0 || Hidden(r.Team, e)) continue;
                 float d = math.distancesq(e.Centroid, r.Centroid);
                 if (d >= bd) continue;
                 foreach (int i in e.Members)

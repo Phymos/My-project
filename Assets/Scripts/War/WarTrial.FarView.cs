@@ -59,7 +59,7 @@ namespace HordeSimulator.War
             var alive = _sim.Alive;
             foreach (var r in _sim.Regiments)
             {
-                if (r.Alive == 0 || r.Climbed || r.Watch) continue; // the men on the walls stand along them, not in a block
+                if (r.Alive == 0 || r.Climbed || r.Watch || !InSight(r)) continue; // the men on the walls stand along them, not in a block
                 var f = math.normalizesafe(r.Facing, new float2(0f, 1f));
                 var right = new float2(f.y, -f.x);
                 var c = r.Centroid;
@@ -121,6 +121,7 @@ namespace HordeSimulator.War
                 if (p.x < lo.x || p.y < lo.y || p.x > hi.x || p.y > hi.y) continue;
                 if (UnitStats.IsEngine((UnitType)type[i])) continue;
                 int t = team[i];
+                if (t != _player && !InSight(_sim.Regiments[_sim.Reg[i]])) continue; // out of our sight (WarTrial.Fog)
                 _farTiles[t][_farTileCount[t]++] = Matrix4x4.TRS(new Vector3(p.x + _worldOff.x, 0.03f, p.y + _worldOff.z), rot, size);
             }
             for (int t = 0; t < 2; t++)

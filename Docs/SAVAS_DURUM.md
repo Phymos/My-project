@@ -279,6 +279,21 @@ Yavuz: "gerçek hayatta saldıran mı savunan mı çok olur, ona göre dengeleye
 - Denenip geri alınan: süvarinin okçuları hedef alması. 3 okçu bölüğüne daldı, 160 kişiden 14'ü kaldı.
 - Açık: süvarinin gerçek yolu (akış alanı) düz çizgiden sapıyor. Yol denetimi düz çizgiye bakıyor, gerçek yola bakmalı.
 
+### Görüş alanı / savaş sisi (2026-12-07)
+Yavuz "daha stratejik bir şey lazım" dedi. Plan sırası: **1) görüş + aldatma**, 2) yardım ordusu saati, 3) sınırlı malzeme ve halkın işe dağıtılması, 4) lağım.
+- [x] **Görüş** (`WarSim.Vision.cs`, ekranda `WarTrial.Fog.cs`): her taraf yalnızca kendi bölüklerinin, kulelerinin ve kapı kulelerinin (nöbetçileri) gördüğünü görüyor. Hücre 2,5 m.
+  - Menziller: yerden 90 hücre; surdan ve kuleden 200 hücre (çatıların üstünden). Surdaki adam gökyüzüne karşı durduğu için 180 hücreden görünüyor. Koru içindeki adam 14 hücreden; temas halindeki (6 hücre) her zaman.
+  - Yerde evler, ayaktaki sur ve kule, kapalı kapı ve 12 hücreden kalın koru görüşü kesiyor. Gedik ve açık ya da kırık kapı kesmiyor.
+  - Korular kır manzarasının ağaçlarından çıkıyor (7×7 alanda 3+ ağaç). Tek ağaç saklamıyor.
+  - Bölüğün "gözleri" ve "görünen yerleri": ortası ile en öndeki, en arkadaki, en soldaki ve en sağdaki adamı.
+  - Yarım saniyede bir bakılıyor, iki taraf çeyrek saniye arayla. En uzun bakış ~12 ms.
+- [x] **YZ de yalnızca gördüğünü biliyor:** tehdit hesabı, en yakın düşman, okçu hedefi, baskın planı ve yolu, mancınık muhafızı ve halkı silahlandırma görülmeyeni saymıyor. Savunan, açık arazideki saldıran orduyu baştan görüyor (gerçekçi). Saldıran yalnızca surdakileri ve dışarı çıkanları görüyor; şehrin içindeki yedek ve kapı safı gizli.
+- [x] **Ekranda:** görülmeyen düşman bölükleri (askerleri, sancakları, uzak görünümdeki lekeleri, koçbaşı, kule ve mancınıkları) çizilmiyor. Son görüldüğü yerde soluk bir sancak duruyor: "MZR ? · 40 sn", 2 dakika.
+- Sis testlerde kapalı (`WarSim.Fog`, varsayılan false), savaşta açık. Geliştirici: `WarTrial.DevNoFog`, `DevView(team)` (o tarafın gözünden bak), `DevShotGui` (arayüzlü ekran görüntüsü).
+- Testler 84/84 (yeni: sur şehri gizliyor, kapı kulesi dışarıyı görüyor, YZ görmediğine gitmiyor; koru içindekiler ancak yaklaşınca görünüyor).
+- YZ-YZ: şehir 584. sn'de teslim oldu. Savunanın baskını bu kez koçbaşını yaktı.
+- Açık: aldatma (saldıran YZ'nin sahte saldırısı) henüz yok; oyuncu, savunan YZ'ye karşı yapabiliyor. Sol paneldeki düşman toplam asker sayısı hâlâ görünüyor. Siviller sisten etkilenmiyor.
+
 ### Sonra
 - [ ] Moral: Cesur/Ürkek'in bölük moraline etkisi, ~~oyuncunun toplanma noktası~~ (yapıldı), seviyeli bölüklerin daha dayanıklı olması.
 - [ ] İkmal.
@@ -345,6 +360,8 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarSim.Boarding.cs` | Kuleye binme, şehrin içi (`TownSide`), saldıranın başta beklemesi (`AttackHold`) |
 | `WarSim.AttackAi.cs` | Saldıran YZ: kuleye binen bölük, içeriden sur temizleme, sur yolunda ilerleme |
 | `WarSim.DefenseAi.cs` | `DefensePlan` (senaryo) ve savunan YZ: sur, kapı safı, yedek, dışarı çıkış |
+| `WarSim.Vision.cs` | Görüş alanı / savaş sisi: kim neyi görüyor, son görülen yer |
+| `WarTrial.Fog.cs` | Sisin ekranı: görülmeyeni çizmeme, "?" sancakları, korular |
 | `WarSim.DefenseTools.cs` | Savunan YZ'nin barikat kurması ve halkı silahlandırması |
 | `WarTrial.Defense.cs` | Rothenburg'un savunma planı, kapı kanadı, O tuşu, taraf adı |
 | `WarTrial.MapEditor.cs` / `WarTrial.MapDecor.cs` | Harita düzenleyici (F2) ve elle yapılan süsün kaydı (`.decor.json`) |
@@ -420,7 +437,7 @@ Temel ölçüler:
 - **Ölçek denemesi (uygulanmadı):** `CityMapService.MetersPerCell` 2,5 → 3,25 ile şehir ~%23 küçülüyor, ordu şehre göre belirgin büyük görünüyor (Rothenburg: 118 sur parçası, 3093 sivil). Bütün oyunu etkilediği için geri alındı; karar bekliyor. Sokaklar daralır, bölüklerin sokak davranışı yeniden denenmeli.
 - **Bilinen:** Rothenburg'da birkaç savunan bölüğü (kuzeyde) hâlâ ana kapıya ulaşamıyor (başka bir kapalı geçit olabilir). Banliyö olan yanlarda bölükler binaların arasına sıkışabiliyor.
 - **Savunan YZ elle denenmedi:** yalnızca başsız testler var (düz duvar + kapı). Rothenburg'da sur seçimi, çıkış ve görünüm (diş, çatı, parçalar) oyunda görülmedi.
-- **Savunan YZ yalnızca askerleri yönetiyor:** barikat, onarım ve milis kullanmıyor (istendiği gibi, şimdilik). Tek kapıya odaklanıyor; aynı anda iki kapıdan saldırıda ikinciyi yalnızca yedek karşılıyor.
+- **Savunan YZ:** barikat kuruyor, halkı silahlandırıyor, baskına çıkıyor (2026-12-07); onarım yapmıyor. Tek kapıya odaklanıyor; aynı anda iki kapıdan saldırıda ikinciyi yalnızca yedek karşılıyor.
 - **Parçalar** çatıya değil yere düşüyor (bina üstüne düşen parça binanın içinde kalıp görünmüyor).
 - **Elle doğrulanmayanlar:** Asker kartı, komutan duyurusu, yıldız ve seçim işaretleri elle denenmedi (arayüz görüntüye çıkmıyor).
 - **Sur yolu:** Surda yürüme sur hücreleri boyunca düz ilerliyor; çok kıvrımlı surlarda takılma olabilir.
