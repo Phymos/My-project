@@ -1,4 +1,5 @@
 using HordeSimulator.Map;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace HordeSimulator.War
@@ -89,12 +90,43 @@ namespace HordeSimulator.War
                 };
             }
             _sim.SightMap(_player, _fogMap, FogBlock);
-            for (int i = 0; i < _fogMap.Length; i++) _fogMap[i] = _fogMap[i] != 0 ? (byte)255 : (byte)0;
-            _fogTex.SetPixelData(_fogMap, 0);
+            // the squares blurred into a smooth field (the shader cuts it at a soft edge): no steps on screen
+            if (_fogA == null || _fogA.Length != _fogMap.Length) { _fogA = new float[_fogMap.Length]; _fogB = new float[_fogMap.Length]; _fogOut = new byte[_fogMap.Length]; }
+            for (int i = 0; i < _fogMap.Length; i++) _fogA[i] = _fogMap[i];
+            for (int pass = 0; pass < FogBlur; pass++)
+            {
+                BoxBlur(_fogA, _fogB, mw, 1, 0);
+                BoxBlur(_fogB, _fogA, mw, 0, 1);
+            }
+            for (int i = 0; i < _fogA.Length; i++) _fogOut[i] = (byte)(math.saturate(_fogA[i]) * 255f + 0.5f);
+            _fogTex.SetPixelData(_fogOut, 0);
             _fogTex.Apply(false);
             Shader.SetGlobalTexture(FogTexId, _fogTex);
             // world to cell: + the window corner; to the texture: / its span in cells
             Shader.SetGlobalVector(FogParamsId, new Vector4(1f / (mw * FogBlock), _wmin.x, _wmin.y, FogShade));
+        }
+
+        /// <summary>Passes of the blur (each two box blurs of FogBlurR squares: near enough a gaussian).</summary>
+        private const int FogBlur = 2, FogBlurR = 2;
+        private float[] _fogA, _fogB;
+        private byte[] _fogOut;
+
+        /// <summary>A running-sum box blur along x (dx 1) or z (dz 1).</summary>
+        private static void BoxBlur(float[] src, float[] dst, int mw, int dx, int dz)
+        {
+            const int r = FogBlurR;
+            float inv = 1f / (2 * r + 1);
+            for (int line = 0; line < mw; line++)
+            {
+                int start = dx == 1 ? line * mw : line, step = dx == 1 ? 1 : mw;
+                float sum = 0f;
+                for (int k = -r; k <= r; k++) sum += src[start + math.clamp(k, 0, mw - 1) * step];
+                for (int k = 0; k < mw; k++)
+                {
+                    dst[start + k * step] = sum * inv;
+                    sum += src[start + math.min(k + r + 1, mw - 1) * step] - src[start + math.max(k - r, 0) * step];
+                }
+            }
         }
 
         private void ClearFogMap()
