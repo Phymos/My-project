@@ -274,6 +274,10 @@ Yavuz: "gerçek hayatta saldıran mı savunan mı çok olur, ona göre dengeleye
 - [x] **Halkı silahlandırma**: düşman şehre girince ya da ayaktaki asker başlangıcın %60'ına inince, kavgaya en yakın sığınağın halkı silahlanıyor (15 sn'de bir sığınak); "…: halk silahlandı" uyarısı.
 - YZ-YZ Rothenburg (589 sn, şehir teslim oldu): baskın 106. sn'de çıktı, 119/160 ile döndü, mancınık yakamadı (kapı önündeki bekleyen piyadeye takıldı). 4 barikat, 8 milis bölüğü (520 kişi). YZ düşünme en çok ~42 ms. Testler 82/82.
 - Açık: baskın mancınıklara ulaşamıyor; bazı piyade hâlâ mancınıklara 15 hücre yakın duruyor.
+- [x] **Baskının yolu açıldı** (2026-12-07, ikinci tur): koçbaşı evresine dek bekleyen saldıran piyade mancınıkların *arkasında* duruyor (önceden kapıyla mancınıklar arasındaydı). Dövme sırasında okçular kapının önüne değil, dövülen sur parçasına ateş ediyor. Savunan YZ baskına **yolu açık olan herhangi bir kapıdan** çıkıyor (yan kapı da olur). Mancınığa giden düz yolda 12 hücre içindeki düşman, binicilerin %30'unu geçmemeli ve yol şehrin içinden geçmemeli (`SortieWayClear`). `SortieWhy`: baskının neden çıkmadığını gösteren geliştirici satırı.
+- YZ-YZ: baskın 64. sn'de çıktı. Arazi yüzünden doğudan dolandı, dövülen surun önündeki okçulara takılıp 157/160 ile döndü; mancınık yine yanmadı. Şehir 645. sn'de teslim oldu. Barikat 1, halk silahlanması 12 kez. YZ düşünme en çok 28 ms. Testler 82/82.
+- Denenip geri alınan: süvarinin okçuları hedef alması. 3 okçu bölüğüne daldı, 160 kişiden 14'ü kaldı.
+- Açık: süvarinin gerçek yolu (akış alanı) düz çizgiden sapıyor. Yol denetimi düz çizgiye bakıyor, gerçek yola bakmalı.
 
 ### Sonra
 - [ ] Moral: Cesur/Ürkek'in bölük moraline etkisi, ~~oyuncunun toplanma noktası~~ (yapıldı), seviyeli bölüklerin daha dayanıklı olması.

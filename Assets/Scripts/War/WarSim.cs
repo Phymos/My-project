@@ -1876,10 +1876,13 @@ namespace HordeSimulator.War
                     if (gate != null)
                     {
                         // (shooting blind over the wall at men behind it is not worth walking under its archers)
-                        var wallMen = EnemyNear(team, gate.Center, 45f, true);
                         // while the catapults batter: they go up and trade arrows with the walls (pulling back
-                        // once a third of them are down); later, only with the odds
+                        // once a third of them are down), with the men on the stretch being battered (not in
+                        // front of the gate, 2026-12-07: they stood in the way of every sally); later, only with the odds
                         bool skirmish = phase == SiegePhase.Bombard && r.Alive > r.Initial * 0.65f;
+                        Regiment wallMen = null;
+                        if (skirmish && BatterPoint(team, gate, r, out var battered)) wallMen = EnemyNear(team, battered, 25f, true);
+                        wallMen ??= EnemyNear(team, gate.Center, 45f, true);
                         e = wallMen != null && (skirmish || archersAlive >= 2.5f * wallMen.Alive) ? wallMen : null;
                         e ??= NearestReachableEnemy(r);
                         if (e != null && !storm && math.distance(e.Centroid, r.Centroid) > ReactNear + st.Range && !e.Climbed) e = null;
@@ -1970,6 +1973,10 @@ namespace HordeSimulator.War
         {
             var access = AccessPoint(r, gate);
             float rad = 34f + 6f * waiting++;
+            // before the ram goes the army waits behind its engines, not between them and the gate (a sally at
+            // the catapults should get to them past their guard, not ride into the whole army: 2026-12-07)
+            if (Phase(team) < SiegePhase.Ram && CatapultsAt(team, out var behind))
+                rad = math.max(rad, math.distance(behind, access) + 8f + 6f * (waiting - 1));
             if (!SpotAround(r, access, rad, rad + 12f, out var wait, team) &&
                 !SpotAround(r, access, rad, rad + 50f, out wait, team)) return;
             // not round the catapults (WarSim.SiegePlan): a sally at them should meet their guard, not the army

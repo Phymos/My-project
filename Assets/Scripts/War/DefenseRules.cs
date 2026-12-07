@@ -72,6 +72,9 @@ namespace HordeSimulator.War
         public static string NameTr(DefenseStyle s) => s == DefenseStyle.Cautious ? "temkinli" : s == DefenseStyle.Bold ? "atak" : "dengeli";
 
         // ---- sorties
+        /// <summary>A sortie rides out only if the enemy men within this many cells of its way to the engine are
+        /// at most this share of the riders (the engine's guard is weighed apart).</summary>
+        public const float SortiePathRadius = 12f, SortiePathShare = 0.3f;
         /// <summary>A sortie goes only for an enemy engine this near (cells) the gate.</summary>
         public const float SortieRange = 110f; // (the catapults stand ~75..90 from the gate: 2026-12-07)
         /// <summary>Enemy men this near (cells) an engine guard it.</summary>

@@ -686,14 +686,21 @@ namespace HordeSimulator.War
             if (s == null)
             {
                 if (gate.WantOpen) OrderGate(gate, false); // open with nobody out: shut it
-                if (!plan.Sorties || !DefenseRules.Sallies(plan.Style) || gate.Broken || Time < _sortieNext[team]) return;
-                s = PlanSortie(team, gate, plan.Style);
-                if (s == null || !Cmd(Regiments[s.Reg], gate.Center)) return; // the sally is one command (its steps follow)
+                if (!plan.Sorties || !DefenseRules.Sallies(plan.Style) || gate.Broken || Time < _sortieNext[team])
+                {
+                    SortieWhy = $"off {plan.Sorties} {plan.Style} {gate.Broken} next {_sortieNext[team]:0}";
+                    return;
+                }
+                s = PlanSortie(team, plan);
+                if (s == null) return;
+                var door = Structures[s.Gate];
+                if (!Cmd(Regiments[s.Reg], door.Center)) return; // the sally is one command (its steps follow)
                 _sortie[team] = s;
                 _defRole[team][s.Reg] = DefRole.Sortie;
                 var r0 = Regiments[s.Reg];
-                OrderMove(r0, SnapWalkable(gate.Center + inDir * 3f), -inDir); // to the door
-                OrderGate(gate, true);
+                var dIn = InDir(plan, door);
+                OrderMove(r0, SnapWalkable(door.Center + dIn * 3f), -dIn); // to the door
+                OrderGate(door, true);
                 return;
             }
             var r = Regiments[s.Reg];
@@ -716,7 +723,7 @@ namespace HordeSimulator.War
             {
                 bool recall = target.Alive == 0 || Time - s.Start > DefenseRules.SortieMaxTime ||
                               r.Alive < s.StartAlive * (1f - DefenseRules.SortieLossShare) ||
-                              EnemyMenNear(team, r.Centroid, DefenseRules.SortieDangerRadius) > r.Alive;
+                              EnemyMenNear(team, r.Centroid, DefenseRules.SortieDangerRadius, s.Target) > r.Alive;
                 if (!recall)
                 {
                     if (r.Order != RegimentOrder.Charge || r.ChargeTarget != s.Target) OrderCharge(r, s.Target);
@@ -741,47 +748,104 @@ namespace HordeSimulator.War
             _sortieNext[team] = Time + DefenseRules.SortieCooldown;
         }
 
-        /// <summary>A weakly guarded enemy engine near the gate and a reserve regiment strong enough for it.</summary>
-        private SortieRun PlanSortie(int team, Structure gate, DefenseStyle style)
+        /// <summary>
+        /// A weakly guarded enemy engine, a reserve regiment strong enough for it, and the gate to ride out of: any
+        /// of ours (a side gate as a sally port, 2026-12-07) whose way out to the engine is clear of the enemy
+        /// (their archers shooting at the walls and the foot waiting for the breach stood in the way of every ride
+        /// out of the main gate) and does not run back through the town.
+        /// </summary>
+        /// <summary>Why the last sortie plan came to nothing (for the dev tools).</summary>
+        public string SortieWhy = "";
+        private int _wayMen;
+
+        private SortieRun PlanSortie(int team, DefensePlan plan)
         {
-            // enemy foot at the door: opening it would let them in
-            foreach (var e in Regiments)
-                if (e.Team != team && e.Alive > 0 && !UnitStats.IsEngine(e.Type) && math.distance(e.Centroid, gate.Center) < DefenseRules.SortieGateClear) return null;
-            Regiment engine = null;
-            int guards = 0;
-            float bestScore = float.MaxValue;
-            foreach (var e in Regiments)
-            {
-                if (e.Team == team || e.Alive == 0 || !UnitStats.IsEngine(e.Type)) continue;
-                float d = math.distance(e.Centroid, gate.Center);
-                if (d > DefenseRules.SortieRange) continue;
-                int g = EnemyMenNear(team, e.Centroid, DefenseRules.SortieGuardRadius);
-                float score = g * 10f + d;
-                if (score < bestScore) { bestScore = score; engine = e; guards = g; }
-            }
-            if (engine == null) return null;
+            // who goes: horse first, then the strongest reserve
             Regiment pick = null;
             foreach (var r in Regiments)
             {
                 if (r.Team != team || r.Guard || r.Alive < DefenseRules.SortieMinMen || !IsGroundType(r)) continue;
-                // (horse at engines: in, cut down the crews, out: half the odds will do)
-                float odds = DefenseRules.SortieOdds(style) * (r.Type == UnitType.Cavalry ? 0.5f : 1f);
-                if (!_defRole[team].TryGetValue(r.Id, out var role) || role != DefRole.Reserve || r.Alive < guards * odds) continue;
-                // horse first, then the strongest
+                if (!_defRole[team].TryGetValue(r.Id, out var role) || role != DefRole.Reserve) continue;
                 if (pick == null || (r.Type == UnitType.Cavalry && pick.Type != UnitType.Cavalry) ||
                     (r.Type == pick.Type && r.Alive > pick.Alive)) pick = r;
             }
+            SortieWhy = "no reserve";
             if (pick == null) return null;
-            return new SortieRun { Reg = pick.Id, Target = engine.Id, Gate = gate.Id, StartAlive = pick.Alive, Start = Time };
+            SortieWhy = $"t{Time:0} {pick.Id}:";
+            // (horse at engines: in, cut down the crews, out: half the odds will do)
+            float odds = DefenseRules.SortieOdds(plan.Style) * (pick.Type == UnitType.Cavalry ? 0.5f : 1f);
+            Regiment target = null;
+            Structure door = null;
+            float bestScore = float.MaxValue;
+            foreach (var gate in Structures)
+            {
+                if (gate.Team != team || gate.Kind != HordeSimulator.Map.Fortification.Gate || gate.Broken) continue;
+                // enemy foot at the door: opening it would let them in
+                bool blocked = false;
+                foreach (var e in Regiments)
+                    if (e.Team != team && e.Alive > 0 && !UnitStats.IsEngine(e.Type) && math.distance(e.Centroid, gate.Center) < DefenseRules.SortieGateClear) blocked = true;
+                if (blocked) { SortieWhy += $" g{gate.Id}:door"; continue; }
+                var outside = gate.Center - InDir(plan, gate) * 4f;
+                foreach (var e in Regiments)
+                {
+                    if (e.Team == team || e.Alive == 0 || !UnitStats.IsEngine(e.Type)) continue;
+                    float d = math.distance(e.Centroid, gate.Center);
+                    if (d > DefenseRules.SortieRange) continue;
+                    int g = EnemyMenNear(team, e.Centroid, DefenseRules.SortieGuardRadius);
+                    if (pick.Alive < g * odds) { SortieWhy += $" g{gate.Id}#{e.Id}:guard{g}"; continue; }
+                    if (!SortieWayClear(team, outside, e, pick.Alive)) { SortieWhy += $" g{gate.Id}#{e.Id}:way{_wayMen}"; continue; }
+                    float score = g * 10f + d;
+                    if (score < bestScore) { bestScore = score; target = e; door = gate; }
+                }
+            }
+            if (target == null) return null;
+            return new SortieRun { Reg = pick.Id, Target = target.Id, Gate = door.Id, StartAlive = pick.Alive, Start = Time };
         }
 
-        /// <summary>Enemy soldiers on the ground (not engine crews) within `radius` of p.</summary>
-        private int EnemyMenNear(int team, float2 p, float radius)
+        /// <summary>
+        /// The straight ride from just outside a gate to an engine: not back through the town, and with few enemy
+        /// men (the engine's own guard aside, weighed apart) near it.
+        /// </summary>
+        private bool SortieWayClear(int team, float2 from, Regiment engine, int riders)
+        {
+            var to = engine.Centroid;
+            float len = math.distance(from, to);
+            var dir = math.normalizesafe(to - from);
+            float stop = len - DefenseRules.SortieGuardRadius; // the guard round the engine is counted apart
+            if (stop <= 0f) return true;
+            _wayMen = -1;
+            for (float t = 10f; t < stop; t += 3f) // (past the gatehouse and any barbican in front of it)
+            {
+                var p = from + dir * t;
+                int c = CellOf(p);
+                if (c < 0 || (TownSide != null && TownSide[c])) return false;
+            }
+            float rad = DefenseRules.SortiePathRadius, rad2 = rad * rad;
+            int men = 0;
+            foreach (var e in Regiments)
+            {
+                if (e.Team == team || e.Alive == 0 || UnitStats.IsEngine(e.Type) || e.Climbed) continue;
+                if (SegDist(e.Centroid, from, dir, stop) > rad + 30f) continue;
+                foreach (int i in e.Members)
+                    if (Alive[i] == 1 && OnWall[i] == 0 && SegDist(Pos[i], from, dir, stop) < rad) men++;
+            }
+            _wayMen = men;
+            return men <= riders * DefenseRules.SortiePathShare;
+        }
+
+        private static float SegDist(float2 p, float2 from, float2 dir, float len)
+        {
+            float t = math.clamp(math.dot(p - from, dir), 0f, len);
+            return math.distance(p, from + dir * t);
+        }
+
+        /// <summary>Enemy soldiers on the ground (not engine crews) within `radius` of p, not counting regiment `except`.</summary>
+        private int EnemyMenNear(int team, float2 p, float radius, int except = -1)
         {
             int n = 0;
             foreach (var e in Regiments)
             {
-                if (e.Team == team || e.Alive == 0 || UnitStats.IsEngine(e.Type)) continue;
+                if (e.Team == team || e.Alive == 0 || UnitStats.IsEngine(e.Type) || e.Id == except) continue;
                 if (math.distance(e.Centroid, p) > radius + 10f) continue;
                 foreach (int i in e.Members)
                     if (Alive[i] == 1 && OnWall[i] == 0 && math.distancesq(Pos[i], p) < radius * radius) n++;
