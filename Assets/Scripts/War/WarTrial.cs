@@ -117,6 +117,7 @@ namespace HordeSimulator.War
                 StepDebris(Mathf.Min(Time.deltaTime, 0.05f) * Speeds[_speedIndex]);
                 TakeAlerts(); // (a commander's fall is one of them: WarSim.Leadership)
             }
+            UpdateFogMap(); // the unseen ground shaded (WarTrial.Fog)
             Draw();
         }
 
@@ -263,6 +264,7 @@ namespace HordeSimulator.War
             _orderLines.Clear();
             if (_soldierMat != null) Destroy(_soldierMat);
             DestroyFarView();
+            ClearFogMap();
             if (_fortMat != null) Destroy(_fortMat);
             if (_fortMesh != null) Destroy(_fortMesh);
             _gateDoors.Clear();

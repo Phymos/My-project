@@ -97,6 +97,19 @@ Shader "HordeSimulator/CityGround"
                 return night + c * heat * half3(1.7, 0.75, 0.28) * _HordeNight;
             }
 
+            // the fog of war (WarTrial.Fog sets these globally; w = 0: off): the ground not seen now darker and greyer
+            TEXTURE2D(_HordeFogTex); SAMPLER(sampler_HordeFogTex);
+            float4 _HordeFogParams; // x = 1 / texture span (cells), yz = world to cell, w = strength
+            half3 FogOfWar(half3 c, float3 positionWS)
+            {
+                if (_HordeFogParams.w <= 0) return c;
+                float2 uv = (positionWS.xz + _HordeFogParams.yz) * _HordeFogParams.x;
+                half seen = SAMPLE_TEXTURE2D_LOD(_HordeFogTex, sampler_HordeFogTex, uv, 0).r;
+                half grey = dot(c, half3(0.3, 0.59, 0.11));
+                half3 hid = lerp(c, grey.xxx, 0.6) * 0.5;
+                return lerp(c, hid, (1 - seen) * _HordeFogParams.w);
+            }
+
 
             float Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 
@@ -221,6 +234,7 @@ Shader "HordeSimulator/CityGround"
                 c *= ao.indirectAmbientOcclusion;
             #endif
                 c = NightAndFire(c, input.positionWS);
+                c = FogOfWar(c, input.positionWS);
                 return half4(c, 1);
             }
             ENDHLSL

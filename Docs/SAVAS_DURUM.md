@@ -282,6 +282,7 @@ Yavuz: "gerçek hayatta saldıran mı savunan mı çok olur, ona göre dengeleye
 ### Görüş alanı / savaş sisi (2026-12-07)
 Yavuz "daha stratejik bir şey lazım" dedi. Plan sırası: **1) görüş + aldatma**, 2) yardım ordusu saati, 3) sınırlı malzeme ve halkın işe dağıtılması, 4) lağım.
 - [x] **Görüş** (`WarSim.Vision.cs`, ekranda `WarTrial.Fog.cs`): her taraf yalnızca kendi bölüklerinin, kulelerinin ve kapı kulelerinin (nöbetçileri) gördüğünü görüyor. Hücre 2,5 m.
+- [x] **Görülmeyen zemin haritada belli** (Yavuz: "yarı saydam bir şeyle belli et, harita gözüksün"): `WarSim.SightMap` oyuncunun tarafı için 2 hücrelik karelerle neyin görüldüğünü çıkarır (yerdeki bölüklerden evlere/surlara/derin koruya kadar ışınlar; sur, kule ve kapı kulesinden çatıların üstünden daire). `WarTrial.Fog` bunu yarım saniyede bir dokuya yazar; zemin ve ev/sur shader'ları (`HordeCityGround`, `HordeInkLit`, `FogOfWar`) görülmeyeni koyulaştırıp soldurur. Editörde 4–8 ms, yarım saniyede bir.
   - Menziller: yerden 90 hücre; surdan ve kuleden 200 hücre (çatıların üstünden). Surdaki adam gökyüzüne karşı durduğu için 180 hücreden görünüyor. Koru içindeki adam 14 hücreden; temas halindeki (6 hücre) her zaman.
   - Yerde evler, ayaktaki sur ve kule, kapalı kapı ve 12 hücreden kalın koru görüşü kesiyor. Gedik ve açık ya da kırık kapı kesmiyor.
   - Korular kır manzarasının ağaçlarından çıkıyor (7×7 alanda 3+ ağaç). Tek ağaç saklamıyor.
@@ -361,7 +362,7 @@ Savaş denemesi **U** tuşuyla ya da sol üstteki "Savaş denemesi [U]" düğmes
 | `WarSim.AttackAi.cs` | Saldıran YZ: kuleye binen bölük, içeriden sur temizleme, sur yolunda ilerleme |
 | `WarSim.DefenseAi.cs` | `DefensePlan` (senaryo) ve savunan YZ: sur, kapı safı, yedek, dışarı çıkış |
 | `WarSim.Vision.cs` | Görüş alanı / savaş sisi: kim neyi görüyor, son görülen yer |
-| `WarTrial.Fog.cs` | Sisin ekranı: görülmeyeni çizmeme, "?" sancakları, korular |
+| `WarTrial.Fog.cs` | Sisin ekranı: görülmeyeni çizmeme, görülmeyen zemini karartma, "?" sancakları, korular |
 | `WarSim.DefenseTools.cs` | Savunan YZ'nin barikat kurması ve halkı silahlandırması |
 | `WarTrial.Defense.cs` | Rothenburg'un savunma planı, kapı kanadı, O tuşu, taraf adı |
 | `WarTrial.MapEditor.cs` / `WarTrial.MapDecor.cs` | Harita düzenleyici (F2) ve elle yapılan süsün kaydı (`.decor.json`) |

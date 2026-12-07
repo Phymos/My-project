@@ -210,15 +210,123 @@ namespace HordeSimulator.War
                 int x = (int)math.floor(p.x), z = (int)math.floor(p.y);
                 if (x < 0 || z < 0 || x >= W || z >= H) return false;
                 int c = z * W + x;
-                if (Opaque != null && Opaque[c]) return false;
+                if (Blocks(c)) return false;
                 if (Cover != null && Cover[c] && ++wood > CoverDepth) return false;
-                int s = _sightStruct[c];
-                if (s < 0 || IsBreached(c)) continue;
-                var st = Structures[s];
-                if (st.Kind == Fortification.Gate && (st.Broken || st.OpenFrac > 0.5f)) continue;
-                return false;
             }
             return true;
+        }
+
+        /// <summary>A house, a wall or tower still up, or a shut gate on this cell.</summary>
+        private bool Blocks(int c)
+        {
+            if (Opaque != null && Opaque[c]) return true;
+            int s = _sightStruct[c];
+            if (s < 0 || IsBreached(c)) return false;
+            var st = Structures[s];
+            return !(st.Kind == Fortification.Gate && (st.Broken || st.OpenFrac > 0.5f));
+        }
+
+        /// <summary>
+        /// For the screen: the ground the side sees now, in blocks of `block` cells (1 seen, 0 not), the same rules
+        /// as for seeing men: from the ground rays out from each regiment's middle and front until a house, a wall
+        /// or deep wood stops them; from the wall walk, the towers and the gatehouses all round over the roofs.
+        /// In a wood only the near ground is seen. map: ((W+block-1)/block)^2 bytes.
+        /// </summary>
+        public void SightMap(int team, byte[] map, int block)
+        {
+            System.Array.Clear(map, 0, map.Length);
+            if (_sightStruct == null) Look(team);
+            int mw = (W + block - 1) / block;
+            // what blocks a look on each cell now, and the woods per square: looked up, not worked out, in the loops
+            if (_blockNow == null || _blockNow.Length != W * H) _blockNow = new byte[W * H];
+            if (Opaque != null) for (int c = 0; c < _blockNow.Length; c++) _blockNow[c] = Opaque[c] ? (byte)1 : (byte)0;
+            else System.Array.Clear(_blockNow, 0, _blockNow.Length);
+            foreach (var st in Structures)
+            {
+                bool open = st.Kind == Fortification.Gate && (st.Broken || st.OpenFrac > 0.5f);
+                foreach (int c in st.Cells) if (!open && !IsBreached(c)) _blockNow[c] = 1;
+            }
+            if (Cover != null && (_coverSq == null || _coverSq.Length != map.Length || _coverBlock != block))
+            {
+                _coverBlock = block;
+                _coverSq = new bool[map.Length];
+                for (int bz = 0; bz < mw; bz++)
+                for (int bx = 0; bx < mw; bx++)
+                {
+                    int x = math.min(bx * block + block / 2, W - 1), z = math.min(bz * block + block / 2, H - 1);
+                    _coverSq[bz * mw + bx] = Cover[z * W + x];
+                }
+            }
+            Outlines();
+            foreach (var r in Regiments)
+            {
+                if (r.Team != team || r.Alive == 0) continue;
+                if (r.Climbed) { MarkAround(map, mw, block, r.Centroid, SightHigh); continue; }
+                MarkRays(map, mw, block, _outline[r.Id * Outline], SightGround); // its middle
+                if (math.distance(_outline[r.Id * Outline + 1], r.Centroid) > 6f) // and its front, if it is a long way ahead
+                    MarkRays(map, mw, block, _outline[r.Id * Outline + 1], SightGround);
+            }
+            foreach (var st in Structures)
+                if (st.Team == team && (st.Kind == Fortification.Tower || st.Kind == Fortification.Gate) && !st.Broken)
+                    MarkAround(map, mw, block, st.Center, SightHigh);
+        }
+
+        private byte[] _blockNow;
+        private bool[] _coverSq;
+        private int _coverBlock;
+
+        /// <summary>All round over the roofs (a high eye): the woods hide their ground beyond SightCover.</summary>
+        private void MarkAround(byte[] map, int mw, int block, float2 p, float range)
+        {
+            float cx = p.x / block, cz = p.y / block, rb = range / block, near2 = SightCover * SightCover / (block * block);
+            int b0z = math.max(0, (int)(cz - rb)), b1z = math.min(mw - 1, (int)(cz + rb));
+            for (int bz = b0z; bz <= b1z; bz++)
+            {
+                float dz = bz + 0.5f - cz;
+                float half = rb * rb - dz * dz;
+                if (half < 0f) continue;
+                half = math.sqrt(half);
+                int b0x = math.max(0, (int)(cx - half)), b1x = math.min(mw - 1, (int)(cx + half));
+                int row = bz * mw;
+                if (_coverSq == null || Cover == null)
+                {
+                    for (int bx = b0x; bx <= b1x; bx++) map[row + bx] = 1;
+                    continue;
+                }
+                for (int bx = b0x; bx <= b1x; bx++)
+                {
+                    if (!_coverSq[row + bx]) { map[row + bx] = 1; continue; }
+                    float dx = bx + 0.5f - cx;
+                    if (dx * dx + dz * dz <= near2) map[row + bx] = 1;
+                }
+            }
+        }
+
+        /// <summary>Rays out over the ground (an eye on it) until a house, a wall or deep wood stops each.</summary>
+        private void MarkRays(byte[] map, int mw, int block, float2 p, float range)
+        {
+            int rays = math.max(64, (int)(2f * math.PI * range / block));
+            int steps = (int)range;
+            var blocks = _blockNow;
+            var cover = Cover;
+            for (int k = 0; k < rays; k++)
+            {
+                float a = 2f * math.PI * k / rays;
+                float dx = math.cos(a), dz = math.sin(a);
+                int wood = 0;
+                for (int t = 0; t <= steps; t++)
+                {
+                    float qx = p.x + dx * t, qz = p.y + dz * t;
+                    if (qx < 0f || qz < 0f) break;
+                    int x = (int)qx, z = (int)qz;
+                    if (x >= W || z >= H) break;
+                    int c = z * W + x;
+                    bool inWood = cover != null && cover[c];
+                    if (!inWood || t <= SightCover) map[(z / block) * mw + x / block] = 1; // a wall's face is seen
+                    if (t > 1 && blocks[c] != 0) break;
+                    if (inWood && ++wood > CoverDepth) break;
+                }
+            }
         }
     }
 }

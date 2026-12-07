@@ -57,6 +57,55 @@ namespace HordeSimulator.War
             _sim.Cover = woods > 0 ? cover : null;
         }
 
+        // ---- the unseen ground shaded on the map (2026-12-07, Yavuz: "show where we cannot see, half see-through")
+
+        /// <summary>Cells per square of the sight map; seconds between its updates; how strongly unseen ground is shaded (0..1).</summary>
+        private const int FogBlock = 2;
+        private const float FogEvery = 0.5f, FogShade = 1f;
+        private static readonly int FogTexId = Shader.PropertyToID("_HordeFogTex"), FogParamsId = Shader.PropertyToID("_HordeFogParams");
+        private byte[] _fogMap;
+        private Texture2D _fogTex;
+        private float _fogNext = -1f;
+        private int _fogTeam = -1;
+
+        /// <summary>
+        /// The ground our side does not see now is drawn darker and greyer (the ground, houses and walls shaders
+        /// read it: HordeCityGround, HordeInkLit); the map stays readable under it.
+        /// </summary>
+        private void UpdateFogMap()
+        {
+            if (_sim == null || !_sim.Fog) { ClearFogMap(); return; }
+            if (Time.unscaledTime < _fogNext && _fogTeam == _player) return;
+            _fogNext = Time.unscaledTime + FogEvery;
+            _fogTeam = _player;
+            int mw = (_w + FogBlock - 1) / FogBlock;
+            if (_fogMap == null || _fogMap.Length != mw * mw) _fogMap = new byte[mw * mw];
+            if (_fogTex == null || _fogTex.width != mw)
+            {
+                if (_fogTex != null) Destroy(_fogTex);
+                _fogTex = new Texture2D(mw, mw, TextureFormat.R8, false, true)
+                {
+                    filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "WarFog"
+                };
+            }
+            _sim.SightMap(_player, _fogMap, FogBlock);
+            for (int i = 0; i < _fogMap.Length; i++) _fogMap[i] = _fogMap[i] != 0 ? (byte)255 : (byte)0;
+            _fogTex.SetPixelData(_fogMap, 0);
+            _fogTex.Apply(false);
+            Shader.SetGlobalTexture(FogTexId, _fogTex);
+            // world to cell: + the window corner; to the texture: / its span in cells
+            Shader.SetGlobalVector(FogParamsId, new Vector4(1f / (mw * FogBlock), _wmin.x, _wmin.y, FogShade));
+        }
+
+        private void ClearFogMap()
+        {
+            Shader.SetGlobalVector(FogParamsId, Vector4.zero);
+            if (_fogTex != null) Destroy(_fogTex);
+            _fogTex = null;
+            _fogMap = null;
+            _fogTeam = -1;
+        }
+
         /// <summary>Do we see it? (Ours: always.)</summary>
         private bool InSight(Regiment r) => r.Team == _player || _sim.Sees(_player, r);
 
