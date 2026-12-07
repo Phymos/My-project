@@ -895,6 +895,7 @@ namespace HordeSimulator.War
         public void Step(float dt)
         {
             if (!_built || dt <= 0f) return;
+            if (Siege != null && (Night || SiegeWinner >= 0)) return; // a long siege: night, the sim waits for the orders (WarSim.SiegeDays)
             Time += dt;
             if (_wallGraphDirty) BuildWallGraph();
             StepVision(dt); // what each side sees (WarSim.Vision): before the AI thinks
@@ -995,6 +996,7 @@ namespace HordeSimulator.War
             UpdateResistance();
             Recount();
             UpdateMorale(dt);
+            StepSiegeDay(dt); // a long siege: the relief, sunset (WarSim.SiegeDays)
             Prof[3] += UnityEngine.Time.realtimeSinceStartupAsDouble - t3;
         }
 
@@ -1020,6 +1022,16 @@ namespace HordeSimulator.War
 
         public bool Over(out int winner)
         {
+            if (Siege != null)
+            {
+                // a long siege: a day's retreat is not the end (WarSim.SiegeDays)
+                winner = SiegeWinner;
+                if (winner >= 0) return true;
+                int town = TownTeam;
+                if (Withdrawn[town] || Strength[town] - ReliefStrength() == 0) { winner = 1 - town; return true; }
+                if (Strength[1 - town] == 0) { winner = town; return true; }
+                return false;
+            }
             winner = Strength[0] > 0 && Strength[1] == 0 ? 0 : Strength[1] > 0 && Strength[0] == 0 ? 1 : -1;
             // a side that sounded the retreat has lost (WarSim.Morale)
             if (winner < 0 && Withdrawn[1] && !Withdrawn[0]) winner = 0;

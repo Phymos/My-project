@@ -191,11 +191,12 @@ namespace HordeSimulator.War
             int start = 0, standing = 0;
             foreach (var r in Regiments)
             {
-                if (r.Team != team || UnitStats.IsEngine(r.Type) || r.Watch) continue;
+                if (r.Team != team || UnitStats.IsEngine(r.Type) || r.Watch || r.Parked) continue;
                 start += r.Initial;
                 if (!r.Routing) standing += r.Alive;
             }
-            if (start == 0 || standing > start * WithdrawAt) return false;
+            // a long siege: the day's assault is called off sooner (WarSim.SiegeDays), the siege itself goes on
+            if (start == 0 || standing > math.max(start * WithdrawAt, DayWithdrawLine(team))) return false;
             Withdrawn[team] = true;
             foreach (var r in Regiments)
                 if (r.Team == team && r.Alive > 0 && !r.Routing) OrderRetreat(r);
@@ -224,7 +225,7 @@ namespace HordeSimulator.War
                     if (r.Alive > 0 && !r.Routing && !UnitStats.IsEngine(r.Type) && TownSide[CellOf(r.Centroid)]) inside = true;
                     continue;
                 }
-                if (UnitStats.IsEngine(r.Type) || r.Type == UnitType.Militia) continue;
+                if (UnitStats.IsEngine(r.Type) || r.Type == UnitType.Militia || r.Parked || r.Relief) continue;
                 start += r.Initial;
                 if (!r.Routing) standing += r.Alive;
             }

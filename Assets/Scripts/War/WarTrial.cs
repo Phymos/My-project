@@ -193,8 +193,10 @@ namespace HordeSimulator.War
             if (forts) AddFortifications();
             Deploy(walk);
             if (forts && _sim.Structures.Count > 0) SetupCivilians(walk);
+            SetupSiegeDays(forts); // a long siege: its settings, the relief army (WarTrial.SiegeDays)
             // no watch along the walls any more: the walls start empty, the player mans them (2026-12-06)
             _sim.Build();
+            _sim.BeginSiegeDays(); // (nothing in a single battle)
             // each commander with a guard of his own (the player moves him like a regiment: C)
             _sim.FormGuard(0);
             _sim.FormGuard(1);
@@ -1829,6 +1831,7 @@ namespace HordeSimulator.War
                                    HordeBridge.CurrentCity != null && HordeBridge.Game.Phase == GamePhase.Preparation))
                 {
                     if (GUI.Button(new Rect(16f, 150f, 190f, 36f), "Savaş denemesi [U]", _button)) Begin();
+                    SiegeSetupPanel(); // a single battle or a long siege (WarTrial.SiegeDays)
                 }
                 return;
             }
@@ -1898,13 +1901,15 @@ namespace HordeSimulator.War
             EditorPanel(sw);
 
             // left panel
-            var panel = new Rect(12f, 12f, 380f, 280f);
+            string dayLine = SiegeDayLine();
+            var panel = new Rect(12f, 12f, 380f, dayLine != null ? 330f : 280f);
             Remember(panel);
             GUI.Box(panel, GUIContent.none, _box);
             GUILayout.BeginArea(new Rect(panel.x + 14f, panel.y + 10f, panel.width - 28f, panel.height - 20f));
             GUILayout.Label("SAVAŞ DENEMESİ", _big);
             GUILayout.Label($"{(_paused ? "<b>DURAKLADI</b> (Boşluk)" : $"Hız ×{Speeds[_speedIndex]:0}")}   Süre {Mathf.FloorToInt(_sim.Time / 60f)}:{Mathf.FloorToInt(_sim.Time % 60f):00}", _label);
             GUILayout.Label($"<color=#7fa6ff>Mavi: {_sim.Strength[0]}</color> (kayıp {_sim.Losses[0]})    <color=#ff8a7a>Kırmızı: {_sim.Strength[1]}</color> (kayıp {_sim.Losses[1]})", _label);
+            if (dayLine != null) GUILayout.Label(dayLine, _label);
             var hold = HoldText();
             if (hold != null) GUILayout.Label(hold, _label);
             GUILayout.BeginHorizontal();
@@ -1918,6 +1923,7 @@ namespace HordeSimulator.War
 
             // news (a commander fell, a new one named)
             NewsLine(sw); // (WarTrial.Tactics)
+            SiegeDaysGui(sw, sh);
             HelpWindow(sw, sh);
             AlertsPanel(sw);
 
@@ -1926,7 +1932,7 @@ namespace HordeSimulator.War
             if (_selGate != null) GateCard();
             else if (man >= 0 && man < _sim.Count)
             {
-                var card = new Rect(12f, 300f, 300f, 150f);
+                var card = new Rect(12f, dayLine != null ? 350f : 300f, 300f, 150f);
                 Remember(card);
                 GUI.Box(card, GUIContent.none, _box);
                 GUILayout.BeginArea(new Rect(card.x + 12f, card.y + 8f, card.width - 24f, card.height - 16f));
@@ -1987,7 +1993,8 @@ namespace HordeSimulator.War
                 GUI.Box(rr, GUIContent.none, _box);
                 GUILayout.BeginArea(new Rect(rr.x + 16f, rr.y + 12f, rr.width - 32f, rr.height - 24f));
                 GUILayout.Label(_winner == _player ? "Zafer!" : _winner < 0 ? "Berabere" : "Yenilgi", _big);
-                if (_sim.Withdrawn[0] || _sim.Withdrawn[1])
+                if (_sim.SiegeDays && _sim.SiegeEnd.Length > 0) GUILayout.Label(_sim.SiegeEnd, _label);
+                else if (_sim.Withdrawn[0] || _sim.Withdrawn[1])
                     GUILayout.Label(_sim.Structures.Count > 0 && _sim.Withdrawn[_sim.Structures[0].Team]
                         ? "Şehir teslim oldu: düşman surların içinde, askerinin çoğu düştü ya da kaçtı."
                         : _sim.Withdrawn[1] ? "Kırmızı ordu saldırıdan vazgeçip çekildi." : "Mavi ordu çekildi.", _label);

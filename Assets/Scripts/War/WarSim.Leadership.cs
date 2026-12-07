@@ -6,7 +6,7 @@ namespace HordeSimulator.War
     public enum AlertKind : byte
     {
         Wavering, Broke, Rallied, GateBattered, GateLow, GateBroken, Breach, EnemyOnWall, CommanderFell, Rally, Oil, Volley,
-        Barricade, Yielded, Plan, EngineLost
+        Barricade, Yielded, Plan, EngineLost, Relief, Day
     }
 
     /// <summary>Something the player should look at: where, whose, when.</summary>

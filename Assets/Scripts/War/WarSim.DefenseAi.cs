@@ -280,14 +280,14 @@ namespace HordeSimulator.War
         }
 
         private static bool IsGroundType(Regiment r) => r.Type != UnitType.Archer && !UnitStats.IsEngine(r.Type);
-        private bool IsGround(Regiment r, int team) => r.Team == team && r.Alive > 0 && IsGroundType(r) && !r.Watch && !r.Guard;
+        private bool IsGround(Regiment r, int team) => r.Team == team && r.Alive > 0 && IsGroundType(r) && !r.Watch && !r.Guard && !r.Relief;
 
         /// <summary>Regiments not seen before: archers to the walls, the rest to the fronts (the reserve is picked each round).</summary>
         private void NewRegiments(int team)
         {
             foreach (var r in Regiments)
             {
-                if (r.Team != team || UnitStats.IsEngine(r.Type) || r.Watch || r.Guard || _defRole[team].ContainsKey(r.Id)) continue;
+                if (r.Team != team || UnitStats.IsEngine(r.Type) || r.Watch || r.Guard || r.Relief || _defRole[team].ContainsKey(r.Id)) continue;
                 _defStartAlive[team][r.Id] = r.Alive;
                 _defRole[team][r.Id] = r.Type == UnitType.Archer ? DefRole.Wall : DefRole.Front;
             }
@@ -504,7 +504,7 @@ namespace HordeSimulator.War
         {
             var archers = new List<Regiment>();
             foreach (var r in Regiments)
-                if (r.Team == team && r.Alive > 0 && r.Type == UnitType.Archer && !r.Watch && !_defNoWall[team].Contains(r.Id)) archers.Add(r);
+                if (r.Team == team && r.Alive > 0 && r.Type == UnitType.Archer && !r.Watch && !r.Relief && !_defNoWall[team].Contains(r.Id)) archers.Add(r);
             var walled = fronts.FindAll(f => f.Kind != FrontKind.Breach);
             float sum = 0f;
             foreach (var f in walled) sum += f.Threat + (f == main ? 1f : 0f);
