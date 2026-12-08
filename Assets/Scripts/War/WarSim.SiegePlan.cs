@@ -18,6 +18,12 @@ namespace HordeSimulator.War
     {
         /// <summary>Seconds of battering before the towers set out; the most the towers get before the ram goes.</summary>
         public float BombardTime = 90f, TowersTime = 80f;
+        /// <summary>
+        /// A long siege after the first day (WarSim.SiegeDays): the engines are in place and the walls already
+        /// knocked about, so the battering and the towers take half as long (in the Rothenburg trial the ram never
+        /// reached the gate again on days 2 and 3: 170 s of every short day went on them).
+        /// </summary>
+        private float PlanPace => Siege != null && Day > 1 ? 0.5f : 1f;
         /// <summary>Off: the attacking AI storms at once (tests of its tactics, the field battle).</summary>
         public bool SiegePlanOn = true;
 
@@ -46,13 +52,13 @@ namespace HordeSimulator.War
             switch (_phase[team])
             {
                 case SiegePhase.Bombard:
-                    if (since >= BombardTime || !HasAlive(team, UnitType.Catapult)) Enter(team, SiegePhase.Towers, at);
+                    if (since >= BombardTime * PlanPace || !HasAlive(team, UnitType.Catapult)) Enter(team, SiegePhase.Towers, at);
                     break;
                 case SiegePhase.Towers:
                 {
                     bool docked = false;
                     foreach (var r in Regiments) if (r.Team == team && r.Type == UnitType.SiegeTower && r.Docked) docked = true;
-                    if (docked || since >= TowersTime || !HasAlive(team, UnitType.SiegeTower)) Enter(team, SiegePhase.Ram, at);
+                    if (docked || since >= TowersTime * PlanPace || !HasAlive(team, UnitType.SiegeTower)) Enter(team, SiegePhase.Ram, at);
                     break;
                 }
                 case SiegePhase.Ram:
